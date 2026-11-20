@@ -352,6 +352,11 @@ public static unsafe class ResearchConsole
             case "chars":
                 Out(LiveCharacters.Describe());
                 return false;
+            case "livemesh":
+                Out($"live mesh: running {LiveSoftBody.Running}, preparing {LiveSoftBody.Preparing}, resuming {LiveSoftBody.Resuming}, allowed {LiveSoftBody.Allowed()}, "
+                    + $"particles {LiveSoftBody.PhysicsParticles}, touched {LiveSoftBody.LastTouched}, auto start {LiveSoftBody.Settings().AutoStart}, "
+                    + $"physics {LiveSoftBody.UsePhysics}; status: {LiveSoftBody.AutoStatus}; last error: {LiveSoftBody.LastError}");
+                return false;
             case "labstop":
                 CollisionLab.Stop();
                 return false;
