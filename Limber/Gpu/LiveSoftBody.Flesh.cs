@@ -33,7 +33,7 @@ public static unsafe partial class LiveSoftBody
         public static float NoBounceSpeed = 0.2f;   // m/s: no bounce back off a collider below this
         public static float MaxSpeed = 2.5f;        // m/s
         public static float PressRate = 0.008f;     // m a frame: how fast the fine press-in deepens
-        public static float PressEase = 0.06f;      // s: how fast it eases back out
+        public static float PressEase = 0.1f;       // s: how fast it eases back out
         public static float SteadyRange = 0.002f;   // m: a change this big in a step is followed at once; smaller ones are eased
         public static float SteadyMin = 0.12f;      // the least of a (tiny) change followed in a step
         public static float BulkDrive = 400f;       // how hard the whole breast is driven toward where its flesh is held (per s²)
@@ -130,6 +130,7 @@ public static unsafe partial class LiveSoftBody
         private volatile Vector3[]?[]? _normals; // per mesh, per point: how its (unit) normal changed, posed model space
         private long _ticks;
         private Vector3[][]? _rawBefore;        // (measuring) last step's particle offsets, per mesh per surface point
+        private Vector3[][]? _pressWay;         // per mesh, per surface point: the way its fine press-in last went
         private Vector3[][]? _previous;         // (measuring) last step's offsets, per mesh per surface point
         /// <summary>The breasts' middle and size where the body has them (model space), last step.</summary>
         public Vector3 Centre;
@@ -472,6 +473,8 @@ public static unsafe partial class LiveSoftBody
                 var posed = posedAll[mi];
                 var facing = facingAll[mi];
                 var offsets = new Vector3[n];
+                _pressWay ??= new Vector3[_meshes.Length][];
+                var pressWay = _pressWay[mi] is { } ways && ways.Length == n ? ways : _pressWay[mi] = new Vector3[n];
                 Vector3[]? rawOffsets = measure ? new Vector3[n] : null, smoothOffsets = null;
                 float[]? needs = measure ? new float[n] : null, depths = measure ? new float[n] : null;
                 for (int g = 0; g < n; g++)
@@ -490,7 +493,12 @@ public static unsafe partial class LiveSoftBody
                     float need = 0f;
                     if (colliders.Length > 0 && tuning.Strength > 0f)
                     {
-                        need = PressNeed(posed[g] + off, facing[g], colliders, own, tuning.Strength);
+                    {
+                        var way = PressNeed(posed[g] + off, facing[g], colliders, own, tuning.Strength);
+                        need = way.Length();
+                        if (need > 1e-6f)
+                            pressWay[g] = way / need;
+                    }
                     }
                     float depth = _physics.Press(mi, g, need, dt, tuning.ImprintDepth);
                     if (needs != null)
@@ -500,7 +508,7 @@ public static unsafe partial class LiveSoftBody
                     }
                     if (depth > 0f)
                     {
-                        off -= facing[g] * depth;
+                        off += (pressWay[g] == Vector3.Zero ? -facing[g] : pressWay[g]) * depth;
                         if (need > 0f)
                             touched++;
                     }
@@ -653,15 +661,17 @@ public static unsafe partial class LiveSoftBody
         }
 
         /// <summary>
-        /// How far a point of skin still inside a collider has to go in (against its facing) to clear it: how deep it
-        /// is, over how squarely the collider's own way out lines up with "in" (never less than a third, so skin the
-        /// collider meets side on isn't sunk for ever). It starts from nothing at the collider's surface and grows
-        /// smoothly: marching straight in along the facing until clear jumped from nothing to the whole chord the
-        /// moment a point came inside side on, and the skin flickered by that much.
+        /// Where a point of skin still inside a collider has to go to clear it (finer than the particles): out of the
+        /// collider its own shortest way, less whatever of that would lift the skin off the body (so the walls of a dent
+        /// move aside round what's pressed in, and its floor goes in); straight in if hardly anything is left of it.
+        /// It starts from nothing at the collider's surface and grows smoothly. (Marching straight in along the
+        /// skin's facing until clear jumped from nothing to a whole chord the moment a point came inside side on, the
+        /// skin flickered by that much, and a dent's walls stayed inside what made it.)
         /// </summary>
-        private static float PressNeed(Vector3 at, Vector3 facing, Shape[] colliders, float[] own, float strength)
+        private static Vector3 PressNeed(Vector3 at, Vector3 facing, Shape[] colliders, float[] own, float strength)
         {
-            float margin = LiveSoftBody.Skin * 0.25f, need = 0f;
+            float margin = LiveSoftBody.Skin * 0.25f, most = 0f;
+            var need = Vector3.Zero;
             for (int k = 0; k < colliders.Length; k++)
             {
                 var shape = colliders[k];
@@ -669,10 +679,16 @@ public static unsafe partial class LiveSoftBody
                 if (s <= 0f)
                     continue;
                 float inside = (shape.Box ? shape.R : shape.R * s) + margin - shape.Gap(at, out _, out var outward);
-                if (inside <= 0f)
+                if (inside <= most)
                     continue;
-                float square = outward == Vector3.Zero ? 1f : MathF.Max(Vector3.Dot(-facing, outward), FleshTune.PressSquare);
-                need = MathF.Max(need, inside / square);
+                var way = outward * inside;
+                float off = Vector3.Dot(way, facing);
+                if (off > 0f)
+                    way -= facing * off;
+                if (way.LengthSquared() < inside * inside * FleshTune.PressSquare * FleshTune.PressSquare)
+                    way = -facing * inside;
+                most = inside;
+                need = way;
             }
             return need;
         }
