@@ -776,7 +776,7 @@ public static unsafe partial class LiveSoftBody
                     if (weight[k] <= 0f)
                         continue;
                     float heft = FleshTune.HeftOn ? _heft[k] : 1f;
-                    var force = held[k] / weight[k] * FleshTune.BulkDrive - _bulk[k] * (FleshTune.BulkReturn / (heft * heft)) - _bulkVelocity[k] * (FleshTune.BulkDamp / heft);
+                    var force = held[k] / weight[k] * FleshTune.BulkDrive - _bulk[k] * (FleshTune.BulkReturn / heft) - _bulkVelocity[k] * (FleshTune.BulkDamp / MathF.Sqrt(heft));
                     _bulkVelocity[k] += force * dt;
                     _bulk[k] += _bulkVelocity[k] * dt;
                     float size = _bulk[k].Length();
@@ -858,7 +858,7 @@ public static unsafe partial class LiveSoftBody
                     }
                     if (share[side] <= 1e-6f)
                         continue;
-                    float wanted = MathF.Min(deficit[side] * gain * heft * w / share[side], MathF.Min(FleshTune.EnvelopMax * heft, maxBulge * heft));
+                    float wanted = MathF.Min(deficit[side] * gain * w / share[side], MathF.Min(FleshTune.EnvelopMax * heft, maxBulge * heft));
                     float now = Vector3.Dot(_x[i] - _target[i], _facing[i]);
                     if (now < wanted)
                         _x[i] += _facing[i] * ((wanted - now) * 0.5f);

@@ -77,10 +77,9 @@ public static unsafe class CollisionLab
             p = CollisionScenes.Props;
         if(p.Length == 0)
             return world;
-        var all = new PropWorld[world.Length + p.Length];
-        world.CopyTo(all, 0);
-        p.CopyTo(all, world.Length);
-        return all;
+        // (while a test runs, only its own colliders count: one of the user's left against the body would be in every
+        // measurement)
+        return p;
     }
 
     // ---- Starting a test
