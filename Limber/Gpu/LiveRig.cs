@@ -2522,12 +2522,19 @@ public static unsafe class LiveRig
                     if (shape.R <= 0f)
                         continue;
                     float gap = shape.Gap(drawn, out _, out var outward);
-                    if (gap < shape.R && outward != Vector3.Zero)
+                    // Out of the collider, and eased off round its edge: skin up to a margin outside it is lifted a
+                    // little too (a quarter of the margin where it just touches, fading to nothing at the margin), so
+                    // the dent's rim is rounded. (Only what was inside moved before: a sharp crease where the collider
+                    // left the skin.) Never less than all the way out.
+                    float margin = MathF.Min(shape.R * 0.5f, 0.012f);
+                    if (gap < shape.R + margin && outward != Vector3.Zero)
                     {
-                        var push = outward * (shape.R - gap);
+                        float x = shape.R - gap;
+                        float lift = x >= margin || margin <= 1e-6f ? x : (x + margin) * (x + margin) / (4f * margin);
+                        var push = outward * lift;
                         delta += push;
                         drawn += push;
-                        pressedHere = true;
+                        pressedHere |= x > 0f;
                     }
                 }
                 // (for the collision tests: how much skin was pressed, how far, and what's still inside a collider)

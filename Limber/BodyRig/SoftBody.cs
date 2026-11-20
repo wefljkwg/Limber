@@ -286,7 +286,7 @@ public sealed unsafe class SoftBody
     /// square distance) from the four surface points nearest that spot. The fixed surface points are a few cm apart at
     /// the sides; a finger-sized prop pushed straight in passes between them and only shoves them aside.
     /// </summary>
-    private List<(Guid Prop, (int[] Node, float[] W) Point)> ContactPoints(Vector3[] nodes)
+    private List<(Guid Prop, (int[] Node, float[] W) Point)> ContactPoints(Breast breast, Vector3[] nodes)
     {
         _contacts.Clear();
         if (_surface.Length < 4 || _props.Length == 0)
@@ -302,7 +302,7 @@ public sealed unsafe class SoftBody
         {
             if (prop.BoneStrength <= 0f || prop.IsBox)
                 continue;
-            float radius = prop.Radius * prop.BoneStrength + SurfaceSkin;
+            float radius = prop.Radius * prop.BoneStrength * BoneShare(breast, prop) + SurfaceSkin;
             int best = -1;
             float bestGap = float.MaxValue;
             for (int j = 0; j < _surface.Length; j++)
@@ -366,6 +366,22 @@ public sealed unsafe class SoftBody
         return _contacts;
     }
 
+    /// <summary>
+    /// How much of a round prop the bones keep out of (its radius times this). The lattice's bones are a hand's width
+    /// apart: giving way to something much thinner than that moves the whole part (a fingertip at the base of a breast
+    /// carried the nipple off 2 cm, and the dent was as deep 4 cm away as under the finger). So a thin prop pushes the
+    /// bones only with its core, as it goes deep, and the skin is pressed round the rest of it where it touches
+    /// (Mesh collision). All of it for a prop as wide as the bones' spacing, a box, or one with Mesh collision off.
+    /// </summary>
+    private float BoneShare(Breast breast, in PropWorld prop)
+    {
+        if (prop.IsBox || !prop.Mesh || prop.MeshStrength <= 0f)
+            return 1f;
+        float spacing = SkinDepth(breast) * 2f;
+        float x = Math.Clamp((prop.Radius - 0.15f * spacing) / (0.45f * spacing), 0f, 1f);
+        return 0.2f + 0.8f * x * x * (3f - 2f * x);
+    }
+
     // The middle of the breast at rest (its lattice's average).
     private static Vector3 Middle(Breast breast)
     {
@@ -415,7 +431,7 @@ public sealed unsafe class SoftBody
         nodes = (Vector3[])nodes.Clone();
         // A prop thinner than the gaps between the surface points (a finger, a thin rod) slips in between them: one
         // more point for each prop near the surface, right under it, that only that prop pushes.
-        var contacts = ContactPoints(nodes);
+        var contacts = ContactPoints(breast, nodes);
         int total = _surface.Length + contacts.Count;
         var middle = Middle(breast);
         Span<Vector3> acc = stackalloc Vector3[Side];
@@ -436,7 +452,7 @@ public sealed unsafe class SoftBody
                 {
                     if (prop.BoneStrength <= 0f || (extra && prop.Id != contacts[jj - _surface.Length].Prop))
                         continue;
-                    float radius = prop.Radius * prop.BoneStrength + SurfaceSkin;
+                    float radius = prop.Radius * prop.BoneStrength * BoneShare(breast, prop) + SurfaceSkin;
                     float dist = prop.Gap(point, out var c, out var n);
                     var key = (prop.Id, j);
                     var side = RememberedSide(breast, prop, j);
@@ -1256,7 +1272,7 @@ public sealed unsafe class SoftBody
                         {
                             if (prop.BoneStrength <= 0f)
                                 continue;
-                            float radius = prop.Radius * prop.BoneStrength + SurfaceSkin;
+                            float radius = prop.Radius * prop.BoneStrength * BoneShare(breast, prop) + SurfaceSkin;
                             float dist = prop.Gap(point, out var c, out var n);
                             if (dist >= radius)
                                 continue;
