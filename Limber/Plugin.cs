@@ -1404,6 +1404,7 @@ public sealed class Plugin : IDalamudPlugin
         try { Limber.Gpu.WorldPass.Dispose(); } catch { }
         try { Limber.Gpu.WorldScale.Reset(); } catch { }
         try { Limber.Gpu.OtherDraws.Dispose(); } catch { }
+        try { Limber.Gpu.CullScan.Dispose(); } catch { }
         try { Limber.Gpu.TerrainScale.Dispose(); } catch { }
         try { Limber.Gpu.LiveCharacters.Dispose(); } catch { }
         try { Limber.Gpu.ViewExperiment.Dispose(); } catch { }
