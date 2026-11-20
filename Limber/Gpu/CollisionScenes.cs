@@ -240,7 +240,11 @@ public static unsafe class CollisionScenes
                 // and down its own length; the sides pressed onto it if asked
                 float slide = s.Stroke * 0.5f * MathF.Sin(MathF.Tau * s.Frequency * (float)t);
                 float f = s.Back + (s.Front - s.Back) * 0.45f;
-                var a = At(s.Middle, s.Bottom - 0.03f + slide, f);
+                // (it comes up into the cleft from below over the first second and a half: put there all at once it was
+                // a test of something else, a collider turning up inside the flesh)
+                float enter = Math.Clamp((float)t / 1.5f, 0f, 1f);
+                enter = enter * enter * (3f - 2f * enter);
+                var a = At(s.Middle, s.Bottom - 0.03f + slide - MathF.Max(s.Length, 0.02f) * (1f - enter), f);
                 var b = a + up * MathF.Max(s.Length, 0.02f);
                 list.Add(new PropWorld(Ids[0], a, b, s.Radius, new Limber.Core.Frame((a + b) * 0.5f, Quaternion.Identity), Limber.Core.Frame.Identity, 1f, true, bones: true, mesh: true));
                 if(s.Squeeze > 0f)
