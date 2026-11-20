@@ -78,11 +78,13 @@ public static unsafe class TerrainScale
         LastFoliage = _foliage;
         LastOrigin = _origin;
         LastGrass = _grass;
+        LastForced = _forced;
+        _forced = 0;
         _looked = _mapped = _refused = _patched = _foliage = _origin = _grass = 0;
     }
 
     public static string Describe() => string.Create(CultureInfo.InvariantCulture,
-        $"  terrain scale {(_on ? "on" : "off")} {K:0.###}x about ({Pivot.X:0.#} {Pivot.Y:0.#} {Pivot.Z:0.#}), tile {_tile:0}; last frame: {LastLooked} draws looked at, {LastMapped} buffers read, {LastRefused} couldn't be, {LastPatched} terrain draws rewritten ({LastOrigin} of them drawn in world coordinates), {LastFoliage} foliage batches, {LastGrass} grass patches; {Error}");
+        $"  terrain scale {(_on ? "on" : "off")} {K:0.###}x about ({Pivot.X:0.#} {Pivot.Y:0.#} {Pivot.Z:0.#}), tile {_tile:0}; last frame: {LastLooked} draws looked at, {LastMapped} buffers read, {LastRefused} couldn't be, {LastPatched} terrain draws rewritten ({LastOrigin} of them drawn in world coordinates), {LastFoliage} foliage batches, {LastGrass} grass patches, {LastForced} plates put on the draw list ({_plateSlots.Length} known); {Error}");
 
     private static nint V(nint obj, int index) => ((nint*)*(nint*)obj)[index];
 
@@ -248,6 +250,135 @@ public static unsafe class TerrainScale
         }
     }
 
+    // ---- Which plates the game draws
+    //
+    // The game draws only the plates it finds in view, from where they really are: in a shrunken world most of what
+    // should be on screen is "out of view" (whole cliffs missing). Its culling leaves, for each view, lists of the
+    // object slots found visible, and jobs (CullingManager.ExecuteRenderCallbackJob) then run each listed object's own
+    // "draw me". The terrain's plates are on the list of the job of type 0 for the main picture's view (30); each
+    // plate's visibility word for that view has bits 24-25 set when it's in the main picture (the low bits are the
+    // shadow maps it's in). Here every plate that's missing from that list is added to it, marked as in the picture,
+    // for the length of the job: then it's drawn, and scaled like the rest where it is.
+
+    private unsafe delegate long CullJobDelegate(FFXIVClientStructs.FFXIV.Client.Graphics.Culling.CullingManager* manager,
+        FFXIVClientStructs.FFXIV.Client.Graphics.Culling.CullingManager.RenderCallbackJobItem* item);
+
+    private static Dalamud.Hooking.Hook<CullJobDelegate>? _cullHook;
+    private static bool _cullTried;
+    // The plates' (and water plates') slots in the culling manager's object list.
+    private static volatile ushort[] _plateSlots = [];
+    private static volatile nint[] _plateOwners = [];
+    public static int LastForced;
+    private static int _forced;
+
+    /// <summary>Framework thread, while on: the terrain's slots (they change with the zone).</summary>
+    public static void SetTerrain(nint terrain)
+    {
+        var slots = new System.Collections.Generic.List<ushort>();
+        var owners = new System.Collections.Generic.List<nint>();
+        try
+        {
+            var cm = FFXIVClientStructs.FFXIV.Client.Graphics.Culling.CullingManager.Instance();
+            if(cm != null && terrain != 0 && cm->Objects != null)
+            {
+                // (+0xA4 / +0xA8: how many plates / water plates; +0xC8 / +0xD0: their culling handles, each a pointer to
+                // its 16-byte slot in the manager's list)
+                for(int kind = 0; kind < 2; kind++)
+                {
+                    uint count = *(uint*)(terrain + (kind == 0 ? 0xA4 : 0xA8));
+                    nint* handles = *(nint**)(terrain + (kind == 0 ? 0xC8 : 0xD0));
+                    for(int i = 0; handles != null && i < Math.Min(count, 256u); i++)
+                    {
+                        long slot = (handles[i] - (nint)cm->Objects) / 16;
+                        if(handles[i] != 0 && slot >= 0 && slot < 40960)
+                        {
+                            slots.Add((ushort)slot);
+                            owners.Add(*(nint*)(handles[i] + 8));
+                        }
+                    }
+                }
+            }
+        }
+        catch
+        {
+        }
+        _plateOwners = owners.ToArray();
+        _plateSlots = slots.ToArray();
+        if(_on && !_cullTried)
+        {
+            _cullTried = true;
+            try
+            {
+                nint at = (nint)FFXIVClientStructs.FFXIV.Client.Graphics.Culling.CullingManager.Addresses.ExecuteRenderCallbackJob.Value;
+                if(at != 0)
+                    _cullHook = Plugin.GameInterop.HookFromAddress<CullJobDelegate>(at, CullJobDetour);
+            }
+            catch(Exception e)
+            {
+                Error = "couldn't watch the game's draw lists: " + e.Message;
+            }
+        }
+        try
+        {
+            if(_on && _cullHook is { IsEnabled: false })
+                _cullHook.Enable();
+            else if(!_on && _cullHook is { IsEnabled: true })
+                _cullHook.Disable();
+        }
+        catch
+        {
+        }
+    }
+
+    private static long CullJobDetour(FFXIVClientStructs.FFXIV.Client.Graphics.Culling.CullingManager* manager,
+        FFXIVClientStructs.FFXIV.Client.Graphics.Culling.CullingManager.RenderCallbackJobItem* item)
+    {
+        var plates = _plateSlots;
+        // (the main picture's own-callback job; a sane list only)
+        if(!_on || plates.Length == 0 || item == null || item->Type != 0 || item->ViewIndex != 30 || item->ViewSlot is < 0 or > 3
+            || item->ObjectSlots == null || item->Count > 8192 || manager->Visibility == null)
+            return _cullHook!.Original(manager, item);
+        ushort* wasSlots = item->ObjectSlots;
+        uint wasStart = item->Start, wasCount = item->Count;
+        var owners = _plateOwners;
+        try
+        {
+            int count = (int)item->Count;
+            ushort* list = stackalloc ushort[count + plates.Length];
+            Buffer.MemoryCopy(item->ObjectSlots + item->Start, list, count * 2, count * 2);
+            int n = count;
+            uint* visibility = manager->Visibility;
+            ulong* objects = (ulong*)manager->Objects;
+            for(int p = 0; p < plates.Length && p < owners.Length; p++)
+            {
+                ushort slot = plates[p];
+                // (still the same plate's slot? never one the game has given to something else)
+                if(objects == null || objects[slot * 2 + 1] != (ulong)owners[p])
+                    continue;
+                bool listed = false;
+                for(int i = 0; i < count && !listed; i++)
+                    listed = list[i] == slot;
+                if(!listed)
+                {
+                    list[n++] = slot;
+                    _forced++;
+                }
+                // in the main picture (whatever shadow maps it was found in stay)
+                visibility[slot * 4 + item->ViewSlot] |= 0x03000000;
+            }
+            item->ObjectSlots = list;
+            item->Start = 0;
+            item->Count = (uint)n;
+            return _cullHook!.Original(manager, item);
+        }
+        finally
+        {
+            item->ObjectSlots = wasSlots;
+            item->Start = wasStart;
+            item->Count = wasCount;
+        }
+    }
+
     // ---- Grass (the wispy tufts)
     //
     // Drawn a patch at a time, not instanced: blades laid out about the patch's own place (a 16-byte buffer on slot 4),
@@ -406,6 +537,15 @@ public static unsafe class TerrainScale
     public static void Dispose()
     {
         _on = false;
+        try
+        {
+            _cullHook?.Disable();
+            _cullHook?.Dispose();
+        }
+        catch
+        {
+        }
+        _cullHook = null;
         Release(_grassCb);
         _grassCb = 0;
     }

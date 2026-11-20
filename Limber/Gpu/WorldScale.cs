@@ -96,12 +96,21 @@ public static unsafe class WorldScale
         try
         {
             TerrainScale.Set(Current, _pivot, MathF.Abs(Current - 1f) > 1e-3f ? _tileWidth : 0f);
+            // (which plates the game draws: all of them while scaled; looked up afresh now and then)
+            if(TerrainScale.On ? ++_terrainTick >= 30 || _terrainWas == 0 : _terrainWas != 0)
+            {
+                _terrainTick = 0;
+                _terrainWas = TerrainScale.On ? FindTerrain() : 0;
+                TerrainScale.SetTerrain(_terrainWas);
+            }
         }
         catch
         {
         }
     }
 
+    private static int _terrainTick;
+    private static nint _terrainWas;
     private static volatile bool _viaRender;
     private static int _frame;
     // Objects the game placed again since the last look (it moves them itself): while there are any, every frame.
