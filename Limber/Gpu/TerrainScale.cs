@@ -76,11 +76,12 @@ public static unsafe class TerrainScale
         LastRefused = _refused;
         LastPatched = _patched;
         LastFoliage = _foliage;
-        _looked = _mapped = _refused = _patched = _foliage = 0;
+        LastOrigin = _origin;
+        _looked = _mapped = _refused = _patched = _foliage = _origin = 0;
     }
 
     public static string Describe() => string.Create(CultureInfo.InvariantCulture,
-        $"  terrain scale {(_on ? "on" : "off")} {K:0.###}x about ({Pivot.X:0.#} {Pivot.Y:0.#} {Pivot.Z:0.#}), tile {_tile:0}; last frame: {LastLooked} draws looked at, {LastMapped} buffers read, {LastRefused} couldn't be, {LastPatched} terrain draws rewritten, {LastFoliage} foliage batches; {Error}");
+        $"  terrain scale {(_on ? "on" : "off")} {K:0.###}x about ({Pivot.X:0.#} {Pivot.Y:0.#} {Pivot.Z:0.#}), tile {_tile:0}; last frame: {LastLooked} draws looked at, {LastMapped} buffers read, {LastRefused} couldn't be, {LastPatched} terrain draws rewritten ({LastOrigin} of them drawn in world coordinates), {LastFoliage} foliage batches; {Error}");
 
     private static nint V(nint obj, int index) => ((nint*)*(nint*)obj)[index];
 
@@ -149,8 +150,8 @@ public static unsafe class TerrainScale
     // the first plant's place as it was left, so a list the game has written afresh is done again.
 
     private const uint Done = 0x4C4D4257; // "WBML"
-    public static int LastFoliage;
-    private static int _foliage;
+    public static int LastFoliage, LastOrigin;
+    private static int _foliage, _origin;
 
     /// <summary>From the instanced draw hook, before the game's draw.</summary>
     public static void OnInstancedDraw(nint ctx, uint instances)
@@ -271,8 +272,13 @@ public static unsafe class TerrainScale
             // its place in the world: the camera taken back out
             float d0 = f[3] - view.M41, d1 = f[7] - view.M42, d2 = f[11] - view.M43;
             var w = new Vector3(f[0] * d0 + f[4] * d1 + f[8] * d2, f[1] * d0 + f[5] * d1 + f[9] * d2, f[2] * d0 + f[6] * d1 + f[10] * d2);
-            if(MathF.Abs(w.Y) > 0.05f || !OnGrid(w.X) || !OnGrid(w.Z))
+            // a terrain plate (on the grid, at height 0), or something drawn straight in world coordinates (no move at
+            // all: the grass, whose blades the game lays out in the world itself)
+            bool origin = MathF.Abs(w.X) < 0.02f && MathF.Abs(w.Y) < 0.02f && MathF.Abs(w.Z) < 0.02f;
+            if(!origin && (MathF.Abs(w.Y) > 0.05f || !OnGrid(w.X) || !OnGrid(w.Z)))
                 return;
+            if(origin)
+                _origin++;
             float k = K;
             var moved = Pivot + (w - Pivot) * k;
             float t0 = f[0] * moved.X + f[1] * moved.Y + f[2] * moved.Z + view.M41;
