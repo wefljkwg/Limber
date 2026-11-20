@@ -96,10 +96,13 @@ public static unsafe class ResearchConsole
             if(_scanAsked)
             {
                 TerrainScan.Frame();
-                if(TerrainScan.Ready)
+                OtherDraws.Frame();
+                if(TerrainScan.Ready || OtherDraws.Ready)
                 {
                     _scanAsked = false;
-                    Out(TerrainScan.Result);
+                    Out(OtherDraws.Ready ? OtherDraws.Result : TerrainScan.Result);
+                    OtherDraws.Ready = false;
+                    TerrainScan.Ready = false;
                     if(Pending.Count == 0)
                         Out("(done)");
                 }
@@ -261,6 +264,11 @@ public static unsafe class ResearchConsole
                 _labWait = 0;
                 return true;
             }
+            case "drawscan":
+                TerrainScan.Ready = false;
+                OtherDraws.Start();
+                _scanAsked = true;
+                return true;
             case "instscan":
                 TerrainScan.StartInstances();
                 _scanAsked = true;
