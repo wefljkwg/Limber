@@ -38,7 +38,7 @@ public static unsafe partial class LiveSoftBody
         public static float SteadyMin = 0.12f;      // the least of a (tiny) change followed in a step
         public static float BulkDrive = 400f;       // how hard the whole breast is driven toward where its flesh is held (per s²)
         public static float BulkReturn = 57f;       // its spring back to the body (per s²)
-        public static float BulkDamp = 14f;         // and how fast its swing dies (per s)
+        public static float BulkDamp = 9f;          // and how fast its swing dies (per s)
         public static float BulkMax = 0.08f;        // m: the furthest the whole breast gives way
         public static float OwnSideClear = 0.02f;   // m: how far past a collider's side a breast's middle must be to count as "its side"
 
@@ -123,6 +123,7 @@ public static unsafe partial class LiveSoftBody
         private readonly int[][] _groupOf;      // per mesh, per point: its surface point (-1: none)
         private readonly float[][] _fade;       // per mesh, per point: how much of the offset it takes
         private volatile Vector3[]?[]? _offsets; // per mesh, per point (posed model space): the last step's
+        private volatile Vector3[]?[]? _normals; // per mesh, per point: how its (unit) normal changed, posed model space
         private long _ticks;
         private Vector3[][]? _previous;         // (measuring) last step's offsets, per mesh per surface point
         /// <summary>The breasts' middle and size where the body has them (model space), last step.</summary>
@@ -283,6 +284,14 @@ public static unsafe partial class LiveSoftBody
             return all != null && mesh >= 0 && mesh < all.Length ? all[mesh] : null;
         }
 
+        /// <summary>How the last step turned each point's normal (the change of the unit normal, posed model space), so
+        /// dents and bulges are lit as dents and bulges; null: nothing moved.</summary>
+        public Vector3[]? Normals(int mesh)
+        {
+            var all = _normals;
+            return all != null && mesh >= 0 && mesh < all.Length ? all[mesh] : null;
+        }
+
         /// <summary>This frame's bones and colliders: a step is worked out on a worker thread (if the last is done).</summary>
         public void Queue(Matrix4x4[] m, Shape[] colliders, Guid[] ids, float[] own, float[] cling, float[] share, Matrix4x4 world)
         {
@@ -313,6 +322,7 @@ public static unsafe partial class LiveSoftBody
         public void Rest()
         {
             _offsets = null;
+            _normals = null;
             _quiet = int.MaxValue / 2;
             Active = false;
         }
@@ -374,6 +384,7 @@ public static unsafe partial class LiveSoftBody
                 {
                     _physics.Reset();
                     _offsets = null;
+                    _normals = null;
                     Active = false;
                     Touched = 0;
                 }
@@ -391,6 +402,7 @@ public static unsafe partial class LiveSoftBody
             _physics.Step(m, colliders, ids, own, cling, share, dt, tuning);
 
             var result = new Vector3[]?[_meshes.Length];
+            var normalResult = new Vector3[]?[_meshes.Length];
             var shownAll = new Vector3[_meshes.Length][];
             int touched = 0;
             bool moving = false;
@@ -457,9 +469,10 @@ public static unsafe partial class LiveSoftBody
                     {
                         var grp = groups[g];
                         var at = posed[g] + offsets[g];
-                        float len = offsets[g].Length();
+                        float shownShare = SmoothStep(grp.Mask / 0.5f);
+                        float len = offsets[g].Length() * shownShare;
                         statOffset = MathF.Max(statOffset, len);
-                        float change = Vector3.Distance(offsets[g], previous[g]);
+                        float change = Vector3.Distance(offsets[g], previous[g]) * shownShare;
                         if (change > 0.008f)
                             lock (FleshLog)
                                 if (FleshJumps.Count < 10)
@@ -542,6 +555,35 @@ public static unsafe partial class LiveSoftBody
                         moving |= points[v].LengthSquared() > 1e-10f;
                     }
                 result[mi] = points;
+                // The surface's own normals, where the body puts it and as it's drawn now (from the triangles): the change
+                // goes onto each vertex's normal.
+                {
+                    var before = new Vector3[n];
+                    var after = new Vector3[n];
+                    var drawn = new Vector3[n];
+                    for (int g = 0; g < n; g++)
+                        drawn[g] = posed[g] + offsets[g] * SmoothStep(groups[g].Mask / 0.5f);
+                    var tris = _meshes[mi].Triangles;
+                    for (int i = 0; i + 2 < tris.Length; i += 3)
+                    {
+                        int a = tris[i], b = tris[i + 1], c = tris[i + 2];
+                        var f0 = Vector3.Cross(posed[b] - posed[a], posed[c] - posed[a]);
+                        var f1 = Vector3.Cross(drawn[b] - drawn[a], drawn[c] - drawn[a]);
+                        before[a] += f0; before[b] += f0; before[c] += f0;
+                        after[a] += f1; after[b] += f1; after[c] += f1;
+                    }
+                    var change = new Vector3[of.Length];
+                    for (int v = 0; v < of.Length; v++)
+                    {
+                        int g = of[v];
+                        if (g < 0 || before[g].LengthSquared() < 1e-20f || after[g].LengthSquared() < 1e-20f)
+                            continue;
+                        var d = Vector3.Normalize(after[g]) - Vector3.Normalize(before[g]);
+                        if (MathUtil.IsFinite(d) && d.LengthSquared() > 1e-8f)
+                            change[v] = d;
+                    }
+                    normalResult[mi] = change;
+                }
             }
             if (measure)
                 lock (FleshLog)
@@ -553,6 +595,7 @@ public static unsafe partial class LiveSoftBody
             Touched = touched;
             Milliseconds = _physics.LastMilliseconds;
             Active = true;
+            _normals = moving ? normalResult : null;
             _offsets = moving ? result : null;
         }
 

@@ -2627,14 +2627,15 @@ public static unsafe class LiveRig
             const int Chunk = 2048;
             bool soft = snap.Flesh != null && mesh.FleshIndex >= 0;
             var flesh = soft ? snap.Flesh!.Offsets(mesh.FleshIndex) : null;
+            var fleshNormals = flesh != null ? snap.Flesh!.Normals(mesh.FleshIndex) : null;
             if (count <= Chunk)
-                moved += DeformRange(mesh, work, m, inverse, hasInverse, 0, count, snap.Colliders, snap.Bulge, flesh, soft);
+                moved += DeformRange(mesh, work, m, inverse, hasInverse, 0, count, snap.Colliders, snap.Bulge, flesh, soft, fleshNormals);
             else
             {
                 int chunks = (count + Chunk - 1) / Chunk;
                 Parallel.For(0, chunks, c =>
                 {
-                    int n = DeformRange(mesh, work, m, inverse, hasInverse, c * Chunk, Math.Min(count, (c + 1) * Chunk), snap.Colliders, snap.Bulge, flesh, soft);
+                    int n = DeformRange(mesh, work, m, inverse, hasInverse, c * Chunk, Math.Min(count, (c + 1) * Chunk), snap.Colliders, snap.Bulge, flesh, soft, fleshNormals);
                     if (n > 0)
                         System.Threading.Interlocked.Add(ref moved, n);
                 });
@@ -2646,7 +2647,7 @@ public static unsafe class LiveRig
     }
 
     private static int DeformRange(MeshPlan mesh, byte[] work, Matrix4x4[] m, Matrix4x4[] inverse, bool[] hasInverse, int from, int to, Shape[] colliders,
-        Limber.Rig.Bulge.Now? bulge = null, Vector3[]? flesh = null, bool soft = false)
+        Limber.Rig.Bulge.Now? bulge = null, Vector3[]? flesh = null, bool soft = false, Vector3[]? fleshNormals = null)
     {
         var L = mesh.Layout;
         bool normals = L.NormalAt >= 0 && L.NormalType is (2 or 3 or 14);
@@ -2793,6 +2794,9 @@ public static unsafe class LiveRig
             if (normals && n.LengthSquared() > 1e-12f)
             {
                 var nn = n + Vector3.TransformNormal(turn, back) - bulgeTilt * n.Length();
+                // (the soft body's dents and bulges: the surface's own turn there)
+                if (fleshNormals != null && i < fleshNormals.Length && fleshNormals[i] != Vector3.Zero)
+                    nn += Vector3.TransformNormal(fleshNormals[i], back) * n.Length();
                 // Where it fades into the body, the move tilts the surface (it moves this much times its share, and
                 // the share changes along the surface): the normal tilts with it.
                 if (i < mesh.Grad.Length)
