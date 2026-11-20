@@ -119,20 +119,31 @@ public static unsafe class TerrainScale
         _looked++;
         try
         {
-            nint* cbs = stackalloc nint[2];
-            ((delegate* unmanaged[Stdcall]<nint, uint, uint, nint*, void>)V(ctx, 72))(ctx, 1, 2, cbs);
-            for(int i = 0; i < 2; i++)
+            nint* cbs = stackalloc nint[3];
+            ((delegate* unmanaged[Stdcall]<nint, uint, uint, nint*, void>)V(ctx, 72))(ctx, 0, 3, cbs);
+            try
             {
-                if(cbs[i] == 0)
-                    continue;
-                try
-                {
-                    Patch(ctx, cbs[i]);
-                }
-                finally
-                {
+                // the pass's camera: the 1024-byte buffer on slot 0 (or 1, in the passes that keep it there)
+                nint camera = 0;
+                for(int i = 0; i < 2 && camera == 0; i++)
+                    if(cbs[i] != 0)
+                    {
+                        BufferDesc d;
+                        ((delegate* unmanaged[Stdcall]<nint, BufferDesc*, void>)V(cbs[i], 10))(cbs[i], &d);
+                        if(d.ByteWidth == 1024 && d.Usage == 2 && (d.CpuAccessFlags & 0x10000) != 0)
+                            camera = cbs[i];
+                    }
+                if(camera == 0)
+                    return;
+                _haveCamera = false;
+                for(int i = 1; i < 3; i++)
+                    if(cbs[i] != 0 && cbs[i] != camera)
+                        Patch(ctx, cbs[i], camera);
+            }
+            finally
+            {
+                for(int i = 0; i < 3; i++)
                     Release(cbs[i]);
-                }
             }
         }
         catch(Exception e)
@@ -399,7 +410,29 @@ public static unsafe class TerrainScale
         _grassCb = 0;
     }
 
-    private static void Patch(nint ctx, nint buffer)
+    // The camera of the draw being looked at: its view matrix's rows, read from its buffer the first time it's needed.
+    [ThreadStatic] private static bool _haveCamera;
+    [ThreadStatic] private static float[]? _camera;
+
+    private static bool Camera(nint ctx, nint camera, out float[] rows)
+    {
+        rows = _camera ??= new float[12];
+        if(_haveCamera)
+            return true;
+        Mapped m;
+        int hr = ((delegate* unmanaged[Stdcall]<nint, nint, uint, uint, uint, Mapped*, int>)V(ctx, 14))(ctx, camera, 0, 5, 0, &m);
+        if(hr < 0 || m.Data == null)
+        {
+            _refused++;
+            return false;
+        }
+        Marshal.Copy((nint)m.Data, rows, 0, 12);
+        ((delegate* unmanaged[Stdcall]<nint, nint, uint, void>)V(ctx, 15))(ctx, camera, 0);
+        _haveCamera = true;
+        return true;
+    }
+
+    private static void Patch(nint ctx, nint buffer, nint camera)
     {
         BufferDesc d;
         ((delegate* unmanaged[Stdcall]<nint, BufferDesc*, void>)V(buffer, 10))(buffer, &d);
@@ -418,39 +451,25 @@ public static unsafe class TerrainScale
         {
             _mapped++;
             float* f = (float*)m.Data;
-            // rows (r00 r01 r02 tx)(r10 r11 r12 ty)(r20 r21 r22 tz): the camera's own turn?
-            Matrix4x4 view = default;
-            bool found = false;
-            lock(ViewLock)
-                for(int i = 0; i < _viewCount && !found; i++)
-                {
-                    var v = Views[(_viewAt - 1 - i + Views.Length * 2) % Views.Length];
-                    const float e = 2e-4f;
-                    if(MathF.Abs(f[0] - v.M11) < e && MathF.Abs(f[1] - v.M21) < e && MathF.Abs(f[2] - v.M31) < e
-                        && MathF.Abs(f[4] - v.M12) < e && MathF.Abs(f[5] - v.M22) < e && MathF.Abs(f[6] - v.M32) < e
-                        && MathF.Abs(f[8] - v.M13) < e && MathF.Abs(f[9] - v.M23) < e && MathF.Abs(f[10] - v.M33) < e)
-                    {
-                        view = v;
-                        found = true;
-                    }
-                }
-            if(!found)
+            // rows (r00 r01 r02 tx)(r10 r11 r12 ty)(r20 r21 r22 tz): the turn of this pass's own camera (whichever
+            // camera that is: the main picture's, or a shadow map's)? Then it's something not turned or sized itself.
+            if(!Camera(ctx, camera, out var v))
                 return;
+            const float e = 2e-4f;
+            for(int i = 0; i < 12; i++)
+                if((i & 3) != 3 && MathF.Abs(f[i] - v[i]) > e)
+                    return;
             // its place in the world: the camera taken back out
-            float d0 = f[3] - view.M41, d1 = f[7] - view.M42, d2 = f[11] - view.M43;
+            float d0 = f[3] - v[3], d1 = f[7] - v[7], d2 = f[11] - v[11];
             var w = new Vector3(f[0] * d0 + f[4] * d1 + f[8] * d2, f[1] * d0 + f[5] * d1 + f[9] * d2, f[2] * d0 + f[6] * d1 + f[10] * d2);
-            // a terrain plate (on the grid, at height 0), or something drawn straight in world coordinates (no move at
-            // all: the grass, whose blades the game lays out in the world itself)
-            bool origin = MathF.Abs(w.X) < 0.02f && MathF.Abs(w.Y) < 0.02f && MathF.Abs(w.Z) < 0.02f;
-            if(!origin && (MathF.Abs(w.Y) > 0.05f || !OnGrid(w.X) || !OnGrid(w.Z)))
+            // a terrain plate: on the grid, at height 0
+            if(MathF.Abs(w.Y) > 0.05f || !OnGrid(w.X) || !OnGrid(w.Z))
                 return;
-            if(origin)
-                _origin++;
             float k = K;
             var moved = Pivot + (w - Pivot) * k;
-            float t0 = f[0] * moved.X + f[1] * moved.Y + f[2] * moved.Z + view.M41;
-            float t1 = f[4] * moved.X + f[5] * moved.Y + f[6] * moved.Z + view.M42;
-            float t2 = f[8] * moved.X + f[9] * moved.Y + f[10] * moved.Z + view.M43;
+            float t0 = f[0] * moved.X + f[1] * moved.Y + f[2] * moved.Z + v[3];
+            float t1 = f[4] * moved.X + f[5] * moved.Y + f[6] * moved.Z + v[7];
+            float t2 = f[8] * moved.X + f[9] * moved.Y + f[10] * moved.Z + v[11];
             for(int row = 0; row < 3; row++)
                 for(int col = 0; col < 3; col++)
                     f[row * 4 + col] *= k;

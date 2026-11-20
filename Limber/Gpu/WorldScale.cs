@@ -32,7 +32,7 @@ public static unsafe class WorldScale
     {
         public ObjectType Type;
         public Vector3 Position, Scale;
-        public float Range, ShadowFar;
+        public float Range, ShadowFar, Intensity;
         public Vector3 RangeMin, RangeMax;
         // what was written last (to see when someone else has placed it since)
         public Vector3 SetPosition, SetScale;
@@ -281,6 +281,7 @@ public static unsafe class WorldScale
                 if(rl != null)
                 {
                     s.Range = rl->Range;
+                    s.Intensity = *(float*)((nint)rl + 0x34);
                     s.ShadowFar = rl->ShadowPlaneFar;
                     s.RangeMin = rl->MaxRange.Min;
                     s.RangeMax = rl->MaxRange.Max;
@@ -317,6 +318,9 @@ public static unsafe class WorldScale
             if(l != null && s.Range > 0f)
             {
                 l->Range = s.Range * f;
+                // (its brightness, the fourth number of its colour: a light k times nearer everything it lights is
+                // 1 / k^2 as bright there, so the whole scene went glaring when scaled right down and dim scaled up)
+                *(float*)((nint)l + 0x34) = s.Intensity * f * f;
                 l->ShadowPlaneFar = s.ShadowFar * f;
                 // (the game's "no limit" box stays as it is)
                 if(s.RangeMax.X < 9999f)

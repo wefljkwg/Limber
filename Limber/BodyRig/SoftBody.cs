@@ -394,9 +394,10 @@ public sealed unsafe class SoftBody
                 inward /= len;
                 if (Vector3.Dot(core - point, inward) < radius * 0.5f)
                 {
+                    // (deeper than the skin gives: as far as it gives, and the prop sinks in past that. Switching to
+                    // the sideways push there made the skin flip in and out as a prop hovered about that depth.)
                     float e = prop.Shape.Exit(point, inward, radius);
-                    if (e <= SkinDepth(breast) * 2.5f)
-                        return inward * e;
+                    return inward * MathF.Min(e, SkinDepth(breast) * 2.5f);
                 }
             }
             return core + normal * radius - point;
