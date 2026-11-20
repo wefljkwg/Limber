@@ -244,7 +244,8 @@ public static unsafe class CollisionScenes
                 // a test of something else, a collider turning up inside the flesh)
                 float enter = Math.Clamp((float)t / 1.5f, 0f, 1f);
                 enter = enter * enter * (3f - 2f * enter);
-                var a = At(s.Middle, s.Bottom - 0.03f + slide - MathF.Max(s.Length, 0.02f) * (1f - enter), f);
+                // (halfway between the two outer edges: the average of the points is off to whichever side has more of them)
+                var a = At((s.OuterLeft + s.OuterRight) * 0.5f, s.Bottom - 0.03f + slide - MathF.Max(s.Length, 0.02f) * (1f - enter), f);
                 var b = a + up * MathF.Max(s.Length, 0.02f);
                 list.Add(new PropWorld(Ids[0], a, b, s.Radius, new Limber.Core.Frame((a + b) * 0.5f, Quaternion.Identity), Limber.Core.Frame.Identity, 1f, true, bones: true, mesh: true));
                 if(s.Squeeze > 0f)
