@@ -176,7 +176,7 @@ public static unsafe class CollisionLab
         var rot = Quaternion.CreateFromAxisAngle(Vector3.UnitY, yaw);
         var fwd = Vector3.Transform(Vector3.UnitZ, rot);
         var right = Vector3.Transform(-Vector3.UnitX, rot);
-        var rest = Near(Surfaces(body, t.Address).Rest, pos, 0.9f);
+        var rest = Near(Surfaces(body, t.Address).AtRest, pos, 0.9f);
         if(rest.Count < 4)
             return $"too few surface points for {t.Part} near the character ({rest.Count})";
         var centreAll = Average(rest);
@@ -375,7 +375,7 @@ public static unsafe class CollisionLab
     /// <summary>A close-up picture round this spot in the world.</summary>
     /// <summary>The surface a test measures: the breasts' real skin when the soft body on the skin has them (where the
     /// body puts each point, and where it's drawn), else the lattice soft body's own surface points.</summary>
-    internal static (Vector3[] Rest, Vector3[] Now) Surfaces(SoftBody body, nint address)
+    internal static (Vector3[] AtRest, Vector3[] Now) Surfaces(SoftBody body, nint address)
     {
         if(body.Part == RigParts.Breasts && LiveRig.FleshSkin(address) is { } skin && skin.Rest.Length == skin.Now.Length && skin.Rest.Length >= 8)
             return (skin.Rest, skin.Now);
