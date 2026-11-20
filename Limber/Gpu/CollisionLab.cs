@@ -313,13 +313,13 @@ public static unsafe class CollisionLab
         }
         // the capsule lies along Out: tip end (A) at tipOut, the other end Length further out
         // (sideways: across Out, level where it can be)
-        var across = Vector3.Cross(Vector3.UnitY, outward);
-        across = across.LengthSquared() > 1e-4f ? Vector3.Normalize(across) : right;
-        var a = centre + outward * (tipOut + t.Radius) + across * side + Vector3.Cross(outward, across) * shakeUp;
+        var sideDir = Vector3.Cross(Vector3.UnitY, outward);
+        sideDir = sideDir.LengthSquared() > 1e-4f ? Vector3.Normalize(sideDir) : right;
+        var a = centre + outward * (tipOut + t.Radius) + sideDir * side + Vector3.Cross(outward, sideDir) * shakeUp;
         var b = a + outward * MathF.Max(t.Length, 0.001f);
         var frame = new Limber.Core.Frame((a + b) * 0.5f, Quaternion.Identity);
         _probe = [new PropWorld(ProbeId, a, b, t.Radius, frame, Limber.Core.Frame.Identity, 1f, true, bones: true, mesh: true)];
-        _lastProbe = (a, b, t.Radius, outward, centre, across, phase);
+        _lastProbe = (a, b, t.Radius, outward, centre, sideDir, phase);
         _probeMoved = _haveProbeAt ? Vector3.Distance(a, _probeAt) : 0f;
         _probeAt = a;
         _haveProbeAt = true;
