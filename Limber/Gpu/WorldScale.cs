@@ -146,6 +146,7 @@ public static unsafe class WorldScale
                 _territory = territory;
                 Originals.Clear();
                 Exempt.Clear();
+                OccludersOff.Clear();
                 Wanted = 1f;
                 Current = 1f;
                 _tileWidth = 0f;
@@ -208,6 +209,83 @@ public static unsafe class WorldScale
             }
         }
         return list;
+    }
+
+    // ---- Occlusion
+    //
+    // The game hides what it works out to be behind walls and buildings (its "occluders": it draws them into a small
+    // depth picture on the CPU and tests everything's bounds against it). It does that from where the occluders'
+    // meshes really are, so in a scaled world it hides things behind walls that are no longer there: objects
+    // vanishing as the camera turns. While the world is scaled the occluders are taken off its list (with none, the
+    // game skips the test), and put back at 1x.
+
+    private static readonly List<nint> OccludersOff = new();
+    public static int OccludersHeld => OccludersOff.Count;
+
+    private static void Occlusion(bool scaled, HashSet<nint> alive)
+    {
+        var cm = FFXIVClientStructs.FFXIV.Client.Graphics.Culling.CullingManager.Instance();
+        if(cm == null)
+            return;
+        if(scaled)
+        {
+            if(cm->Occluders.Count == 0)
+                return;
+            foreach(var o in cm->Occluders.ToArray())
+            {
+                nint a = (nint)o.Value;
+                if(a == 0)
+                    continue;
+                cm->RemoveOccluder((SceneDraw*)a);
+                OccludersOff.Add(a);
+            }
+        }
+        else if(OccludersOff.Count > 0)
+        {
+            // (only what's still in the scene: never hand the game a freed object)
+            foreach(var a in OccludersOff)
+                if(alive.Contains(a))
+                    cm->AddOccluder((SceneDraw*)a);
+            OccludersOff.Clear();
+        }
+    }
+
+    /// <summary>Console "cull": where the game keeps what it needs to decide what's in view (research).</summary>
+    public static string DescribeCulling()
+    {
+        var sb = new StringBuilder();
+        var cm = FFXIVClientStructs.FFXIV.Client.Graphics.Culling.CullingManager.Instance();
+        if(cm == null)
+            return "  no culling manager";
+        nint objects = (nint)cm->Objects, mask = (nint)cm->ObjectSlotMask, visibility = (nint)cm->Visibility, grid = (nint)cm->CullingGrid;
+        sb.Append($"  culling manager 0x{(nint)cm:X}: objects 0x{objects:X}, slot mask 0x{mask:X}, visibility 0x{visibility:X}, grid 0x{grid:X}\n");
+        sb.Append($"  occluders now {cm->Occluders.Count} (held off by Limber: {OccludersOff.Count}); last frame: {cm->OccluderCount} drawn, {cm->OcclusionTestCount} tests, {cm->OccludedCount} hidden\n");
+        if(grid != 0)
+            sb.Append($"  grid: {*(ushort*)grid} cells at 0x{*(nint*)(grid + 8):X}, {*(byte*)(grid + 0x28)} levels\n");
+        nint terrain = FindTerrain();
+        if(terrain == 0)
+            return sb.Append("  no terrain here\n").ToString();
+        uint plates = *(uint*)(terrain + 0xA4);
+        nint handles = *(nint*)(terrain + 0xC8);
+        nint* list = *(nint**)(terrain + 0xB0);
+        sb.Append($"  terrain 0x{terrain:X}: {plates} plates, their culling handles at 0x{handles:X}\n");
+        for(int i = 0; handles != 0 && i < Math.Min(plates, 8u); i++)
+        {
+            ulong handle = *(ulong*)(handles + i * 16);
+            nint plate = *(nint*)(handles + i * 16 + 8);
+            uint slot = (uint)(handle & 0xFFFF);
+            sb.Append($"    plate {i} 0x{plate:X}: handle 0x{handle:X16}, slot {slot}");
+            if(objects != 0 && slot < 40960)
+            {
+                sb.Append($", object [{*(ulong*)(objects + slot * 16):X16} {*(ulong*)(objects + slot * 16 + 8):X16}]");
+                if(visibility != 0)
+                    sb.Append($", visibility [{*(uint*)(visibility + slot * 16):X8} {*(uint*)(visibility + slot * 16 + 4):X8} {*(uint*)(visibility + slot * 16 + 8):X8} {*(uint*)(visibility + slot * 16 + 12):X8}]");
+            }
+            if(plate != 0)
+                sb.Append(string.Create(CultureInfo.InvariantCulture, $", centre ({*(float*)(plate + 0x20):0.#} {*(float*)(plate + 0x24):0.#} {*(float*)(plate + 0x28):0.#})"));
+            sb.Append('\n');
+        }
+        return sb.ToString();
     }
 
     /// <summary>The scene's terrain object (0: none here).</summary>
@@ -352,6 +430,13 @@ public static unsafe class WorldScale
         }
         _tileWidth = tile;
         _driven = driven;
+        try
+        {
+            Occlusion(on, alive);
+        }
+        catch
+        {
+        }
         Current = Originals.Count > 0 ? k : 1f;
         return (moved, restored);
     }

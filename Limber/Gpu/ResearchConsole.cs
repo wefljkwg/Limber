@@ -273,6 +273,9 @@ public static unsafe class ResearchConsole
                 TerrainScan.StartInstances();
                 _scanAsked = true;
                 return true;
+            case "cull":
+                Out(WorldScale.DescribeCulling());
+                return false;
             case "tstat":
                 Out(TerrainScale.Describe());
                 return false;
