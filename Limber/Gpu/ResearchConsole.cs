@@ -216,6 +216,7 @@ public static unsafe class ResearchConsole
 
     // ---- "film NAME COUNT EVERY": COUNT pictures of the breasts, one every EVERY frames (while the next commands run:
     // a test, say), put side by side in one picture, NAME.png, so a press and release can be seen as it moves.
+    private static Limber.Rig.CameraShot? _camHome;
     private static string _filmName = "";
     private static int _filmLeft, _filmEvery = 1, _filmTick, _filmW, _filmH;
     private static readonly List<byte[]> FilmFrames = new();
@@ -246,7 +247,7 @@ public static unsafe class ResearchConsole
         if(Environment.TickCount64 - ticks < 2000 && size.X > 1f && Plugin.GameGui.WorldToScreen(centre, out var at, out bool inView) && inView
             && Plugin.GameGui.WorldToScreen(centre + Vector3.UnitY * radius, out var up, out _))
         {
-            float half = MathF.Max(Vector2.Distance(at, up) * 1.5f, 40f) * (w / size.X);
+            float half = MathF.Max(Vector2.Distance(at, up) * 1.15f, 40f) * (w / size.X);
             side = Math.Min(half * 2f, Math.Min(w, h));
             cx = Math.Clamp(at.X / size.X * w, side * 0.5f, w - side * 0.5f);
             cy = Math.Clamp(at.Y / size.Y * h, side * 0.5f, h - side * 0.5f);
@@ -590,6 +591,41 @@ public static unsafe class ResearchConsole
             case "flesh":
                 Out(LiveRig.DescribeFlesh());
                 return false;
+            case "cam":
+            {
+                // cam | cam save | cam home | cam view YAW PITCH [DISTANCE]  (degrees round from the saved view and up; aimed at the breasts)
+                const float Deg = MathF.PI / 180f;
+                string what = parts.Length > 1 ? parts[1].ToLowerInvariant() : "";
+                var nowShot = Limber.Rig.CameraControl.Read();
+                if(nowShot == null)
+                {
+                    Out("  no camera");
+                    return false;
+                }
+                if(what == "save" || (_camHome == null && what == "view"))
+                    _camHome = nowShot;
+                if(what == "home" && _camHome != null)
+                {
+                    Limber.Rig.CameraControl.SetAim(null);
+                    Limber.Rig.CameraControl.Write(_camHome);
+                }
+                else if(what == "view" && _camHome != null)
+                {
+                    float yaw = float.Parse(Arg(2), CultureInfo.InvariantCulture), pitch = float.Parse(Arg(3), CultureInfo.InvariantCulture);
+                    float distance = parts.Length > 4 ? float.Parse(parts[4], CultureInfo.InvariantCulture) : _camHome.Distance;
+                    var (centre, _, ticks) = LiveRig.FleshWorld;
+                    if(Environment.TickCount64 - ticks < 5000)
+                        Limber.Rig.CameraControl.SetAim(centre);
+                    Limber.Rig.CameraControl.Write(new Limber.Rig.CameraShot
+                    {
+                        Distance = distance, FoV = _camHome.FoV, Yaw = _camHome.Yaw + yaw * Deg, Pitch = _camHome.Pitch + pitch * Deg, Tilt = _camHome.Tilt,
+                    });
+                }
+                var shot = Limber.Rig.CameraControl.Read() ?? nowShot;
+                Out($"  camera: {shot.Distance:0.00} away, {shot.Yaw / Deg:0} round, {shot.Pitch / Deg:0} up, fov {shot.FoV:0.00}"
+                    + (_camHome != null ? $" (saved: {_camHome.Distance:0.00}, {_camHome.Yaw / Deg:0}, {_camHome.Pitch / Deg:0})" : ""));
+                return false;
+            }
             case "film":
                 _filmName = Arg(1);
                 _filmLeft = Math.Clamp((int)Number(Arg(2)), 1, 16);
