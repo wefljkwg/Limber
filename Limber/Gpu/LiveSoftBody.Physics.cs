@@ -40,7 +40,7 @@ public static unsafe partial class LiveSoftBody
                 Math.Clamp(s.ClingRange, 0.2f, 15f) * 0.01f,
                 Math.Clamp(s.SideFirmness, 0f, 1f),
                 Math.Clamp(s.MaxBulge, 0.2f, 10f) * 0.01f,
-                Math.Clamp(s.Carry, 0f, 1f) * Math.Clamp(s.Friction, 0.2f, 1f),
+                Math.Clamp(s.Carry, 0f, 1f) * Math.Clamp(s.Friction, 0.2f, 1f) * FleshTune.CarryScale,
                 Math.Clamp(s.Substeps, 1, 8),
                 Math.Clamp(s.Friction, 0f, 1f));
         }
@@ -460,7 +460,9 @@ public static unsafe partial class LiveSoftBody
                         var nearest = Nearest(p, out float best);
                         if (nearest == null || MathF.Sqrt(best) < ShellSpacing * 0.6f || nearest.Mask < 0.3f)
                             continue;
-                        particles.Add(new Particle { Rest = p, Bone = nearest.Bone, Weight = nearest.Weight, Pin = h < InnerSpacing * 1.2f ? 1f : 0f, Side = side, Normal = normal });
+                        particles.Add(new Particle { Rest = p, Bone = nearest.Bone, Weight = nearest.Weight, Pin = h < InnerSpacing * 1.2f ? 1f : 0f, Side = side,
+                            // (which way is "out" for flesh under the skin: as for the skin nearest it)
+                            Normal = nearest.RestNormal.LengthSquared() > 1e-12f ? nearest.RestNormal : normal });
                     }
                 }
             }
@@ -908,6 +910,21 @@ public static unsafe partial class LiveSoftBody
                         // where the body puts it, never through to the other breast.
                         var way = have ? was : OwnWay(_target[i], shape, normal);
                         bool across = false;
+                        // Under it, not along ahead of it: whatever of the way out runs along the skin is turned into
+                        // the body (and nothing of it lifts the skin off the body), so a collider moving across the
+                        // breast rides over the skin, which dips under it and comes back up behind. (Pushed out
+                        // sideways, on the side it was first met, the skin was ploughed along in front of it: the
+                        // nipple went 4 cm with a fingertip 1.5 cm deep.)
+                        if (FleshTune.Dive > 0f)
+                        {
+                            var f = _facing[i];
+                            float outward = Vector3.Dot(way, f);
+                            var under = way - f * MathF.Max(outward, 0f);
+                            float along = MathF.Sqrt(MathF.Max(0f, 1f - outward * outward));
+                            under -= f * (FleshTune.Dive * along);
+                            if (under.LengthSquared() > 1e-8f)
+                                way = Vector3.Normalize(under);
+                        }
                         // Never out away from its own breast (through the collider to the far side): a collider put
                         // between the breasts, its line past some of one breast's skin, pulled that skin across
                         // into it. Such a point goes out toward its own side's middle instead.

@@ -44,6 +44,8 @@ public static unsafe partial class LiveSoftBody
         public static float MaxPush = 0.012f;       // m a substep: the furthest a collider pushes a particle at once
         public static float CrossStep = 0.004f;     // m a substep: ...when it has to go back across the collider to its own side
         public static float PressSquare = 0.35f;    // the least a collider's way out counts as lining up with "into the body"
+        public static float Dive = 2f;              // how much of a sideways way out of a collider is turned into the body (0: none)
+        public static float CarryScale = 0.3f;      // the Carry slider's strength (skin carried along by a moving collider)
         public static float OwnSideClear = 0.02f;   // m: how far past a collider's side a breast's middle must be to count as "its side"
 
         public static string Describe()
