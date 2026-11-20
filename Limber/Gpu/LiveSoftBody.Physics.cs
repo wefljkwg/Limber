@@ -76,6 +76,9 @@ public static unsafe partial class LiveSoftBody
         private readonly Vector3[][] _shown; // per mesh, per surface point: the steadied offset
         private readonly Dictionary<Guid, Vector3[]> _side0 = new(); // per collider: the side each particle was on
         private readonly List<(int A, int B)> _pairs = new();
+        // Each side's middle (where the body puts it, this frame): a collider never pushes skin out away from it.
+        private readonly Vector3[] _sideCentre = new Vector3[Sides];
+        private readonly int[] _sideCount = new int[Sides];
         private bool _started;
 
         // Per mesh, per surface point: the particles it follows and how much.
@@ -564,6 +567,17 @@ public static unsafe partial class LiveSoftBody
                 _target[i] = total > 0f ? q / total : _rest[i];
                 _facing[i] = nn.LengthSquared() > 1e-20f ? Vector3.Normalize(nn) : _restNormal[i];
             }
+            Array.Clear(_sideCentre);
+            Array.Clear(_sideCount);
+            for (int i = 0; i < _n; i++)
+                if (_side[i] < Sides)
+                {
+                    _sideCentre[_side[i]] += _target[i];
+                    _sideCount[_side[i]]++;
+                }
+            for (int k = 0; k < Sides; k++)
+                if (_sideCount[k] > 0)
+                    _sideCentre[k] /= _sideCount[k];
             bool reset = !_started;
             if (!reset)
                 for (int i = 0; i < _n; i++)
@@ -815,6 +829,20 @@ public static unsafe partial class LiveSoftBody
                         // No side yet (it arrived inside, e.g. placed between the breasts): out toward its own side,
                         // where the body puts it, never through to the other breast.
                         var way = have ? was : OwnWay(_target[i], shape, normal);
+                        // Never out away from its own breast (through the collider to the far side): a collider put
+                        // between the breasts, its line past some of one breast's skin, pulled that skin across
+                        // into it. Such a point goes out toward its own side's middle instead.
+                        if (_side[i] < Sides && _sideCount[_side[i]] > 0)
+                        {
+                            var toOwn = _sideCentre[_side[i]] - c;
+                            toOwn = shape.Across(toOwn);
+                            if (toOwn.LengthSquared() > 1e-8f)
+                            {
+                                toOwn = Vector3.Normalize(toOwn);
+                                if (Vector3.Dot(way, toOwn) < -0.2f)
+                                    way = toOwn;
+                            }
+                        }
                         _x[i] = shape.Box ? x + way * shape.Exit(x, way, reach) : c + way * reach;
                         _touch[i] = true;
                         float pushed = Vector3.Distance(_x[i], x);
