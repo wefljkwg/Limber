@@ -39,6 +39,7 @@ public static unsafe class ResearchConsole
     public static string Last = "";
 
     private static string Dir => Path.Combine(Plugin.PluginInterface.GetPluginConfigDirectory(), "research");
+    public static string Folder => Dir;
     private static string CmdPath => Path.Combine(Dir, "cmd.txt");
     private static string OutPath => Path.Combine(Dir, "out.txt");
 
@@ -48,6 +49,8 @@ public static unsafe class ResearchConsole
     private static int _waitFrames;
     private static bool _clearsAsked;
     private static bool _cbAsked;
+    private static bool _labAsked;
+    private static int _labWait;
     private static int _cbWait;
 
     // Writes: queued here, applied in the game's render function (main thread, before it draws).
@@ -71,6 +74,21 @@ public static unsafe class ResearchConsole
             {
                 _poll = 0;
                 Poll();
+            }
+            if(_labAsked)
+            {
+                if(CollisionLab.Done)
+                {
+                    _labAsked = false;
+                    Out(CollisionLab.Report);
+                }
+                else if(++_labWait > 60 * 90)
+                {
+                    _labAsked = false;
+                    CollisionLab.Stop();
+                    Out("  the test ran too long (stopped)");
+                }
+                return;
             }
             if(_cbAsked)
             {
@@ -215,6 +233,37 @@ public static unsafe class ResearchConsole
             case "snapslots":
                 SnapSlots();
                 return true;
+            case "lab":
+            {
+                var err = CollisionLab.Start(parts.Skip(1).ToArray());
+                if(err.Length > 0)
+                {
+                    Out("  " + err);
+                    return false;
+                }
+                _labAsked = true;
+                _labWait = 0;
+                return true;
+            }
+            case "labstop":
+                CollisionLab.Stop();
+                return false;
+            case "cfg":
+                Out(CollisionLab.Config(Arg(1).ToLowerInvariant(), Arg(2), parts.Length > 3 ? string.Join(' ', parts.Skip(3)) : ""));
+                return false;
+            case "shot":
+            {
+                var rgba = FrameGrab.Grab(out int w, out int h, out var why);
+                if(rgba == null)
+                {
+                    Out("  no picture: " + why);
+                    return true;
+                }
+                int ow = Math.Min(w, 1280), oh = ow * h / w;
+                FrameGrab.SavePng(Path.Combine(Dir, Arg(1) + ".png"), FrameGrab.CropScale(rgba, w, h, w * 0.5f, h * 0.5f, w, h, ow, oh), ow, oh);
+                Out($"  -> {Arg(1)}.png");
+                return true;
+            }
             case "cbdump":
                 CbProbe.Ready = false;
                 CbProbe.Asked = true;

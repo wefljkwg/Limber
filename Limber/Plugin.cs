@@ -238,12 +238,14 @@ public sealed class Plugin : IDalamudPlugin
                     SaveConfig();
                 },
             });
-            _softBody.Props = () => _props.World;
-            _softBodyTesticles.Props = () => _props.World;
-            _softBodyButt.Props = () => _props.World;
-            _softBodyBelly.Props = () => _props.World;
-            Limber.Gpu.LiveSoftBody.Props = () => _props.World;
-            Limber.Gpu.LiveRig.Props = () => _props.World;
+            // (with the collision tests' probe while one runs: Gpu/CollisionLab)
+            _softBody.Props = () => Limber.Gpu.CollisionLab.With(_props.World);
+            _softBodyTesticles.Props = () => Limber.Gpu.CollisionLab.With(_props.World);
+            _softBodyButt.Props = () => Limber.Gpu.CollisionLab.With(_props.World);
+            _softBodyBelly.Props = () => Limber.Gpu.CollisionLab.With(_props.World);
+            Limber.Gpu.LiveSoftBody.Props = () => Limber.Gpu.CollisionLab.With(_props.World);
+            Limber.Gpu.LiveRig.Props = () => Limber.Gpu.CollisionLab.With(_props.World);
+            Limber.Gpu.CollisionLab.Bodies = [("breasts", _softBody), ("butt", _softBodyButt), ("belly", _softBodyBelly), ("testicles", _softBodyTesticles)];
             Limber.Gpu.LiveSoftBody.Settings = () => _config.Ik.LiveMesh ??= new Limber.Gpu.LiveMeshSettings();
             Limber.BodyRig.SoftBoneMarks.Source = () => _config.Ik.SoftBoneMarks ??= new();
             // Grab: the skin the fingers wrap onto (the live mesh breasts when it runs, else the soft body bones' resting surface).
@@ -775,6 +777,7 @@ public sealed class Plugin : IDalamudPlugin
                 _skinEffects.Update(here, framework.UpdateDelta.TotalSeconds);
                 _shaders.Update(here && _config.PluginEnabled);
                 Limber.Rig.CameraRig.Update(here && _config.PluginEnabled, framework.UpdateDelta.TotalSeconds);
+                Limber.Gpu.CollisionLab.Update();
                 _steam.Update(here && _config.PluginEnabled, framework.UpdateDelta.TotalSeconds);
                 _engineLayer.Update(here && _config.ShowEngineLayerTab, framework.UpdateDelta.TotalSeconds, _selection.Actor.IsSet ? _selection.Actor.Address : 0);
             }
@@ -1078,6 +1081,7 @@ public sealed class Plugin : IDalamudPlugin
                 Limber.Gpu.EffectRenderer.Draw(Limber.Rig.Shaders.EffectTargets);
                 Limber.Gpu.MonitorRenderer.Draw(_config.Ik.MonitorDelay);
                 Limber.Gpu.ResearchConsole.Frame();
+                Limber.Gpu.CollisionLab.Frame();
                 Limber.Gpu.ViewExperiment.Frame();
                 Limber.Gpu.WorldPass.Frame();
                 Limber.Koi.Props.KoiPropRuntime.Update();

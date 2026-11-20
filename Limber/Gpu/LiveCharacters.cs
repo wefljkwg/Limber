@@ -95,7 +95,8 @@ public static unsafe class LiveCharacters
         var list = new List<(nint, ushort)>();
         var me = ActorSkeleton.GetObject(0);
         var at = me != null ? new Vector3(me->Position.X, me->Position.Y, me->Position.Z) : Vector3.Zero;
-        for(ushort i = 0; i < 200 && list.Count < 12; i++)
+        // (0-199: the world's characters; 200-439: group pose and added actors, e.g. Brio / Ktisis / Limber's own)
+        for(ushort i = 0; i < 440 && list.Count < 24; i++)
         {
             var go = ActorSkeleton.GetObject(i);
             if(go == null || go->DrawObject == null)

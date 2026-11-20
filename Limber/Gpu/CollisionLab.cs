@@ -1,0 +1,552 @@
+using System;
+using System.Collections.Generic;
+using System.Globalization;
+using System.IO;
+using System.Linq;
+using System.Numerics;
+using System.Reflection;
+using System.Text;
+using Limber.BodyRig;
+using Limber.Core;
+
+namespace Limber.Gpu;
+
+/// <summary>
+/// Automated collision tests, run from the research console ("lab ..."), so collision bugs can be found and checked
+/// without anyone doing it by hand.
+///
+/// A test probe (a capsule like a finger or a hand, added to the props every soft body sees) is moved against a
+/// character's soft part by a script: poke straight in and back out, sweep across at depth, or rest lightly on it.
+/// Every frame it measures, from the soft body's own collision surface:
+/// - how deep the surface sits inside the probe (penetration);
+/// - how far the probe has gone in past the resting surface, and how far the surface was pushed in (dent): a dent
+///   much smaller than the push means it passes through;
+/// - how much the part's bones move frame to frame while nothing changes (jitter);
+/// - the largest bone shift (explosions) and NaNs;
+/// - how long it takes to settle afterwards.
+/// It writes a report with verdicts, a per-frame CSV and screenshots to the research folder.
+/// </summary>
+public static unsafe class CollisionLab
+{
+    /// <summary>The soft bodies to test (set by the plugin), by name: breasts, butt, belly, testicles.</summary>
+    public static (string Name, SoftBody Body)[] Bodies = [];
+
+    private sealed class Test
+    {
+        public string Name = "test";
+        public string Part = "breasts";
+        public int Side;            // breasts / butt: 0 left, 1 right
+        public string Mode = "poke"; // poke, sweep, rest
+        public int Who = -1;        // object index (-1: whoever the part simulates first)
+        public float Radius = 0.012f, Length = 0.05f;
+        public float Start = 0.10f;  // m in front of the resting surface it starts
+        public float Depth = 0.03f;  // m it goes in past the resting surface
+        public float Speed = 0.25f;  // m/s
+        public float Hold = 1.5f;    // s held at depth (poke / rest)
+        public float Width = 0.10f;  // m swept across (sweep)
+        public float Settle = 1.5f;  // s watched after it leaves
+        public bool Shots = true;
+        public bool Approach = true; // false: appears at depth at once (teleport test)
+
+        // set up at the start
+        public SoftBody? Body;
+        public nint Address;
+        public ushort Index;
+        public Vector3 CentreLocal, OutLocal, RightLocal; // in the character's frame (position + yaw)
+        public float RestFront;   // resting surface along Out from Centre at the start (m)
+        public double T0;
+        public string Phase = "";
+    }
+
+    private static Test? _test;
+    private static volatile PropWorld[] _probe = [];
+    public static volatile bool Done = true;
+    public static string Report = "";
+    private static readonly Guid ProbeId = new("6c1b0b5e-9f3a-4c41-9b1e-1ab0c011ab00");
+
+    /// <summary>The props every soft body sees, with the probe added while a test runs (called in the bone update).</summary>
+    public static PropWorld[] With(PropWorld[] world)
+    {
+        var p = _probe;
+        if(p.Length == 0)
+            return world;
+        var all = new PropWorld[world.Length + p.Length];
+        world.CopyTo(all, 0);
+        p.CopyTo(all, world.Length);
+        return all;
+    }
+
+    // ---- Starting a test
+
+    /// <summary>Console: "lab poke part=breasts side=l depth=3 speed=25 radius=1.2 ..." (cm and cm/s). Returns an error or "".</summary>
+    public static string Start(string[] args)
+    {
+        if(!Done)
+            return "a test is already running";
+        var t = new Test();
+        foreach(var a in args)
+        {
+            int eq = a.IndexOf('=');
+            if(eq < 0)
+            {
+                if(a is "poke" or "sweep" or "rest")
+                    t.Mode = a;
+                continue;
+            }
+            string k = a[..eq].ToLowerInvariant(), v = a[(eq + 1)..];
+            float F() => float.Parse(v, CultureInfo.InvariantCulture);
+            switch(k)
+            {
+                case "name": t.Name = v; break;
+                case "part": t.Part = v.ToLowerInvariant(); break;
+                case "side": t.Side = v.StartsWith("r", StringComparison.OrdinalIgnoreCase) ? 1 : 0; break;
+                case "who": t.Who = int.Parse(v); break;
+                case "radius": t.Radius = F() * 0.01f; break;
+                case "length": t.Length = F() * 0.01f; break;
+                case "start": t.Start = F() * 0.01f; break;
+                case "depth": t.Depth = F() * 0.01f; break;
+                case "speed": t.Speed = MathF.Max(F() * 0.01f, 0.005f); break;
+                case "hold": t.Hold = F(); break;
+                case "width": t.Width = F() * 0.01f; break;
+                case "settle": t.Settle = F(); break;
+                case "shots": t.Shots = v != "0"; break;
+                case "approach": t.Approach = v != "0"; break;
+                default: return $"unknown setting {k}";
+            }
+        }
+        var body = Bodies.FirstOrDefault(b => b.Name.StartsWith(t.Part, StringComparison.OrdinalIgnoreCase)).Body;
+        if(body == null)
+            return $"no soft body called {t.Part} (have: {string.Join(", ", Bodies.Select(b => b.Name))})";
+        t.Body = body;
+        // who: the given character, else the first one this part simulates
+        nint address = 0;
+        ushort index = 0;
+        if(t.Who >= 0)
+        {
+            var go = ActorSkeleton.GetObject((ushort)t.Who);
+            if(go == null)
+                return $"no character at index {t.Who}";
+            address = (nint)go;
+            index = (ushort)t.Who;
+        }
+        else
+        {
+            var simulated = body.Shifts.Keys.ToList();
+            for(ushort i = 0; i < 440 && address == 0; i++)
+            {
+                var go = ActorSkeleton.GetObject(i);
+                if(go != null && go->DrawObject != null && simulated.Contains((nint)go))
+                {
+                    address = (nint)go;
+                    index = i;
+                }
+            }
+            if(address == 0)
+                return $"the {t.Part} soft body isn't simulating anyone right now (is Body physics on, and the part rigged?)";
+        }
+        t.Address = address;
+        t.Index = index;
+        // where: the part's resting surface points near this character, on the chosen side
+        var (pos, yaw) = Placement(t);
+        var rot = Quaternion.CreateFromAxisAngle(Vector3.UnitY, yaw);
+        var fwd = Vector3.Transform(Vector3.UnitZ, rot);
+        var right = Vector3.Transform(-Vector3.UnitX, rot);
+        var rest = Near(body.GrabSurface, pos, 0.9f);
+        if(rest.Count < 4)
+            return $"too few surface points for {t.Part} near the character ({rest.Count})";
+        var centreAll = Average(rest);
+        // a side (left / right of the body's middle) for paired parts
+        var sideRest = rest.Where(p => (Vector3.Dot(p - pos, right) > 0f) == (t.Side == 1)).ToList();
+        if(sideRest.Count >= 4 && t.Part is "breasts" or "butt")
+            rest = sideRest;
+        var centre = Average(rest);
+        // pushed in from the front for breasts / belly / testicles, from behind for the butt
+        var outward = t.Part == "butt" ? -fwd : fwd;
+        float front = rest.Max(p => Vector3.Dot(p - centre, outward));
+        t.CentreLocal = Vector3.Transform(centre - pos, Quaternion.Inverse(rot));
+        t.OutLocal = Vector3.Transform(outward, Quaternion.Inverse(rot));
+        t.RightLocal = Vector3.Transform(right, Quaternion.Inverse(rot));
+        t.RestFront = front;
+        t.T0 = Now();
+        _samples.Clear();
+        _lastShifts = null;
+        _shotDeep = _shotSweep = false;
+        _test = t;
+        Done = false;
+        Report = "";
+        return "";
+    }
+
+    private static (Vector3 Position, float Yaw) Placement(Test t)
+    {
+        var go = ActorSkeleton.GetObject(t.Index);
+        if(go == null || (nint)go != t.Address)
+            return (Vector3.Zero, 0f);
+        return (new Vector3(go->Position.X, go->Position.Y, go->Position.Z), go->Rotation);
+    }
+
+    private static double Now() => System.Diagnostics.Stopwatch.GetTimestamp() / (double)System.Diagnostics.Stopwatch.Frequency;
+
+    private static List<Vector3> Near(Vector3[] points, Vector3 at, float range)
+    {
+        var list = new List<Vector3>();
+        foreach(var p in points)
+        {
+            var d = p - at;
+            d.Y = 0f;
+            if(float.IsFinite(p.X) && d.Length() < range)
+                list.Add(p);
+        }
+        return list;
+    }
+
+    private static Vector3 Average(List<Vector3> points)
+    {
+        var s = Vector3.Zero;
+        foreach(var p in points)
+            s += p;
+        return points.Count > 0 ? s / points.Count : s;
+    }
+
+    // ---- The probe, moved by the script (framework thread, before the bone update)
+
+    /// <summary>Called once a frame before the soft bodies run (plugin's framework update): where the probe is now.</summary>
+    public static void Update()
+    {
+        var t = _test;
+        if(t == null)
+        {
+            if(_probe.Length > 0)
+                _probe = [];
+            return;
+        }
+        var (pos, yaw) = Placement(t);
+        var rot = Quaternion.CreateFromAxisAngle(Vector3.UnitY, yaw);
+        var centre = pos + Vector3.Transform(t.CentreLocal, rot);
+        var outward = Vector3.Normalize(Vector3.Transform(t.OutLocal, rot));
+        var right = Vector3.Normalize(Vector3.Transform(t.RightLocal, rot));
+        double s = Now() - t.T0;
+        // the probe's tip (its end nearest the body) along Out from the centre, and sideways
+        float far = t.RestFront + t.Start, deep = t.RestFront - t.Depth;
+        float tipOut, side = 0f;
+        float travel = MathF.Max(far - deep, 0.001f) / t.Speed;
+        if(!t.Approach)
+            travel = 0f;
+        string phase;
+        switch(t.Mode)
+        {
+            case "sweep":
+            {
+                float across = t.Width / t.Speed;
+                if(s < travel) { phase = "in"; tipOut = far - (float)s * t.Speed; side = -t.Width * 0.5f; }
+                else if(s < travel + across) { phase = "sweep"; tipOut = deep; side = -t.Width * 0.5f + (float)(s - travel) * t.Speed; }
+                else if(s < travel * 2 + across) { phase = "out"; tipOut = deep + (float)(s - travel - across) * t.Speed; side = t.Width * 0.5f; }
+                else if(s < travel * 2 + across + t.Settle) { phase = "settle"; tipOut = far + 1f; side = t.Width * 0.5f; }
+                else { phase = "done"; tipOut = far + 1f; }
+                break;
+            }
+            case "rest":
+            {
+                deep = t.RestFront - MathF.Min(t.Depth, 0.005f);
+                travel = t.Approach ? MathF.Max(far - deep, 0.001f) / t.Speed : 0f;
+                goto default;
+            }
+            default:
+            {
+                if(s < travel) { phase = "in"; tipOut = far - (float)s * t.Speed; }
+                else if(s < travel + t.Hold) { phase = "hold"; tipOut = deep; }
+                else if(s < travel * 2 + t.Hold) { phase = "out"; tipOut = deep + (float)(s - travel - t.Hold) * t.Speed; }
+                else if(s < travel * 2 + t.Hold + t.Settle) { phase = "settle"; tipOut = far + 1f; }
+                else { phase = "done"; tipOut = far + 1f; }
+                break;
+            }
+        }
+        t.Phase = phase;
+        if(phase == "done" || phase == "settle")
+        {
+            _probe = [];
+            if(phase == "done")
+                Finish();
+            return;
+        }
+        // the capsule lies along Out: tip end (A) at tipOut, the other end Length further out
+        var a = centre + outward * (tipOut + t.Radius) + right * side;
+        var b = a + outward * MathF.Max(t.Length, 0.001f);
+        var frame = new Frame((a + b) * 0.5f, Quaternion.Identity);
+        _probe = [new PropWorld(ProbeId, a, b, t.Radius, frame, Frame.Identity, 1f, true, bones: true, mesh: true)];
+        _lastProbe = (a, b, t.Radius, outward, centre, right, phase);
+    }
+
+    private static (Vector3 A, Vector3 B, float R, Vector3 Out, Vector3 Centre, Vector3 Right, string Phase) _lastProbe;
+
+    // ---- Measuring (once a frame, at present)
+
+    private sealed record Sample(double T, string Phase, float Penetration, float PushIn, float Dent, float Jitter, float MaxShift, bool NaN, float Ms);
+
+    private static readonly List<Sample> _samples = new();
+    private static Dictionary<string, Vector3>? _lastShifts;
+    private static bool _shotDeep, _shotSweep;
+
+    public static void Frame()
+    {
+        var t = _test;
+        if(t == null || t.Body == null)
+            return;
+        try
+        {
+            Measure(t);
+        }
+        catch(Exception e)
+        {
+            Report += "measuring failed: " + e.Message + "\n";
+        }
+    }
+
+    private static void Measure(Test t)
+    {
+        var body = t.Body!;
+        var (a, b, r, outward, centre, right, phase) = _lastProbe;
+        if(string.IsNullOrEmpty(phase))
+            return;
+        var go = ActorSkeleton.GetObject(t.Index);
+        if(go == null || (nint)go != t.Address || go->DrawObject == null)
+            return;
+        var pos = new Vector3(go->Position.X, go->Position.Y, go->Position.Z);
+        var now = Near(body.DebugSurface, pos, 0.9f);
+        var rest = Near(body.GrabSurface, pos, 0.9f);
+        bool nan = body.DebugSurface.Any(p => !float.IsFinite(p.X) || !float.IsFinite(p.Y) || !float.IsFinite(p.Z));
+        var shape = new Shape(a, b, r);
+        // penetration: how deep any surface point is inside the probe
+        float pen = 0f;
+        foreach(var p in now)
+            pen = MathF.Max(pen, r - shape.Gap(p));
+        // the probe's tip past the resting surface, and how far the surface under it was pushed in
+        float tipS = Vector3.Dot(a - centre, outward) - r;
+        float restUnder = Under(rest, centre, outward, right, a, r * 2.5f, t.RestFront);
+        float nowUnder = Under(now, centre, outward, right, a, r * 2.5f, restUnder);
+        float pushIn = MathF.Max(0f, restUnder - tipS);
+        float dent = MathF.Max(0f, restUnder - nowUnder);
+        // the part's bones: their offsets from rest (model space), the largest and the change since last frame
+        float maxShift = 0f, jitter = 0f;
+        var shifts = body.Shifts.TryGetValue((nint)go, out var sh) ? sh : null;
+        if(shifts != null)
+        {
+            int n = 0;
+            foreach(var (name, v) in shifts)
+            {
+                if(!float.IsFinite(v.X))
+                    nan = true;
+                maxShift = MathF.Max(maxShift, v.Length());
+                if(_lastShifts != null && _lastShifts.TryGetValue(name, out var was))
+                {
+                    jitter += (v - was).Length();
+                    n++;
+                }
+            }
+            jitter = n > 0 ? jitter / n : 0f;
+            _lastShifts = new Dictionary<string, Vector3>(shifts);
+        }
+        _samples.Add(new Sample(Now() - t.T0, phase, pen, pushIn, dent, jitter, maxShift, nan, body.LastTicks / 10000f));
+        // pictures: at the deepest point, and halfway through a sweep
+        if(t.Shots && !_shotDeep && (phase == "hold" || (phase == "sweep" && _samples.Count(s => s.Phase == "sweep") == 1)))
+        {
+            _shotDeep = true;
+            Shot($"{t.Name}_deep");
+        }
+        if(t.Shots && !_shotSweep && phase == "sweep" && Vector3.Dot(a - centre, right) > 0f)
+        {
+            _shotSweep = true;
+            Shot($"{t.Name}_sweep");
+        }
+    }
+
+    // The surface's height along Out (from the centre) under the probe: the front-most point within reach of the
+    // probe's axis line. (None under it: the fallback.)
+    private static float Under(List<Vector3> points, Vector3 centre, Vector3 outward, Vector3 right, Vector3 tip, float reach, float fallback)
+    {
+        float best = float.NegativeInfinity;
+        foreach(var p in points)
+        {
+            var d = p - tip;
+            var lateral = d - outward * Vector3.Dot(d, outward);
+            if(lateral.Length() > reach)
+                continue;
+            best = MathF.Max(best, Vector3.Dot(p - centre, outward));
+        }
+        return float.IsFinite(best) ? best : fallback;
+    }
+
+    private static void Shot(string name)
+    {
+        var rgba = FrameGrab.Grab(out int w, out int h, out _);
+        if(rgba == null || w == 0)
+            return;
+        int ow = Math.Min(w, 1280), oh = ow * h / w;
+        var rgb = FrameGrab.CropScale(rgba, w, h, w * 0.5f, h * 0.5f, w, h, ow, oh);
+        try
+        {
+            FrameGrab.SavePng(Path.Combine(ResearchConsole.Folder, name + ".png"), rgb, ow, oh);
+        }
+        catch
+        {
+        }
+    }
+
+    // ---- The report
+
+    private static void Finish()
+    {
+        var t = _test;
+        _test = null;
+        _probe = [];
+        if(t == null)
+            return;
+        var sb = new StringBuilder();
+        sb.Append($"== lab {t.Name}: {t.Mode} on {t.Part}{(t.Part is "breasts" or "butt" ? t.Side == 0 ? " (left)" : " (right)" : "")} of #{t.Index}, probe r {t.Radius * 100:0.0} cm, depth {t.Depth * 100:0.0} cm, speed {t.Speed * 100:0} cm/s, {_samples.Count} frames\n");
+        string Mm(float m) => (m * 1000f).ToString("0.0", CultureInfo.InvariantCulture) + " mm";
+        foreach(var phase in new[] { "in", "hold", "sweep", "out", "settle" })
+        {
+            var ps = _samples.Where(s => s.Phase == phase).ToList();
+            if(ps.Count == 0)
+                continue;
+            sb.Append($"  {phase,-6} {ps.Count,4} frames: penetration max {Mm(ps.Max(s => s.Penetration))} avg {Mm(ps.Average(s => s.Penetration))}; "
+                      + $"pushed in max {Mm(ps.Max(s => s.PushIn))}, dent max {Mm(ps.Max(s => s.Dent))}; jitter avg {Mm(ps.Average(s => s.Jitter))}/frame max {Mm(ps.Max(s => s.Jitter))}; "
+                      + $"bone shift max {Mm(ps.Max(s => s.MaxShift))}; {ps.Average(s => s.Ms):0.00} ms\n");
+        }
+        // verdicts
+        var touching = _samples.Where(s => s.PushIn > 0.01f).ToList();
+        var verdicts = new List<string>();
+        if(_samples.Any(s => s.NaN))
+            verdicts.Add("EXPLODED: NaN in the soft body");
+        if(_samples.Count > 0 && _samples.Max(s => s.MaxShift) > 0.08f)
+            verdicts.Add($"EXPLODED: a bone moved {Mm(_samples.Max(s => s.MaxShift))} off rest");
+        if(touching.Count > 0)
+        {
+            float ratio = touching.Average(s => s.Dent / MathF.Max(s.PushIn, 1e-4f));
+            if(ratio < 0.5f)
+                verdicts.Add($"PASSES THROUGH: the surface gave {ratio * 100:0}% of how far the probe went in");
+            float pen = touching.Max(s => s.Penetration);
+            if(pen > 0.005f)
+                verdicts.Add($"SINKS IN: surface up to {Mm(pen)} inside the probe");
+        }
+        else
+            verdicts.Add("never touched (the probe didn't reach the surface: check depth / the part's placement)");
+        var held = _samples.Where(s => s.Phase is "hold" or "rest").Skip(20).ToList();
+        if(held.Count > 10 && held.Average(s => s.Jitter) > 0.0003f)
+            verdicts.Add($"JITTERS: bones move {Mm(held.Average(s => s.Jitter))}/frame while the probe is still");
+        var settle = _samples.Where(s => s.Phase == "settle").ToList();
+        if(settle.Count > 0)
+        {
+            var calm = settle.FirstOrDefault(s => s.MaxShift < 0.003f && s.Jitter < 0.0003f);
+            double start = settle[0].T;
+            if(calm == null)
+                verdicts.Add($"DOESN'T SETTLE: still {Mm(settle[^1].MaxShift)} off rest after {t.Settle:0.0} s");
+            else
+                sb.Append($"  settled after {(calm.T - start):0.00} s\n");
+        }
+        sb.Append(verdicts.Count == 0 ? "  verdict: OK\n" : "  verdict: " + string.Join("; ", verdicts) + "\n");
+        // the per-frame record
+        try
+        {
+            var csv = new StringBuilder("t,phase,penetration_mm,pushin_mm,dent_mm,jitter_mm,maxshift_mm,nan,ms\n");
+            foreach(var s in _samples)
+                csv.Append(string.Create(CultureInfo.InvariantCulture,
+                    $"{s.T:0.000},{s.Phase},{s.Penetration * 1000:0.00},{s.PushIn * 1000:0.00},{s.Dent * 1000:0.00},{s.Jitter * 1000:0.000},{s.MaxShift * 1000:0.00},{(s.NaN ? 1 : 0)},{s.Ms:0.00}\n"));
+            File.WriteAllText(Path.Combine(ResearchConsole.Folder, $"lab_{t.Name}.csv"), csv.ToString());
+            sb.Append($"  frames: lab_{t.Name}.csv{(t.Shots ? $", pictures: {t.Name}_deep.png" + (t.Mode == "sweep" ? $", {t.Name}_sweep.png" : "") : "")}\n");
+        }
+        catch
+        {
+        }
+        Report = sb.ToString();
+        Done = true;
+    }
+
+    /// <summary>Stops a running test (no report).</summary>
+    public static void Stop()
+    {
+        _test = null;
+        _probe = [];
+        Done = true;
+    }
+
+    // ---- Settings from the console: "cfg get Path.To.Thing", "cfg set Path.To.Thing value", "cfg dump Path"
+
+    public static string Config(string verb, string path, string value)
+    {
+        object? root = LiveCharacters.Config;
+        if(root == null)
+            return "no settings";
+        object? owner = null;
+        PropertyInfo? prop = null;
+        object? at = root;
+        foreach(var part in path.Split('.', StringSplitOptions.RemoveEmptyEntries))
+        {
+            if(at == null)
+                return $"{path}: nothing at {part}";
+            if(at is System.Collections.IList list && int.TryParse(part, out int ix))
+            {
+                if(ix < 0 || ix >= list.Count)
+                    return $"{path}: no item {ix}";
+                owner = null;
+                prop = null;
+                at = list[ix];
+                continue;
+            }
+            var p = at.GetType().GetProperty(part, BindingFlags.Public | BindingFlags.Instance | BindingFlags.IgnoreCase);
+            if(p == null)
+                return $"{path}: {at.GetType().Name} has no {part} (has: {string.Join(", ", at.GetType().GetProperties().Select(x => x.Name))})";
+            owner = at;
+            prop = p;
+            at = p.GetValue(at);
+        }
+        switch(verb)
+        {
+            case "get":
+                return $"{path} = {Show(at)}";
+            case "dump":
+                try
+                {
+                    var json = Newtonsoft.Json.JsonConvert.SerializeObject(at, Newtonsoft.Json.Formatting.Indented);
+                    return json.Length > 6000 ? json[..6000] + "\n..." : json;
+                }
+                catch(Exception e)
+                {
+                    return "couldn't show it: " + e.Message;
+                }
+            case "set":
+                if(owner == null || prop == null || !prop.CanWrite)
+                    return $"{path} can't be set";
+                object? v;
+                var type = Nullable.GetUnderlyingType(prop.PropertyType) ?? prop.PropertyType;
+                if(type == typeof(float))
+                    v = float.Parse(value, CultureInfo.InvariantCulture);
+                else if(type == typeof(double))
+                    v = double.Parse(value, CultureInfo.InvariantCulture);
+                else if(type == typeof(int))
+                    v = int.Parse(value, CultureInfo.InvariantCulture);
+                else if(type == typeof(bool))
+                    v = value is "1" or "true" or "on";
+                else if(type == typeof(string))
+                    v = value;
+                else if(type.IsEnum)
+                    v = Enum.Parse(type, value, true);
+                else
+                    return $"{path}: can't set a {type.Name}";
+                var before = prop.GetValue(owner);
+                prop.SetValue(owner, v);
+                return $"{path}: {Show(before)} -> {Show(v)}";
+            default:
+                return "cfg get|set|dump PATH [VALUE]";
+        }
+    }
+
+    private static string Show(object? o) => o switch
+    {
+        null => "null",
+        float f => f.ToString("0.####", CultureInfo.InvariantCulture),
+        string s => s,
+        System.Collections.IEnumerable e when o is not string => $"[{string.Join(", ", e.Cast<object?>().Take(12).Select(Show))}]",
+        _ => o.ToString() ?? "",
+    };
+}
