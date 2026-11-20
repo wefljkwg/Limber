@@ -245,6 +245,9 @@ public static unsafe class ResearchConsole
                 _labWait = 0;
                 return true;
             }
+            case "chars":
+                Out(LiveCharacters.Describe());
+                return false;
             case "labstop":
                 CollisionLab.Stop();
                 return false;

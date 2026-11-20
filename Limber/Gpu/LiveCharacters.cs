@@ -102,14 +102,58 @@ public static unsafe class LiveCharacters
             var go = ActorSkeleton.GetObject((ushort)i);
             if(go == null || go->DrawObject == null)
                 continue;
-            var kind = (byte)go->ObjectKind;
-            if(kind is not (1 or 2 or 3 or 9)) // players, battle and event NPCs, companions
+            // (anything drawn as a character: players, NPCs, companions, actors added by Limber / Brio / Ktisis)
+            if(!IsCharacter(go))
                 continue;
             if(Vector3.DistanceSquared(new Vector3(go->Position.X, go->Position.Y, go->Position.Z), at) > 30f * 30f)
                 continue;
             list.Add(((nint)go, (ushort)i));
         }
         Targets = list;
+    }
+
+    /// <summary>Whether a game object is drawn as a character (its draw object is a CharacterBase).</summary>
+    public static bool IsCharacter(FFXIVClientStructs.FFXIV.Client.Game.Object.GameObject* go)
+    {
+        if(go == null || go->DrawObject == null)
+            return false;
+        try
+        {
+            return go->DrawObject->GetObjectType() == FFXIVClientStructs.FFXIV.Client.Graphics.Scene.ObjectType.CharacterBase;
+        }
+        catch
+        {
+            return false;
+        }
+    }
+
+    /// <summary>For the console: every object with a draw object, and whether the screens draw it live.</summary>
+    public static string Describe()
+    {
+        var sb = new StringBuilder();
+        var targets = Targets;
+        var me = ActorSkeleton.GetObject(0);
+        var at = me != null ? new Vector3(me->Position.X, me->Position.Y, me->Position.Z) : Vector3.Zero;
+        for(int i = 0; i < 1000; i++)
+        {
+            var go = ActorSkeleton.GetObject((ushort)i);
+            if(go == null || go->DrawObject == null)
+                continue;
+            string type;
+            try
+            {
+                type = go->DrawObject->GetObjectType().ToString();
+            }
+            catch
+            {
+                type = "?";
+            }
+            float dist = Vector3.Distance(new Vector3(go->Position.X, go->Position.Y, go->Position.Z), at);
+            bool live = targets.Exists(t => t.Address == (nint)go);
+            sb.Append($"  #{i}: kind {(byte)go->ObjectKind}, draw {type}, visible {go->DrawObject->IsVisible}, {dist:0.0} m{(live ? ", LIVE" : "")}\n");
+        }
+        sb.Append($"  live camera {LiveCamera}, {targets.Count} live; room taken {Backgrounds} times; {Error}\n");
+        return sb.ToString();
     }
 
     // ---- The room picture's frame: the characters kept out of it (hidden for that one frame)
