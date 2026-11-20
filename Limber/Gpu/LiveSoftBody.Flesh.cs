@@ -661,7 +661,7 @@ public static unsafe partial class LiveSoftBody
         /// </summary>
         private static float PressNeed(Vector3 at, Vector3 facing, Shape[] colliders, float[] own, float strength)
         {
-            float margin = Skin * 0.25f, need = 0f;
+            float margin = LiveSoftBody.Skin * 0.25f, need = 0f;
             for (int k = 0; k < colliders.Length; k++)
             {
                 var shape = colliders[k];
