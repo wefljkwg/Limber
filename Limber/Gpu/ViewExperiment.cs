@@ -119,6 +119,7 @@ public static unsafe class ViewExperiment
     private delegate void RenderDelegate(nint manager);
     private const string RenderSig = "40 53 57 41 54 41 55 48 83 EC 58 65 48 8B 04 25 58 00 00 00 4C 8B E9";
     private static Hook<RenderDelegate>? _render;
+    internal static bool RenderHooked => _render != null;
     private static bool _renderTried;
     /// <summary>Whose camera sat in the slot right after the game drew (Limber's: the slot was drawn from it).</summary>
     public static string DuringDraw = "";
@@ -152,6 +153,7 @@ public static unsafe class ViewExperiment
             ResearchConsole.ApplyWrites();
             LiveCharacters.OnRender();
             TerrainScale.OnRender();
+            WorldScale.OnRender();
         }
         catch
         {

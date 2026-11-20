@@ -317,6 +317,7 @@ public static unsafe class GameLiquid
                 continue;
             var obj = (FFXIVClientStructs.FFXIV.Client.Graphics.Scene.Object*)c.Object;
             // (where the surface written last was made for: moved with it, not before it)
+            WorldScale.Mine((nint)c.Object);
             obj->Position = _drawnOrigin;
             obj->Rotation = Quaternion.Identity;
             // (kept tiny until its buffers are Limber's, so the prop itself never shows)

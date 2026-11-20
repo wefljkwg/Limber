@@ -43,7 +43,6 @@ public static unsafe class WorldScale
     private static readonly Dictionary<nint, Saved> Originals = new();
     // Objects something else places all the time (Limber's props on a bone, say): left alone.
     private static readonly HashSet<nint> Exempt = new();
-    private static readonly List<string> ExemptNotes = new();
     private static HashSet<string> _kinds = ["bg", "terrain", "light", "decal", "vfx"];
     private static Vector3 _pivot;
     private static ushort _territory;
@@ -78,7 +77,21 @@ public static unsafe class WorldScale
     /// <summary>Once a frame (framework thread).</summary>
     public static void Update()
     {
-        UpdateScene();
+        // The scene is brought to scale in the game's render function, just before it draws: after everything the
+        // game moves by itself each frame (scenery on a path, things that turn), which would otherwise be drawn where
+        // the game last put it. (Until that hook is there, or if it can't be made: here.)
+        try
+        {
+            if(MathF.Abs(Wanted - 1f) > 1e-3f || Originals.Count > 0)
+                ViewExperiment.EnsureRenderHook();
+        }
+        catch
+        {
+        }
+        _viaRender = ViewExperiment.RenderHooked;
+        _frame++;
+        if(!_viaRender)
+            UpdateScene();
         // the terrain: scaled where it's drawn (it has no place of its own to change)
         try
         {
@@ -87,6 +100,36 @@ public static unsafe class WorldScale
         catch
         {
         }
+    }
+
+    private static volatile bool _viaRender;
+    private static int _frame;
+    // Objects the game placed again since the last look (it moves them itself): while there are any, every frame.
+    private static int _driven;
+
+    /// <summary>The game's render function, before it draws (see <see cref="Update"/>).</summary>
+    public static void OnRender()
+    {
+        if(_viaRender)
+            UpdateScene();
+    }
+
+    // Objects Limber itself places every frame (a prop on a bone, the backdrop): never scaled. Marked by whoever places
+    // them, each time; forgotten a couple of seconds after the last time.
+    private static readonly Dictionary<nint, int> MineSeen = new();
+
+    public static void Mine(nint sceneObject)
+    {
+        if(sceneObject == 0)
+            return;
+        lock(MineSeen)
+            MineSeen[sceneObject] = _frame;
+    }
+
+    private static bool IsMine(nint sceneObject)
+    {
+        lock(MineSeen)
+            return MineSeen.TryGetValue(sceneObject, out int at) && _frame - at < 120;
     }
 
     // The terrain plates' width here (0: no terrain), found on the scene walk.
@@ -125,7 +168,7 @@ public static unsafe class WorldScale
             }
             // every frame while it changes; otherwise now and then (objects that load in, or get placed again)
             bool changed = MathF.Abs(k - Current) > 1e-4f || (on && Originals.Count == 0);
-            if(!changed && ++_tick < 20)
+            if(!changed && _driven == 0 && ++_tick < 20)
                 return;
             _tick = 0;
             Sync(on ? k : 1f);
@@ -209,7 +252,7 @@ public static unsafe class WorldScale
                 return (0, 0);
             _pivot = new Vector3(me->Position.X, me->Position.Y, me->Position.Z);
         }
-        int moved = 0, restored = 0;
+        int moved = 0, restored = 0, driven = 0;
         float tile = 0f;
         foreach(var a in all)
         {
@@ -230,8 +273,8 @@ public static unsafe class WorldScale
             Vector3 position = o->Position, scale = o->Scale;
             if(!Originals.TryGetValue(a, out var s))
             {
-                // (not ready yet: next time round)
-                if(!wanted || !ready)
+                // (not ready yet: next time round; Limber's own, placed every frame: never)
+                if(!wanted || !ready || IsMine(a))
                     continue;
                 s = new Saved { Type = type, Position = position, Scale = scale, SetK = 1f, SetPosition = position, SetScale = scale };
                 var rl = type == ObjectType.Light ? ((SceneLight*)a)->RenderLight : null;
@@ -246,18 +289,20 @@ public static unsafe class WorldScale
             }
             else if(!Same(position, s.SetPosition) || !Same(scale, s.SetScale))
             {
-                // Someone placed it since (the game, or Limber's own props): where it is now is its real place. Placed
-                // again and again (a prop on a bone, placed every frame): left alone from here on.
-                if(++s.Resets >= 3)
+                // Someone placed it since. Limber's own (a prop just put on a bone): left where Limber has it. Else the
+                // game (scenery it moves each frame, furniture moved in housing): where it is now is its real place.
+                if(IsMine(a))
                 {
-                    if(ExemptNotes.Count < 16)
-                        ExemptNotes.Add($"0x{a:X} {type}: was {V3(s.Position)} x{V3(s.Scale)}, set {V3(s.SetPosition)} x{V3(s.SetScale)} ({s.SetK:0.##}), found {V3(position)} x{V3(scale)}");
                     Originals.Remove(a);
-                    Exempt.Add(a);
                     continue;
                 }
-                s.Position = position;
-                s.Scale = scale;
+                // (only the part that was changed: the part left alone still holds what was set, and taking that for its
+                // real size would scale it again every time)
+                driven++;
+                if(!Same(position, s.SetPosition))
+                    s.Position = position;
+                if(!Same(scale, s.SetScale))
+                    s.Scale = scale;
             }
             else
             {
@@ -302,6 +347,7 @@ public static unsafe class WorldScale
             }
         }
         _tileWidth = tile;
+        _driven = driven;
         Current = Originals.Count > 0 ? k : 1f;
         return (moved, restored);
     }
@@ -333,8 +379,7 @@ public static unsafe class WorldScale
                 sb.Append('\n');
             }
         }
-        foreach(var note in ExemptNotes)
-            sb.Append("  left alone: ").Append(note).Append('\n');
+        sb.Append($"  {_driven} moved by the game since the last look; {(_viaRender ? "kept up in the render function" : "kept up in the framework update")}\n");
         return sb.ToString();
     }
 

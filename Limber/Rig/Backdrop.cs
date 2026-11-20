@@ -142,6 +142,7 @@ public sealed unsafe class BackdropService : IDisposable
             return;
         var obj = (FFXIVClientStructs.FFXIV.Client.Graphics.Scene.Object*)_object;
         float radius = Math.Clamp(s.Radius, 2f, 200f);
+        Limber.Gpu.WorldScale.Mine((nint)_object);
         obj->Position = _centre + new Vector3(0f, Math.Clamp(s.FloorHeight, -0.5f, 2f), 0f);
         obj->Rotation = Quaternion.Identity;
         obj->Scale = new Vector3(radius);

@@ -720,6 +720,9 @@ public sealed unsafe class HousingProps : IDisposable
                     prop.KeepPlace = false;
                 }
                 var (position, rotation, size) = WorldOf(prop, bone);
+                // (on a bone: never scaled with the world)
+                foreach(var mine in prop.Objects)
+                    Limber.Gpu.WorldScale.Mine((nint)mine);
                 Place(prop, position, rotation, size);
             }
             else if(prop.Dirty && prop.AttachTo == 0)
