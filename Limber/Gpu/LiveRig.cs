@@ -263,6 +263,12 @@ public static unsafe class LiveRig
             var f = p.Plan?.Flesh;
             sb.Append($"  {address:X}: ").Append(f == null ? "no soft body on the skin" : $"{f.Particles} particles, {(f.Active ? "awake" : "asleep")}, "
                 + $"{f.Touched} points touched, {f.Milliseconds:0.0} ms a step{(f.Error.Length > 0 ? ", error: " + f.Error : "")}").Append('\n');
+            sb.Append("    ").Append(p.Report).Append('\n');
+            if (p.Plan is { } plan)
+                foreach (var model in plan.Models)
+                    foreach (var mesh in model.Meshes)
+                        sb.Append($"    {ShortName(model.File)} mesh {mesh.Layout.Mesh}: {mesh.Vertex.Length} vertices, {mesh.FleshSide.Count(x => x == 0)} left / {mesh.FleshSide.Count(x => x == 1)} right breast, "
+                            + $"{mesh.FleshMask.Count(x => x > 0.15f)} over 15%, {mesh.FleshTriangles.Length / 3} triangles, soft body mesh {mesh.FleshIndex}\n");
         }
         return sb.Length == 0 ? "  the live rig has nobody\n" : sb.ToString();
     }
