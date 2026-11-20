@@ -168,7 +168,10 @@ public static unsafe class WorldScale
                     l->MaxRange.Max = s.RangeMax * f;
                 }
             }
-            o->ObjectFlags |= 2; // transform changed
+            // (transform changed; only where that field is known to be the flags: lights and effects keep something
+            // else there)
+            if(type == ObjectType.BgObject)
+                o->ObjectFlags |= 2;
             var d = (SceneDraw*)a;
             d->UpdateTransforms(false);
             d->UpdateCulling();
