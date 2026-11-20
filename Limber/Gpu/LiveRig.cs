@@ -2478,6 +2478,8 @@ public static unsafe class LiveRig
         var L = mesh.Layout;
         bool normals = L.NormalAt >= 0 && L.NormalType is (2 or 3 or 14);
         int moved = 0;
+        int statPressed = 0, statInside = 0;
+        float statMaxPush = 0f;
         for (int i = from; i < to; i++)
         {
             int a = mesh.Start[i], b = mesh.Mid[i], c = mesh.Start[i + 1];
@@ -2513,6 +2515,8 @@ public static unsafe class LiveRig
                 var drawn = delta;
                 for (int k = a; k < b; k++)
                     drawn += Vector3.Transform(p, m[mesh.Slot[k]]) * mesh.Weight[k];
+                var before = drawn;
+                bool pressedHere = false;
                 foreach (var shape in colliders)
                 {
                     if (shape.R <= 0f)
@@ -2523,7 +2527,20 @@ public static unsafe class LiveRig
                         var push = outward * (shape.R - gap);
                         delta += push;
                         drawn += push;
+                        pressedHere = true;
                     }
+                }
+                // (for the collision tests: how much skin was pressed, how far, and what's still inside a collider)
+                if (pressedHere)
+                {
+                    statPressed++;
+                    statMaxPush = MathF.Max(statMaxPush, Vector3.Distance(before, drawn));
+                    foreach (var shape in colliders)
+                        if (shape.R > 0f && shape.Gap(drawn, out _, out _) < shape.R - 0.0005f)
+                        {
+                            statInside++;
+                            break;
+                        }
                 }
             }
             // Back through its own bones (their turn and size): where its rest spot must be.
@@ -2608,7 +2625,32 @@ public static unsafe class LiveRig
                     MdlRigger.WriteVector(work, L.NormalAt + v * L.NormalStride, L.NormalType, nn / len);
             }
         }
+        if (statPressed > 0)
+            lock (PressLock)
+            {
+                PressedVertices += statPressed;
+                PressedInside += statInside;
+                PressedMax = MathF.Max(PressedMax, statMaxPush);
+            }
         return moved;
+    }
+
+    // What the colliders did to the skin since the last look (collision tests).
+    private static readonly object PressLock = new();
+    private static int PressedVertices, PressedInside;
+    private static float PressedMax;
+
+    /// <summary>Skin vertices pressed by colliders since the last call, how many of them were left inside a collider,
+    /// and the furthest one was pushed (model units).</summary>
+    public static (int Pressed, int Inside, float MaxPush) TakePressStats()
+    {
+        lock (PressLock)
+        {
+            var r = (PressedVertices, PressedInside, PressedMax);
+            PressedVertices = PressedInside = 0;
+            PressedMax = 0f;
+            return r;
+        }
     }
 
     private static float SmoothStep(float e0, float e1, float x)

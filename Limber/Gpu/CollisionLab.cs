@@ -47,6 +47,11 @@ public static unsafe class CollisionLab
         public float Settle = 1.5f;  // s watched after it leaves
         public bool Shots = true;
         public bool Approach = true; // false: appears at depth at once (teleport test)
+        public float Tremble;        // m: the probe shakes this much about its path (a collider on a moving hand)
+        public float Frequency = 7f; // Hz of the shaking
+        public string Dir = "";      // where it comes from: front, back, outer, inner, up, down ("" = the part's usual)
+        public Vector3 Offset;       // m: the spot aimed at, off the part's middle (to the character's right, up, forward)
+        public bool NippleStays;     // the test expects the nipple not to move (aimed away from it)
 
         // set up at the start
         public SoftBody? Body;
@@ -111,6 +116,13 @@ public static unsafe class CollisionLab
                 case "settle": t.Settle = F(); break;
                 case "shots": t.Shots = v != "0"; break;
                 case "approach": t.Approach = v != "0"; break;
+                case "tremble": t.Tremble = F() * 0.001f; break; // mm
+                case "freq": t.Frequency = MathF.Max(F(), 0.1f); break;
+                case "dir": t.Dir = v.ToLowerInvariant(); break;
+                case "ox": t.Offset.X = F() * 0.01f; break;
+                case "oy": t.Offset.Y = F() * 0.01f; break;
+                case "oz": t.Offset.Z = F() * 0.01f; break;
+                case "nipple": t.NippleStays = v == "0"; break;
                 default: return $"unknown setting {k}";
             }
         }
@@ -160,9 +172,27 @@ public static unsafe class CollisionLab
         if(sideRest.Count >= 4 && t.Part is "breasts" or "butt")
             rest = sideRest;
         var centre = Average(rest);
-        // pushed in from the front for breasts / belly / testicles, from behind for the butt
-        var outward = t.Part == "butt" ? -fwd : fwd;
-        float front = rest.Max(p => Vector3.Dot(p - centre, outward));
+        // pushed in from the front for breasts / belly / testicles, from behind for the butt, unless told otherwise
+        // ("outer" / "inner": from the side of the body the part is on, or from its middle)
+        var sideways = t.Side == 1 ? right : -right;
+        var outward = t.Dir switch
+        {
+            "front" => fwd,
+            "back" => -fwd,
+            "outer" => sideways,
+            "inner" => -sideways,
+            "up" => Vector3.UnitY,
+            "down" => -Vector3.UnitY,
+            _ => t.Part == "butt" ? -fwd : fwd,
+        };
+        // the spot aimed at, and the surface's height there (the points near the line through it; all of them if none)
+        centre += right * t.Offset.X + Vector3.UnitY * t.Offset.Y + fwd * t.Offset.Z;
+        var under = rest.Where(p =>
+        {
+            var d = p - centre;
+            return (d - outward * Vector3.Dot(d, outward)).Length() < 0.035f;
+        }).ToList();
+        float front = (under.Count > 0 ? under : rest).Max(p => Vector3.Dot(p - centre, outward));
         t.CentreLocal = Vector3.Transform(centre - pos, Quaternion.Inverse(rot));
         t.OutLocal = Vector3.Transform(outward, Quaternion.Inverse(rot));
         t.RightLocal = Vector3.Transform(right, Quaternion.Inverse(rot));
@@ -171,6 +201,8 @@ public static unsafe class CollisionLab
         _samples.Clear();
         _lastShifts = null;
         _lastClock = 0;
+        _lastDent = 0f;
+        LiveRig.TakePressStats();
         _shotDeep = _shotSweep = false;
         _test = t;
         Done = false;
@@ -270,13 +302,32 @@ public static unsafe class CollisionLab
                 Finish();
             return;
         }
+        // (shaking about its path: in and out, and sideways at another rate)
+        float shakeUp = 0f;
+        if(t.Tremble > 0f)
+        {
+            float w = MathF.Tau * t.Frequency * (float)s;
+            tipOut += t.Tremble * MathF.Sin(w);
+            side += t.Tremble * MathF.Sin(w * 1.31f + 1f);
+            shakeUp = t.Tremble * MathF.Sin(w * 0.77f + 2f);
+        }
         // the capsule lies along Out: tip end (A) at tipOut, the other end Length further out
-        var a = centre + outward * (tipOut + t.Radius) + right * side;
+        // (sideways: across Out, level where it can be)
+        var across = Vector3.Cross(Vector3.UnitY, outward);
+        across = across.LengthSquared() > 1e-4f ? Vector3.Normalize(across) : right;
+        var a = centre + outward * (tipOut + t.Radius) + across * side + Vector3.Cross(outward, across) * shakeUp;
         var b = a + outward * MathF.Max(t.Length, 0.001f);
         var frame = new Limber.Core.Frame((a + b) * 0.5f, Quaternion.Identity);
         _probe = [new PropWorld(ProbeId, a, b, t.Radius, frame, Limber.Core.Frame.Identity, 1f, true, bones: true, mesh: true)];
-        _lastProbe = (a, b, t.Radius, outward, centre, right, phase);
+        _lastProbe = (a, b, t.Radius, outward, centre, across, phase);
+        _probeMoved = _haveProbeAt ? Vector3.Distance(a, _probeAt) : 0f;
+        _probeAt = a;
+        _haveProbeAt = true;
     }
+
+    private static Vector3 _probeAt;
+    private static bool _haveProbeAt;
+    private static float _probeMoved;
 
     private static (Vector3 A, Vector3 B, float R, Vector3 Out, Vector3 Centre, Vector3 Right, string Phase) _lastProbe;
 
@@ -284,14 +335,53 @@ public static unsafe class CollisionLab
 
     private static double _lastClock;
 
-    private sealed record Sample(double T, string Phase, float Penetration, float PushIn, float Dent, float Jitter, float MaxShift, bool NaN, float Ms);
+    private sealed record Sample(double T, string Phase, float Penetration, float PushIn, float Dent, float Jitter, float MaxShift, bool NaN, float Ms)
+    {
+        public float Nipple;        // the nipple bone's shift (this side), m
+        public float DentSpeed;     // how fast the surface under the probe moved, m/s
+        public float ProbeMoved;    // how far the probe moved this frame, m
+        public int SkinPressed;     // skin vertices the colliders pressed (live rig)
+        public int SkinInside;      // of them, still inside a collider after
+        public float SkinMaxPush;   // the furthest one was pushed (model units)
+        public int MeshTouched;     // the live mesh's count
+        public float[] Profile = []; // the dent at 0, 1, 2, 3, 4 cm from the probe's line
+    }
+
+    private static float _lastDent;
 
     private static readonly List<Sample> _samples = new();
     private static Dictionary<string, Vector3>? _lastShifts;
     private static bool _shotDeep, _shotSweep;
 
+    /// <summary>The Research page: the probe drawn over the game while a test runs.</summary>
+    public static bool ShowProbe = true;
+    /// <summary>The Research page: what's running, or the last report.</summary>
+    public static string Running => _test is { } t ? $"{t.Name}: {t.Mode} on {t.Part}, {t.Phase}" : "";
+
+    private static void DrawProbe()
+    {
+        if(!ShowProbe || _probe.Length == 0 || !_haveProbeAt)
+            return;
+        try
+        {
+            var (a, b, r, _, _, across, _) = _lastProbe;
+            if(!Plugin.GameGui.WorldToScreen(a, out var sa, out bool va) || !va || !Plugin.GameGui.WorldToScreen(b, out var sb, out _)
+                || !Plugin.GameGui.WorldToScreen(a + across * r, out var sr, out _))
+                return;
+            float width = MathF.Max(2f, Vector2.Distance(sa, sr) * 2f);
+            var draw = Dalamud.Bindings.ImGui.ImGui.GetBackgroundDrawList();
+            draw.AddLine(sa, sb, 0x8040FFFF, width);
+            draw.AddCircleFilled(sa, width * 0.5f, 0x8040FFFF);
+            draw.AddCircle(sa, width * 0.5f, 0xFF00A0FF, 24, 1.5f);
+        }
+        catch
+        {
+        }
+    }
+
     public static void Frame()
     {
+        DrawProbe();
         var t = _test;
         if(t == null || t.Body == null)
             return;
@@ -363,14 +453,38 @@ public static unsafe class CollisionLab
         }
         float pushIn = MathF.Max(0f, restUnder - tipS);
         float dent = MathF.Max(0f, restUnder - nowUnder);
+        // the dent's shape: how deep it is at 0, 1, 2, 3 and 4 cm from the probe's line (the surface points in each ring)
+        var profile = new float[5];
+        if(restAll.Length == nowAll.Length)
+        {
+            var sum = new float[5];
+            var count = new int[5];
+            for(int i = 0; i < restAll.Length; i++)
+            {
+                var d = restAll[i] - a;
+                float lateral = (d - outward * Vector3.Dot(d, outward)).Length();
+                var flat = restAll[i] - pos;
+                flat.Y = 0f;
+                int ring = (int)MathF.Round(lateral * 100f);
+                if(ring > 4 || flat.Length() >= 0.9f || Vector3.Dot(restAll[i] - centre, outward) < -0.05f)
+                    continue;
+                sum[ring] += Vector3.Dot(restAll[i] - nowAll[i], outward);
+                count[ring]++;
+            }
+            for(int k = 0; k < 5; k++)
+                profile[k] = count[k] > 0 ? sum[k] / count[k] : float.NaN;
+        }
         // the part's bones: their offsets from rest (model space), the largest and the change since last frame
-        float maxShift = 0f, jitter = 0f;
+        float maxShift = 0f, jitter = 0f, nipple = 0f;
         var shifts = body.Shifts.TryGetValue((nint)go, out var sh) ? sh : null;
         if(shifts != null)
         {
             int n = 0;
+            string nippleEnd = t.Side == 0 ? "l_nip" : "r_nip";
             foreach(var (name, v) in shifts)
             {
+                if(name.EndsWith(nippleEnd, StringComparison.Ordinal))
+                    nipple = v.Length();
                 if(!float.IsFinite(v.X))
                     nan = true;
                 maxShift = MathF.Max(maxShift, v.Length());
@@ -387,7 +501,19 @@ public static unsafe class CollisionLab
         double clock = Now();
         float frameMs = _lastClock > 0 ? (float)((clock - _lastClock) * 1000.0) : 0f;
         _lastClock = clock;
-        _samples.Add(new Sample(clock - t.T0, phase, pen, pushIn, dent, jitter, maxShift, nan, frameMs));
+        var press = LiveRig.TakePressStats();
+        _samples.Add(new Sample(clock - t.T0, phase, pen, pushIn, dent, jitter, maxShift, nan, frameMs)
+        {
+            Nipple = nipple,
+            DentSpeed = frameMs > 0.5f ? MathF.Abs(dent - _lastDent) / (frameMs * 0.001f) : 0f,
+            ProbeMoved = _probeMoved,
+            SkinPressed = press.Pressed,
+            SkinInside = press.Inside,
+            SkinMaxPush = press.MaxPush,
+            MeshTouched = LiveSoftBody.LastTouched,
+            Profile = profile,
+        });
+        _lastDent = dent;
         // pictures: at the deepest point, and halfway through a sweep
         if(t.Shots && !_shotDeep && (phase == "hold" || (phase == "sweep" && _samples.Count(s => s.Phase == "sweep") == 1)))
         {
@@ -423,7 +549,26 @@ public static unsafe class CollisionLab
         if(rgba == null || w == 0)
             return;
         int ow = Math.Min(w, 1280), oh = ow * h / w;
-        var rgb = FrameGrab.CropScale(rgba, w, h, w * 0.5f, h * 0.5f, w, h, ow, oh);
+        // a close-up round the probe when it's on screen (a third of the picture, enlarged); else the whole picture
+        float cx = w * 0.5f, cy = h * 0.5f, cw = w, ch = h;
+        try
+        {
+            if(_haveProbeAt && Plugin.GameGui.WorldToScreen(_probeAt, out var at, out bool inView) && inView)
+            {
+                var size = Dalamud.Bindings.ImGui.ImGui.GetIO().DisplaySize;
+                if(size.X > 1f && size.Y > 1f)
+                {
+                    cw = w / 3f;
+                    ch = h / 3f;
+                    cx = Math.Clamp(at.X / size.X * w, cw * 0.5f, w - cw * 0.5f);
+                    cy = Math.Clamp(at.Y / size.Y * h, ch * 0.5f, h - ch * 0.5f);
+                }
+            }
+        }
+        catch
+        {
+        }
+        var rgb = FrameGrab.CropScale(rgba, w, h, cx, cy, cw, ch, ow, oh);
         try
         {
             FrameGrab.SavePng(Path.Combine(ResearchConsole.Folder, name + ".png"), rgb, ow, oh);
@@ -443,7 +588,7 @@ public static unsafe class CollisionLab
         if(t == null)
             return;
         var sb = new StringBuilder();
-        sb.Append($"== lab {t.Name}: {t.Mode} on {t.Part}{(t.Part is "breasts" or "butt" ? t.Side == 0 ? " (left)" : " (right)" : "")} of #{t.Index}, probe r {t.Radius * 100:0.0} cm, depth {t.Depth * 100:0.0} cm, speed {t.Speed * 100:0} cm/s, {_samples.Count} frames\n");
+        sb.Append($"== lab {t.Name}: {t.Mode} on {t.Part}{(t.Part is "breasts" or "butt" ? t.Side == 0 ? " (left)" : " (right)" : "")} of #{t.Index}, probe r {t.Radius * 100:0.0} cm, depth {t.Depth * 100:0.0} cm, speed {t.Speed * 100:0} cm/s{(t.Tremble > 0f ? $", shaking {t.Tremble * 1000:0.#} mm at {t.Frequency:0.#} Hz" : "")}{(t.Dir.Length > 0 ? $", from {t.Dir}" : "")}{(t.Offset != Vector3.Zero ? $", aimed ({t.Offset.X * 100:0.#} {t.Offset.Y * 100:0.#} {t.Offset.Z * 100:0.#}) cm off the middle" : "")}, {_samples.Count} frames\n");
         string Mm(float m) => (m * 1000f).ToString("0.0", CultureInfo.InvariantCulture) + " mm";
         foreach(var phase in new[] { "in", "hold", "sweep", "out", "settle" })
         {
@@ -453,6 +598,24 @@ public static unsafe class CollisionLab
             sb.Append($"  {phase,-6} {ps.Count,4} frames: penetration max {Mm(ps.Max(s => s.Penetration))} avg {Mm(ps.Average(s => s.Penetration))}; "
                       + $"pushed in max {Mm(ps.Max(s => s.PushIn))}, dent max {Mm(ps.Max(s => s.Dent))}; jitter avg {Mm(ps.Average(s => s.Jitter))}/frame max {Mm(ps.Max(s => s.Jitter))}; "
                       + $"bone shift max {Mm(ps.Max(s => s.MaxShift))}; frame {ps.Average(s => s.Ms):0.0} ms\n");
+            sb.Append(string.Create(CultureInfo.InvariantCulture,
+                $"         nipple shift max {Mm(ps.Max(s => s.Nipple))}; surface speed max {ps.Max(s => s.DentSpeed) * 100:0.0} cm/s; probe moving {Mm(ps.Average(s => s.ProbeMoved))}/frame; "
+                + $"skin: {ps.Average(s => s.SkinPressed):0} vertices pressed (max {ps.Max(s => s.SkinPressed)}), up to {ps.Max(s => s.SkinInside)} left inside a collider, pushed up to {ps.Max(s => s.SkinMaxPush) * 1000:0.0} mm; live mesh touched {ps.Max(s => s.MeshTouched)}\n"));
+        }
+        // the dent's shape at its deepest
+        var deepest = _samples.Where(s => s.Profile.Length == 5).OrderByDescending(s => s.Dent).FirstOrDefault();
+        if(deepest != null && deepest.Dent > 0.001f)
+            sb.Append("  dent's shape at its deepest (mm, at 0 / 1 / 2 / 3 / 4 cm from the probe's line): "
+                + string.Join(" / ", deepest.Profile.Select(v => float.IsNaN(v) ? "-" : (v * 1000f).ToString("0.0", CultureInfo.InvariantCulture))) + "\n");
+        // how quickly the surface answers: from the first touch to 90% of the dent it ends up with
+        var firstTouch = _samples.FirstOrDefault(s => s.PushIn > 0.002f);
+        var holding = _samples.Where(s => s.Phase == "hold").ToList();
+        if(firstTouch != null && holding.Count > 5)
+        {
+            float final = holding.Skip(holding.Count / 2).Average(s => s.Dent);
+            var reached = _samples.FirstOrDefault(s => s.T >= firstTouch.T && s.Dent >= final * 0.9f);
+            if(final > 0.002f && reached != null)
+                sb.Append(string.Create(CultureInfo.InvariantCulture, $"  the surface took {(reached.T - firstTouch.T) * 1000:0} ms from the first touch to 90% of its dent ({Mm(final)})\n"));
         }
         // verdicts
         var touching = _samples.Where(s => s.PushIn > 0.002f).ToList();
@@ -473,8 +636,17 @@ public static unsafe class CollisionLab
         else
             verdicts.Add("never touched (the probe didn't reach the surface: check depth / the part's placement)");
         var held = _samples.Where(s => s.Phase is "hold" or "rest").Skip(20).ToList();
-        if(held.Count > 10 && held.Average(s => s.Jitter) > 0.0003f)
+        if(held.Count > 10 && t.Tremble <= 0f && held.Average(s => s.Jitter) > 0.0003f)
             verdicts.Add($"JITTERS: bones move {Mm(held.Average(s => s.Jitter))}/frame while the probe is still");
+        // (a shaking probe: the bones may follow it, not more than it moves itself)
+        if(held.Count > 10 && t.Tremble > 0f && held.Average(s => s.Jitter) > held.Average(s => s.ProbeMoved) * 1.5f + 0.0002f)
+            verdicts.Add($"JITTERS: bones move {Mm(held.Average(s => s.Jitter))}/frame (max {Mm(held.Max(s => s.Jitter))}) for a probe shaking {Mm(held.Average(s => s.ProbeMoved))}/frame");
+        if(t.NippleStays && _samples.Count > 0 && _samples.Max(s => s.Nipple) > 0.002f)
+            verdicts.Add($"NIPPLE MOVES: {Mm(_samples.Max(s => s.Nipple))} with the probe away from it");
+        if(_samples.Any(s => s.SkinInside > 0))
+            verdicts.Add($"SKIN INSIDE: up to {_samples.Max(s => s.SkinInside)} skin vertices left inside a collider");
+        if(!t.Approach && firstTouch != null && _samples.Where(s => s.T >= firstTouch.T).Take(3).Any(s => s.Dent > 0.005f && s.Dent >= s.PushIn * 0.7f))
+            verdicts.Add("INSTANT: the surface jumped out of the probe within 3 frames (not eased)");
         var settle = _samples.Where(s => s.Phase == "settle").ToList();
         if(settle.Count > 0)
         {
@@ -489,10 +661,10 @@ public static unsafe class CollisionLab
         // the per-frame record
         try
         {
-            var csv = new StringBuilder("t,phase,penetration_mm,pushin_mm,dent_mm,jitter_mm,maxshift_mm,nan,ms\n");
+            var csv = new StringBuilder("t,phase,penetration_mm,pushin_mm,dent_mm,jitter_mm,maxshift_mm,nan,ms,nipple_mm,dentspeed_cms,probemoved_mm,skinpressed,skininside,skinmaxpush_mm\n");
             foreach(var s in _samples)
                 csv.Append(string.Create(CultureInfo.InvariantCulture,
-                    $"{s.T:0.000},{s.Phase},{s.Penetration * 1000:0.00},{s.PushIn * 1000:0.00},{s.Dent * 1000:0.00},{s.Jitter * 1000:0.000},{s.MaxShift * 1000:0.00},{(s.NaN ? 1 : 0)},{s.Ms:0.00}\n"));
+                    $"{s.T:0.000},{s.Phase},{s.Penetration * 1000:0.00},{s.PushIn * 1000:0.00},{s.Dent * 1000:0.00},{s.Jitter * 1000:0.000},{s.MaxShift * 1000:0.00},{(s.NaN ? 1 : 0)},{s.Ms:0.00},{s.Nipple * 1000:0.00},{s.DentSpeed * 100:0.0},{s.ProbeMoved * 1000:0.00},{s.SkinPressed},{s.SkinInside},{s.SkinMaxPush * 1000:0.00}\n"));
             File.WriteAllText(Path.Combine(ResearchConsole.Folder, $"lab_{t.Name}.csv"), csv.ToString());
             sb.Append($"  frames: lab_{t.Name}.csv{(t.Shots ? $", pictures: {t.Name}_deep.png" + (t.Mode == "sweep" ? $", {t.Name}_sweep.png" : "") : "")}\n");
         }

@@ -187,6 +187,53 @@ public static unsafe class ResearchConsole
         Last = $"running {id} ({Pending.Count} commands)";
     }
 
+    /// <summary>The Research page's own buttons: these commands run as if they'd come from the command file
+    /// (results in out.txt, under this title).</summary>
+    public static void RunHere(string title, IEnumerable<string> lines)
+    {
+        if(!Enabled)
+            return;
+        Out($"==== {title} ({DateTime.Now:HH:mm:ss})");
+        foreach(var l in lines)
+            Pending.Enqueue(l);
+        Last = $"running {title} ({Pending.Count} commands)";
+    }
+
+    /// <summary>The Research page's Stop: nothing more runs.</summary>
+    public static void StopAll()
+    {
+        Pending.Clear();
+        _waitFrames = 0;
+        if(_labAsked)
+        {
+            _labAsked = false;
+            Out("  (stopped)");
+        }
+        Out("(done)");
+        Last = "stopped";
+    }
+
+    /// <summary>Commands still waiting.</summary>
+    public static int Waiting => Pending.Count;
+
+    /// <summary>The physics tests the Research page's button runs: each of the ways collisions have gone wrong.</summary>
+    public static readonly string[] PhysicsTests =
+    [
+        "cfg set BodyPhysicsOn true",
+        "wait 60",
+        "lab poke name=std_poke part=breasts side=l depth=2 speed=10 hold=2",
+        "lab poke name=std_shake part=breasts side=l depth=1.5 speed=15 hold=3 tremble=1.5 freq=7 shots=0",
+        "lab rest name=std_shake_rest part=breasts side=l hold=3 tremble=1 freq=5 shots=0",
+        "lab poke name=std_base part=breasts side=l dir=outer oz=-4 depth=1.5 speed=15 hold=2 nipple=0",
+        "lab poke name=std_under part=breasts side=l dir=down depth=1.5 speed=15 hold=2 nipple=0 shots=0",
+        "lab poke name=std_appear part=breasts side=l depth=2 approach=0 hold=2 shots=0",
+        "lab poke name=std_fast part=breasts side=l depth=2 speed=80 hold=1.5 shots=0",
+        "lab sweep name=std_sweep part=breasts side=l depth=1.5 speed=25 width=12",
+        "lab poke name=std_big part=breasts side=l radius=4 length=8 depth=3 speed=15 hold=2",
+        "lab poke name=std_butt part=butt side=l depth=2 speed=15 hold=2",
+        "lab poke name=std_butt_shake part=butt side=l depth=1.5 speed=15 hold=3 tremble=1.5 freq=7 shots=0",
+    ];
+
     private static void Out(string text)
     {
         Directory.CreateDirectory(Dir);

@@ -1709,6 +1709,49 @@ public sealed partial class LimberTab
             ImGui.SameLine();
             ImGui.TextDisabled(Limber.Gpu.ResearchConsole.Last);
         }
+
+        // ---- Physics tests: a test collider poked, shaken, swept and rested on the soft parts, and everything measured
+        ImGui.Spacing();
+        ImGui.Separator();
+        ImGui.TextUnformatted("Physics tests");
+        ImGui.TextWrapped("A test collider is moved over the soft parts by a script while Limber measures what the bones and the skin do: "
+            + "how far the surface gives, jitter, whether the nipple moves when it shouldn't, skin left inside the collider, how quickly it's pushed out, "
+            + "and the dent's shape. Face the camera at the character's chest for the close-up pictures. Body physics has to be set up on the character.");
+        bool show = Limber.Gpu.CollisionLab.ShowProbe;
+        if(ImGui.Checkbox("Show the test collider###lmb_lab_show", ref show))
+            Limber.Gpu.CollisionLab.ShowProbe = show;
+        if(ImGui.IsItemHovered())
+            ImGui.SetTooltip("Draws the test collider over the game while a test runs (yellow), so you can watch what it does to the body.");
+        using(ImRaii.Disabled(!Limber.Gpu.ResearchConsole.Enabled || Limber.Gpu.ResearchConsole.Waiting > 0 || !Limber.Gpu.CollisionLab.Done))
+        {
+            if(ImGui.Button("Run the physics tests###lmb_lab_run"))
+                Limber.Gpu.ResearchConsole.RunHere("physics tests", Limber.Gpu.ResearchConsole.PhysicsTests);
+        }
+        if(ImGui.IsItemHovered(ImGuiHoveredFlags.AllowWhenDisabled))
+            ImGui.SetTooltip("Runs the whole set (about a minute): a slow poke, a shaking collider, one at the base of the breast and one from below (the nipple should stay), "
+                + "one that appears already inside, a fast one, a sweep, a big collider, and the butt. Results go where Claude reads them. Needs the box above ticked.");
+        ImGui.SameLine();
+        using(ImRaii.Disabled(Limber.Gpu.CollisionLab.Done && Limber.Gpu.ResearchConsole.Waiting == 0))
+        {
+            if(ImGui.Button("Stop###lmb_lab_stop"))
+            {
+                Limber.Gpu.ResearchConsole.StopAll();
+                Limber.Gpu.CollisionLab.Stop();
+            }
+        }
+        string running = Limber.Gpu.CollisionLab.Running;
+        if(running.Length > 0)
+        {
+            ImGui.SameLine();
+            ImGui.TextDisabled(running + (Limber.Gpu.ResearchConsole.Waiting > 0 ? $" ({Limber.Gpu.ResearchConsole.Waiting} more waiting)" : ""));
+        }
+        string report = Limber.Gpu.CollisionLab.Report;
+        if(report.Length > 0 && ImGui.CollapsingHeader("The last test's results###lmb_lab_report"))
+        {
+            ImGui.PushTextWrapPos(0f);
+            ImGui.TextUnformatted(report);
+            ImGui.PopTextWrapPos();
+        }
     }
 
     public void DrawCollisionsTab()
