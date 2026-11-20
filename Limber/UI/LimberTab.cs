@@ -1695,21 +1695,27 @@ public sealed partial class LimberTab
     /// characters' hands, the floor, a grown belly, collider props) and how it reacts (strength, margin, friction,
     /// rebound, softness).
     /// </summary>
-    public void DrawCollisionsTab()
+    /// <summary>The Research page: the switch that lets Claude run tests through files.</summary>
+    public void DrawResearchTab()
     {
-        ImGui.TextWrapped("What pushes each soft part, and how it gives way. Works with Body physics on (and the part's physics on).");
-        if(!_config.BodyPhysicsOn)
-            ImGui.TextColored(Warning, "Body physics is off (Body > Body physics).");
+        ImGui.TextWrapped("For working on Limber with Claude: while this is ticked, Claude can run tests in your game (collision tests, the camera screens' research, the world scale experiments) and read the results.");
         var tests = Limber.Gpu.ResearchConsole.Enabled;
-        if(ImGui.Checkbox("Let Claude run collision tests (through files in Limber's settings folder)###lmb_collide_lab", ref tests))
+        if(ImGui.Checkbox("Let Claude run tests (through files in Limber's settings folder)###lmb_collide_lab", ref tests))
             Limber.Gpu.ResearchConsole.Enabled = tests;
         if(ImGui.IsItemHovered())
-            ImGui.SetTooltip("While ticked, Limber reads test commands from pluginConfigs/Limber/research/cmd.txt and writes the results next to it: a test probe pokes, sweeps and rests on a soft part and the collisions are measured. Off again whenever Limber reloads.");
+            ImGui.SetTooltip("While ticked, Limber reads test commands from pluginConfigs/Limber/research/cmd.txt and writes the results next to it: collision tests (a probe pokes, sweeps and rests on a soft part), pictures of what the game draws, and experiments on the scene. Off again whenever Limber reloads.");
         if(Limber.Gpu.ResearchConsole.Enabled && Limber.Gpu.ResearchConsole.Last.Length > 0)
         {
             ImGui.SameLine();
             ImGui.TextDisabled(Limber.Gpu.ResearchConsole.Last);
         }
+    }
+
+    public void DrawCollisionsTab()
+    {
+        ImGui.TextWrapped("What pushes each soft part, and how it gives way. Works with Body physics on (and the part's physics on).");
+        if(!_config.BodyPhysicsOn)
+            ImGui.TextColored(Warning, "Body physics is off (Body > Body physics).");
         using var bar = ImRaii.TabBar("###lmb_collide_tabs");
         if(!bar.Success)
             return;

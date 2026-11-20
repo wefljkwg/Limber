@@ -154,6 +154,8 @@ public sealed class MainWindow : Window
         new("video", "Experimental", "Video", "Motion capture from a video file.", () => _videoTab.Draw(), () => Cfg.ShowVideoTab),
         new("enginelayer", "Experimental", "Engine animation layer", "Untested: a small Limber motion (the hips) played through the game's own animation system, mixed with the emote playing, with a readout of the character's animation layers.", () => EngineLayerTab?.Draw(), () => EngineLayerTab != null && Cfg.ShowEngineLayerTab),
         new("vlc", "Experimental", "VLC Live", "Your character follows the video VLC is playing, live (built-in tracker, or NLF for accurate 3D).", () => _liveTab.Draw(), () => Cfg.ShowVlcTab),
+
+        new("research", "Research", "Research", "Lets Claude run tests in your game: collision tests, the camera screens' research and the world scale experiments.", () => _limberTab.DrawResearchTab()),
     ];
 
     // ---- Each page: "Move to a new window", your own presets (where the page has settings), then the page itself
