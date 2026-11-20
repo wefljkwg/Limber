@@ -941,10 +941,15 @@ public static unsafe partial class LiveSoftBody
                         // Never all at once: a collider that turns up inside the flesh (placed there, or one the skin
                         // has to go back across) pushes it out over a few steps, not in one jump.
                         {
-                            var push = _x[i] - x;
+                            // (measured from where it was when this substep began: every pass of the substep brings it
+                            // back out to that limit, so it gets out for good in a few substeps; a limit on each push by
+                            // itself left it inside for ever, the flesh's own shape pulling it back in between)
+                            var push = _x[i] - _before[i];
                             float far = push.Length(), most = across ? FleshTune.CrossStep : FleshTune.MaxPush;
-                            if (far > most && most > 0f)
-                                _x[i] = x + push * (most / far);
+                            if (far > most && most > 0f && Vector3.Distance(x, _before[i]) <= most + 1e-5f)
+                                _x[i] = _before[i] + push * (most / far);
+                            else if (far > most && most > 0f)
+                                _x[i] = x;
                         }
                         _touch[i] = true;
                         float pushed = Vector3.Distance(_x[i], x);
