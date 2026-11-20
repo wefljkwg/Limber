@@ -197,6 +197,11 @@ public static unsafe partial class LiveSoftBody
             var own = core - baseMove;
             var n = normal.LengthSquared() > 1e-12f ? Vector3.Normalize(normal) : Vector3.UnitZ;
             float along = Vector3.Dot(own, n);
+            // (as far in as the deepest of its points has to go: by the average alone, a thin collider pressed on
+            // the nipple was left sticking into it, most of the nipple's points not being under it)
+            for (int g = 0; g < groups.Length; g++)
+                if (groups[g].Side == side && groups[g].Nipple >= 1f)
+                    along = MathF.Min(along, Vector3.Dot(want[g] - baseMove, n));
             var aside = own - n * along;
             along = Math.Clamp(along, -NippleInward, NippleAside);
             if (aside.Length() > NippleAside)
