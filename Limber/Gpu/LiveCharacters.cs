@@ -204,7 +204,7 @@ public static unsafe class LiveCharacters
             }
             float dist = Vector3.Distance(new Vector3(go->Position.X, go->Position.Y, go->Position.Z), at);
             bool live = targets.Exists(t => t.Address == (nint)go);
-            sb.Append($"  #{i}: kind {(byte)go->ObjectKind}, draw {type}, visible {go->DrawObject->IsVisible}, {dist:0.0} m{(live ? ", LIVE" : "")}\n");
+            sb.Append($"  #{i}: kind {(byte)go->ObjectKind}, draw {type}, visible {go->DrawObject->IsVisible} (flags {go->DrawObject->Flags:X2}), {dist:0.0} m{(live ? ", LIVE" : "")}\n");
         }
         foreach(var (address, index) in ClientActors())
         {
@@ -212,13 +212,14 @@ public static unsafe class LiveCharacters
             bool live = targets.Exists(t => t.Address == address);
             sb.Append($"  client actor #{index}: kind {(byte)go->ObjectKind}, character {IsCharacter(go)}, visible {go->DrawObject->IsVisible}{(live ? ", LIVE" : "")}\n");
         }
-        sb.Append($"  live camera {LiveCamera}, {targets.Count} live; room taken {Backgrounds} times; {Error}\n");
+        sb.Append($"  live camera {LiveCamera}, {targets.Count} live; room taken {Backgrounds} times; {Forced} drawn off screen; replays {LastReplays}/frame; {Error}\n");
         return sb.ToString();
     }
 
     // ---- The room picture's frame: the characters kept out of it (hidden for that one frame)
 
-    private static readonly List<nint> Hidden = new();
+    // (each with its flags byte as it was)
+    private static readonly List<(nint Draw, byte Flags)> Hidden = new();
 
     /// <summary>Just before the game draws a camera prop's frame (CameraRig.ApplyView).</summary>
     public static void HideForGrab()
@@ -244,21 +245,62 @@ public static unsafe class LiveCharacters
         }
     }
 
+    // (bit 0x01: shown at all; 0x08: in the main camera's view, cleared for a character off the main screen. One off
+    // screen still gets drawn into the room picture, so anything shown is hidden, whatever its 0x08.)
     private static void Hide(FFXIVClientStructs.FFXIV.Client.Graphics.Scene.DrawObject* d)
     {
-        if(d == null || !d->IsVisible)
+        if(d == null || (d->Flags & 0x01) == 0)
             return;
-        d->IsVisible = false;
-        Hidden.Add((nint)d);
+        Hidden.Add(((nint)d, d->Flags));
+        d->Flags = (byte)(d->Flags & ~0x09);
+    }
+
+    public static int Forced;
+
+    /// <summary>
+    /// Render hook, before the game builds its draw lists: live characters off the main screen marked as in view
+    /// again. The game skips drawing a character the main camera can't see (so there'd be nothing to replay for the
+    /// monitor, and it stayed as the room picture had it); marked, it's drawn into the main picture (off its edge,
+    /// unseen there) and replayed from the camera prop.
+    /// </summary>
+    private static void ForceInView()
+    {
+        int forced = 0;
+        foreach(var (address, index) in Targets)
+        {
+            var go = Resolve(address, index);
+            if(go == null || go->DrawObject == null)
+                continue;
+            forced += Force(go->DrawObject);
+            var first = go->DrawObject->ChildObject;
+            var child = first;
+            for(int n = 0; child != null && n < 32; n++)
+            {
+                forced += Force((FFXIVClientStructs.FFXIV.Client.Graphics.Scene.DrawObject*)child);
+                child = child->NextSiblingObject;
+                if(child == first)
+                    break;
+            }
+        }
+        Forced = forced;
+    }
+
+    private static int Force(FFXIVClientStructs.FFXIV.Client.Graphics.Scene.DrawObject* d)
+    {
+        if(d == null || (d->Flags & 0x09) != 0x01)
+            return 0;
+        d->Flags = (byte)(d->Flags | 0x08);
+        return 1;
     }
 
     /// <summary>The next frame: everything hidden for the room picture shown again.</summary>
     public static void ShowAfterGrab()
     {
-        foreach(var d in Hidden)
+        foreach(var (d, flags) in Hidden)
             try
             {
-                ((FFXIVClientStructs.FFXIV.Client.Graphics.Scene.DrawObject*)d)->IsVisible = true;
+                var o = (FFXIVClientStructs.FFXIV.Client.Graphics.Scene.DrawObject*)d;
+                o->Flags = (byte)((o->Flags & ~0x09) | (flags & 0x09));
             }
             catch
             {
@@ -640,6 +682,13 @@ public static unsafe class LiveCharacters
     {
         if(LiveCamera < 0)
             return;
+        try
+        {
+            ForceInView();
+        }
+        catch
+        {
+        }
         var cm = FFXIVClientStructs.FFXIV.Client.Graphics.Scene.CameraManager.Instance();
         if(cm == null || cm->CurrentCamera == null || cm->CurrentCamera->RenderCamera == null)
             return;
