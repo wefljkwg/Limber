@@ -261,6 +261,10 @@ public static unsafe class ResearchConsole
                 _labWait = 0;
                 return true;
             }
+            case "instscan":
+                TerrainScan.StartInstances();
+                _scanAsked = true;
+                return true;
             case "tstat":
                 Out(TerrainScale.Describe());
                 return false;

@@ -1375,9 +1375,17 @@ float4 PsOutline(float4 pos : SV_Position) : SV_Target0
             SetHooks(_map.Count > 0);
     }
 
+    /// <summary>The terrain's scaling went on or off: the draws watched (or not) to match.</summary>
+    internal static void RefreshHooks()
+    {
+        if(TerrainScale.On)
+            EnsureHooks();
+        SetHooks(_map.Count > 0);
+    }
+
     private static void SetHooks(bool on)
     {
-        on |= _keepHooks;
+        on |= _keepHooks || TerrainScale.On;
         try
         {
             if(on)
@@ -1451,6 +1459,8 @@ float4 PsOutline(float4 pos : SV_Position) : SV_Target0
         bool seeThrough = false, ours = false, live = false;
         if(TerrainScan.Active)
             TerrainScan.OnDraw(ctx, count, true);
+        if(TerrainScan.Active)
+            TerrainScan.OnInstancedDraw(ctx, count, instances, startInstance);
         if(TerrainScale.On)
             TerrainScale.OnDraw(ctx);
         try

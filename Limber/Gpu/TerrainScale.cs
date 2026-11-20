@@ -50,7 +50,7 @@ public static unsafe class TerrainScale
         _on = on;
         if(on)
             ViewExperiment.EnsureRenderHook();
-        EffectRenderer.WatchDraws(on);
+        EffectRenderer.RefreshHooks();
         if(!on)
             LastLooked = LastMapped = LastRefused = LastPatched = 0;
     }

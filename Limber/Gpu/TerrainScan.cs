@@ -30,8 +30,173 @@ public static unsafe class TerrainScan
     private static readonly HashSet<nint> Seen = new();
     private static volatile bool _watching;
 
+    // ---- Instanced draws (grass, bushes): what each one is given
+
+    private static volatile bool _instances;
+    private static System.Numerics.Vector3 _player;
+    private static System.Numerics.Matrix4x4 _view;
+    private static readonly Dictionary<string, (int Count, string First)> InstanceKinds = new();
+
+    /// <summary>Console "instscan": one frame's instanced draws, by what they're given.</summary>
+    public static void StartInstances()
+    {
+        Start(128f);
+        lock(Hits)
+            InstanceKinds.Clear();
+        var me = Limber.Core.ActorSkeleton.GetObject(0);
+        if(me != null)
+            _player = new System.Numerics.Vector3(me->Position.X, me->Position.Y, me->Position.Z);
+        var cm = FFXIVClientStructs.FFXIV.Client.Graphics.Scene.CameraManager.Instance();
+        if(cm != null && cm->CurrentCamera != null && cm->CurrentCamera->RenderCamera != null)
+            _view = *(System.Numerics.Matrix4x4*)((nint)cm->CurrentCamera->RenderCamera + 0x10);
+        _instances = true;
+    }
+
+    private static float[]? Read(nint device, nint ctx, nint buffer, uint max, out BufferDesc d)
+    {
+        BufferDesc desc;
+        ((delegate* unmanaged[Stdcall]<nint, BufferDesc*, void>)V(buffer, 10))(buffer, &desc);
+        d = desc;
+        if(desc.ByteWidth < 4 || desc.ByteWidth > max)
+            return null;
+        var sd = new BufferDesc { ByteWidth = desc.ByteWidth, Usage = 3, CpuAccessFlags = 0x20000 };
+        nint copy = 0;
+        int hr = ((delegate* unmanaged[Stdcall]<nint, BufferDesc*, void*, nint*, int>)V(device, 3))(device, &sd, null, &copy);
+        if(hr < 0 || copy == 0)
+            return null;
+        try
+        {
+            ((delegate* unmanaged[Stdcall]<nint, nint, nint, void>)V(ctx, 47))(ctx, copy, buffer);
+            Mapped m;
+            hr = ((delegate* unmanaged[Stdcall]<nint, nint, uint, uint, uint, Mapped*, int>)V(ctx, 14))(ctx, copy, 0, 1, 0, &m);
+            if(hr < 0)
+                return null;
+            var f = new float[desc.ByteWidth / 4];
+            Marshal.Copy((nint)m.Data, f, 0, f.Length);
+            ((delegate* unmanaged[Stdcall]<nint, nint, uint, void>)V(ctx, 15))(ctx, copy, 0);
+            return f;
+        }
+        finally
+        {
+            Release(copy);
+        }
+    }
+
+    private static string F(float v) => v.ToString("0.###", CultureInfo.InvariantCulture);
+
+    /// <summary>From the instanced draw hook, before the game's draw.</summary>
+    public static void OnInstancedDraw(nint ctx, uint count, uint instances, uint startInstance)
+    {
+        if(!Active || !_watching || !_instances || instances < 2)
+            return;
+        _draws++;
+        try
+        {
+            var kernel = FFXIVClientStructs.FFXIV.Client.Graphics.Kernel.Device.Instance();
+            nint device = (nint)kernel->D3D11Forwarder;
+            var sb = new StringBuilder();
+            // the draw's own matrix (slot 1): where it puts things, if it's the camera's turn
+            nint cb = 0;
+            ((delegate* unmanaged[Stdcall]<nint, uint, uint, nint*, void>)V(ctx, 72))(ctx, 1, 1, &cb);
+            string matrix = "no slot 1";
+            if(cb != 0)
+            {
+                var f = Read(device, ctx, cb, 4096, out var cd);
+                Release(cb);
+                if(f != null && f.Length >= 12)
+                {
+                    var v = _view;
+                    bool turn = MathF.Abs(f[0] - v.M11) < 1e-3f && MathF.Abs(f[1] - v.M21) < 1e-3f && MathF.Abs(f[2] - v.M31) < 1e-3f && MathF.Abs(f[5] - v.M22) < 1e-3f && MathF.Abs(f[10] - v.M33) < 1e-3f;
+                    float d0 = f[3] - v.M41, d1 = f[7] - v.M42, d2 = f[11] - v.M43;
+                    matrix = turn
+                        ? $"slot 1 ({cd.ByteWidth}): the camera's turn, world place ({F(f[0] * d0 + f[4] * d1 + f[8] * d2)} {F(f[1] * d0 + f[5] * d1 + f[9] * d2)} {F(f[2] * d0 + f[6] * d1 + f[10] * d2)})"
+                        : $"slot 1 ({cd.ByteWidth}): another matrix [{F(f[0])} {F(f[1])} {F(f[2])} {F(f[3])} | {F(f[4])} {F(f[5])} {F(f[6])} {F(f[7])} | {F(f[8])} {F(f[9])} {F(f[10])} {F(f[11])}]";
+                }
+                else
+                    matrix = $"slot 1 ({cd.ByteWidth} bytes)";
+            }
+            nint* vbs = stackalloc nint[4];
+            uint* strides = stackalloc uint[4];
+            uint* offsets = stackalloc uint[4];
+            ((delegate* unmanaged[Stdcall]<nint, uint, uint, nint*, uint*, uint*, void>)V(ctx, 79))(ctx, 0, 4, vbs, strides, offsets);
+            string shape = "";
+            string sample = "";
+            for(int slot = 0; slot < 4; slot++)
+            {
+                if(vbs[slot] == 0)
+                    continue;
+                try
+                {
+                    BufferDesc d;
+                    ((delegate* unmanaged[Stdcall]<nint, BufferDesc*, void>)V(vbs[slot], 10))(vbs[slot], &d);
+                    shape += $" vb{slot}: stride {strides[slot]}, usage {d.Usage};";
+                    if(slot == 0 || strides[slot] < 12 || sample.Length > 0)
+                        continue;
+                    var f = Read(device, ctx, vbs[slot], 8u << 20, out _);
+                    if(f == null)
+                        continue;
+                    int stride = (int)strides[slot] / 4, first = (int)(offsets[slot] / 4) + (int)startInstance * stride;
+                    int n = (int)Math.Min(instances, 300u);
+                    // where in an instance is a place near the player?
+                    int best = -1, bestCount = 0;
+                    for(int o = 0; o + 3 <= stride; o++)
+                    {
+                        int near = 0;
+                        for(int i = 0; i < n; i++)
+                        {
+                            int at = first + i * stride + o;
+                            if(at + 2 >= f.Length)
+                                break;
+                            if(MathF.Abs(f[at] - _player.X) < 150f && MathF.Abs(f[at + 1] - _player.Y) < 25f && MathF.Abs(f[at + 2] - _player.Z) < 150f
+                                && (MathF.Abs(f[at]) > 2f || MathF.Abs(f[at + 2]) > 2f))
+                                near++;
+                        }
+                        if(near > bestCount)
+                        {
+                            bestCount = near;
+                            best = o;
+                        }
+                    }
+                    sample = $" vb{slot}: places near the player at float {best} in {bestCount} of {n};";
+                    for(int i = 0; i < 2; i++)
+                    {
+                        sample += " [";
+                        for(int k = 0; k < stride && first + i * stride + k < f.Length; k++)
+                            sample += F(f[first + i * stride + k]) + " ";
+                        sample += "]";
+                    }
+                }
+                finally
+                {
+                    Release(vbs[slot]);
+                }
+            }
+            nint* rtvs = stackalloc nint[8];
+            nint dsv = 0;
+            ((delegate* unmanaged[Stdcall]<nint, uint, nint*, nint*, void>)V(ctx, 89))(ctx, 8, rtvs, &dsv);
+            int targets = 0;
+            for(int i = 0; i < 8; i++)
+                if(rtvs[i] != 0)
+                {
+                    targets++;
+                    Release(rtvs[i]);
+                }
+            Release(dsv);
+            string kind = $"{targets} targets;{shape}";
+            lock(Hits)
+            {
+                InstanceKinds.TryGetValue(kind, out var had);
+                InstanceKinds[kind] = (had.Count + 1, had.First ?? $"{count} indices x {instances}; {matrix};{sample}");
+            }
+        }
+        catch
+        {
+        }
+    }
+
     public static void Start(float tile)
     {
+        _instances = false;
         _tile = tile > 1f ? tile : 128f;
         _draws = _read = _frames = _dumped = 0;
         Seen.Clear();
@@ -113,6 +278,19 @@ public static unsafe class TerrainScan
         Active = false;
         EffectRenderer.WatchDraws(false);
         var sb = new StringBuilder();
+        if(_instances)
+        {
+            lock(Hits)
+            {
+                sb.Append(string.Create(CultureInfo.InvariantCulture, $"  {_draws} instanced draws in a frame; player at ({_player.X:0.#} {_player.Y:0.#} {_player.Z:0.#})\n"));
+                foreach(var (k, v) in InstanceKinds)
+                    sb.Append($"  {v.Count} x {k}\n      first: {v.First}\n");
+            }
+            _instances = false;
+            Result = sb.ToString();
+            Ready = true;
+            return;
+        }
         lock(Hits)
         {
             sb.Append($"  {_seen.Length} camera-side places; {_plates.Length} terrain plates (first at {(_plates.Length > 0 ? _plates[0].ToString() : "-")}); {_draws} draws watched, {_read} buffers read, {Hits.Count} with a plate's place in them\n");
@@ -217,7 +395,7 @@ public static unsafe class TerrainScan
     /// <summary>From the draw hooks, before the game's draw.</summary>
     public static void OnDraw(nint ctx, uint count, bool instanced)
     {
-        if(!Active || !_watching || _plates.Length == 0)
+        if(!Active || !_watching || _plates.Length == 0 || _instances)
             return;
         int draw = _draws++;
         try
