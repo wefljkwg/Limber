@@ -74,6 +74,8 @@ public static unsafe class CollisionLab
     {
         var p = _probe;
         if(p.Length == 0)
+            p = CollisionScenes.Props;
+        if(p.Length == 0)
             return world;
         var all = new PropWorld[world.Length + p.Length];
         world.CopyTo(all, 0);
@@ -88,6 +90,17 @@ public static unsafe class CollisionLab
     {
         if(!Done)
             return "a test is already running";
+        // (whole situations: a board under or on the part, the two sides pressed together, a rod between them)
+        if(args.Length > 0 && CollisionScenes.Is(args[0]))
+        {
+            string error = CollisionScenes.Start(args);
+            if(error.Length == 0)
+            {
+                Done = false;
+                Report = "";
+            }
+            return error;
+        }
         var t = new Test();
         foreach(var a in args)
         {
@@ -246,6 +259,7 @@ public static unsafe class CollisionLab
     /// <summary>Called once a frame before the soft bodies run (plugin's framework update): where the probe is now.</summary>
     public static void Update()
     {
+        CollisionScenes.Update();
         var t = _test;
         if(t == null)
         {
@@ -356,7 +370,15 @@ public static unsafe class CollisionLab
     /// <summary>The Research page: the probe drawn over the game while a test runs.</summary>
     public static bool ShowProbe = true;
     /// <summary>The Research page: what's running, or the last report.</summary>
-    public static string Running => _test is { } t ? $"{t.Name}: {t.Mode} on {t.Part}, {t.Phase}" : "";
+    public static string Running => _test is { } t ? $"{t.Name}: {t.Mode} on {t.Part}, {t.Phase}" : CollisionScenes.Running;
+
+    /// <summary>A close-up picture round this spot in the world.</summary>
+    internal static void ShotAt(string name, Vector3 at)
+    {
+        _probeAt = at;
+        _haveProbeAt = true;
+        Shot(name);
+    }
 
     private static void DrawProbe()
     {
@@ -382,6 +404,7 @@ public static unsafe class CollisionLab
     public static void Frame()
     {
         DrawProbe();
+        CollisionScenes.Measure();
         var t = _test;
         if(t == null || t.Body == null)
             return;
@@ -680,6 +703,7 @@ public static unsafe class CollisionLab
     {
         _test = null;
         _probe = [];
+        CollisionScenes.Stop();
         Done = true;
     }
 

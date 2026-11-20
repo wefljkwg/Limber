@@ -1728,8 +1728,8 @@ public sealed partial class LimberTab
                 Limber.Gpu.ResearchConsole.RunHere("physics tests", Limber.Gpu.ResearchConsole.PhysicsTests);
         }
         if(ImGui.IsItemHovered(ImGuiHoveredFlags.AllowWhenDisabled))
-            ImGui.SetTooltip("Runs the whole set (about a minute): a slow poke, a shaking collider, one at the base of the breast and one from below (the nipple should stay), "
-                + "one that appears already inside, a fast one, a sweep, a big collider, and the butt. Results go where Claude reads them. Needs the box above ticked.");
+            ImGui.SetTooltip("Runs the whole set (about two minutes): a slow poke, a shaking collider, one at the base of the breast and one from below (the nipple should stay), "
+                + "one that appears already inside, a fast one, a sweep, a big collider; then whole situations: a board raised under the breasts, a board lowered onto them, the two pressed together, a rod sliding between them (loose and squeezed); and the butt. Results go where Claude reads them. Needs the box above ticked.");
         ImGui.SameLine();
         using(ImRaii.Disabled(Limber.Gpu.CollisionLab.Done && Limber.Gpu.ResearchConsole.Waiting == 0))
         {

@@ -230,6 +230,11 @@ public static unsafe class ResearchConsole
         "lab poke name=std_fast part=breasts side=l depth=2 speed=80 hold=1.5 shots=0",
         "lab sweep name=std_sweep part=breasts side=l depth=1.5 speed=25 width=12",
         "lab poke name=std_big part=breasts side=l radius=4 length=8 depth=3 speed=15 hold=2",
+        "lab shelf name=std_shelf depth=4 step=1 hold=1.2",
+        "lab weight name=std_weight depth=4 step=1 hold=1.2",
+        "lab squeeze name=std_squeeze depth=4 step=1 hold=1.2",
+        "lab between name=std_between radius=2 stroke=5 freq=1 hold=4",
+        "lab between name=std_between_tight radius=2 stroke=5 freq=1 hold=4 squeeze=2",
         "lab poke name=std_butt part=butt side=l depth=2 speed=15 hold=2",
         "lab poke name=std_butt_shake part=butt side=l depth=1.5 speed=15 hold=3 tremble=1.5 freq=7 shots=0",
     ];
