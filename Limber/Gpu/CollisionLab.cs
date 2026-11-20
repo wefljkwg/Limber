@@ -591,6 +591,13 @@ public static unsafe class CollisionLab
         catch
         {
         }
+        try
+        {
+            Annotate(rgba, w, h);
+        }
+        catch
+        {
+        }
         var rgb = FrameGrab.CropScale(rgba, w, h, cx, cy, cw, ch, ow, oh);
         try
         {
@@ -598,6 +605,99 @@ public static unsafe class CollisionLab
         }
         catch
         {
+        }
+    }
+
+    // ---- The pictures' notes: the test colliders (yellow) and the soft bodies' own surface points (cyan: where the
+    // physics thinks the skin is), drawn into the picture itself (Limber's overlays aren't in what's grabbed)
+
+    private static void Annotate(byte[] rgba, int w, int h)
+    {
+        var size = Dalamud.Bindings.ImGui.ImGui.GetIO().DisplaySize;
+        if(size.X < 1f || size.Y < 1f)
+            return;
+        float sx = w / size.X, sy = h / size.Y;
+        bool At(Vector3 world, out Vector2 pixel)
+        {
+            pixel = default;
+            if(!Plugin.GameGui.WorldToScreen(world, out var s, out bool inView) || !inView)
+                return false;
+            pixel = new Vector2(s.X * sx, s.Y * sy);
+            return true;
+        }
+        void Dot(Vector2 at, int half, byte r, byte g, byte b)
+        {
+            int x0 = (int)at.X, y0 = (int)at.Y;
+            for(int y = y0 - half; y <= y0 + half; y++)
+                for(int x = x0 - half; x <= x0 + half; x++)
+                    if(x >= 0 && y >= 0 && x < w && y < h)
+                    {
+                        int i = (y * w + x) * 4;
+                        rgba[i] = r;
+                        rgba[i + 1] = g;
+                        rgba[i + 2] = b;
+                    }
+        }
+        void Line(Vector2 a, Vector2 b, byte r, byte g, byte bl)
+        {
+            int n = (int)Math.Clamp(Vector2.Distance(a, b), 1f, 8000f);
+            for(int i = 0; i <= n; i++)
+                Dot(Vector2.Lerp(a, b, i / (float)n), 1, r, g, bl);
+        }
+        // the soft bodies' surface, as the physics has it now
+        foreach(var (_, body) in Bodies)
+            foreach(var p in body.DebugSurface)
+                if(float.IsFinite(p.X) && At(p, out var px))
+                    Dot(px, 2, 0, 255, 255);
+        // the colliders
+        var props = _probe.Length > 0 ? _probe : CollisionScenes.Props;
+        foreach(var p in props)
+        {
+            var sh = p.Shape;
+            if(!sh.Box)
+            {
+                // a capsule: its two sides and its ends, as seen
+                if(!At(sh.A, out var a) || !At(sh.B, out var b))
+                    continue;
+                var axis = sh.B - sh.A;
+                var any = MathF.Abs(Vector3.Dot(Vector3.Normalize(axis.LengthSquared() > 1e-8f ? axis : Vector3.UnitY), Vector3.UnitY)) > 0.9f ? Vector3.UnitX : Vector3.UnitY;
+                var u = Vector3.Normalize(Vector3.Cross(axis.LengthSquared() > 1e-8f ? axis : Vector3.UnitY, any));
+                var v = Vector3.Normalize(Vector3.Cross(axis.LengthSquared() > 1e-8f ? axis : Vector3.UnitY, u));
+                Vector2 last = default;
+                for(int end = 0; end < 2; end++)
+                {
+                    var c = end == 0 ? sh.A : sh.B;
+                    bool have = false;
+                    for(int k = 0; k <= 24; k++)
+                    {
+                        float ang = MathF.Tau * k / 24f;
+                        if(At(c + (u * MathF.Cos(ang) + v * MathF.Sin(ang)) * sh.R, out var q))
+                        {
+                            if(have)
+                                Line(last, q, 255, 220, 0);
+                            last = q;
+                            have = true;
+                        }
+                        else
+                            have = false;
+                    }
+                }
+                foreach(var dir in new[] { u, -u, v, -v })
+                    if(At(sh.A + dir * sh.R, out var q0) && At(sh.B + dir * sh.R, out var q1))
+                        Line(q0, q1, 255, 220, 0);
+                continue;
+            }
+            var half = sh.Half + new Vector3(sh.R);
+            var corner = new Vector2[8];
+            bool ok = true;
+            for(int i = 0; i < 8 && ok; i++)
+                ok = At(sh.A + sh.U * ((i & 1) == 0 ? -half.X : half.X) + sh.V * ((i & 2) == 0 ? -half.Y : half.Y) + sh.W * ((i & 4) == 0 ? -half.Z : half.Z), out corner[i]);
+            if(!ok)
+                continue;
+            for(int i = 0; i < 8; i++)
+                for(int bit = 1; bit < 8; bit <<= 1)
+                    if((i & bit) == 0)
+                        Line(corner[i], corner[i | bit], 255, 220, 0);
         }
     }
 
