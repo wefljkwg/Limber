@@ -59,6 +59,36 @@ public static unsafe class TerrainScan
         {
         }
         _plates = plates.ToArray();
+        // The same places as the camera sees them (the world x view matrix's move), and after its lens (world x view
+        // x projection): in case the game hands the shader those instead of the world place.
+        var seen = new List<(string, float[])>();
+        try
+        {
+            var cm = FFXIVClientStructs.FFXIV.Client.Graphics.Scene.CameraManager.Instance();
+            if(cm != null && cm->CurrentCamera != null && cm->CurrentCamera->RenderCamera != null)
+            {
+                nint rc = (nint)cm->CurrentCamera->RenderCamera;
+                var view = *(System.Numerics.Matrix4x4*)(rc + 0x10);
+                var proj = *(System.Numerics.Matrix4x4*)(rc + 0x1A0);
+                var proj2 = *(System.Numerics.Matrix4x4*)(rc + 0x50);
+                foreach(var (x, z) in _plates)
+                {
+                    var w = new System.Numerics.Vector4(x, 0f, z, 1f);
+                    var v = System.Numerics.Vector4.Transform(w, view);
+                    seen.Add(("view", [v.X, v.Y, v.Z]));
+                    var origin = *(System.Numerics.Vector3*)(rc + 0x90);
+                    seen.Add(("world - camera", [x - origin.X, -origin.Y, z - origin.Z]));
+                    var c = System.Numerics.Vector4.Transform(v, proj);
+                    seen.Add(("view x proj", [c.X, c.Y, c.Z, c.W]));
+                    c = System.Numerics.Vector4.Transform(v, proj2);
+                    seen.Add(("view x proj2", [c.X, c.Y, c.Z, c.W]));
+                }
+            }
+        }
+        catch
+        {
+        }
+        _seen = seen.ToArray();
         Hits.Clear();
         Kinds.Clear();
         Dumps.Clear();
@@ -85,7 +115,7 @@ public static unsafe class TerrainScan
         var sb = new StringBuilder();
         lock(Hits)
         {
-            sb.Append($"  {_plates.Length} terrain plates (first at {(_plates.Length > 0 ? _plates[0].ToString() : "-")}); {_draws} draws watched, {_read} buffers read, {Hits.Count} with a plate's place in them\n");
+            sb.Append($"  {_seen.Length} camera-side places; {_plates.Length} terrain plates (first at {(_plates.Length > 0 ? _plates[0].ToString() : "-")}); {_draws} draws watched, {_read} buffers read, {Hits.Count} with a plate's place in them\n");
             foreach(var (k, n) in Kinds)
                 sb.Append($"  {n} x {k}\n");
             foreach(var h in Hits.Count > 40 ? Hits.GetRange(0, 40) : Hits)
@@ -146,6 +176,43 @@ public static unsafe class TerrainScan
     }
 
     private static readonly int[] stackGaps = [2, 8, 1];
+    private static (string Name, float[] V)[] _seen = [];
+
+    private static bool Near(float a, float b) => MathF.Abs(a - b) <= 0.02f + 2e-3f * MathF.Abs(b);
+
+    // A plate's place as the camera sees it: its numbers in a row, or one in each row of a matrix (4 floats apart).
+    private static int FindSeen(ReadOnlySpan<float> f, out string name, out int gap)
+    {
+        var seen = _seen;
+        for(int at = 0; at < f.Length; at++)
+        {
+            float v = f[at];
+            if(!float.IsFinite(v) || MathF.Abs(v) < 1f)
+                continue;
+            foreach(var (n, want) in seen)
+            {
+                if(!Near(v, want[0]))
+                    continue;
+                foreach(int g in SeenGaps)
+                {
+                    bool all = at + g * (want.Length - 1) < f.Length;
+                    for(int k = 1; all && k < want.Length; k++)
+                        all = Near(f[at + g * k], want[k]);
+                    if(all)
+                    {
+                        name = n;
+                        gap = g;
+                        return at;
+                    }
+                }
+            }
+        }
+        name = "";
+        gap = 0;
+        return -1;
+    }
+
+    private static readonly int[] SeenGaps = [1, 4];
 
     /// <summary>From the draw hooks, before the game's draw.</summary>
     public static void OnDraw(nint ctx, uint count, bool instanced)
@@ -251,6 +318,12 @@ public static unsafe class TerrainScan
                 int n = (int)d.ByteWidth / 4;
                 var f = new ReadOnlySpan<float>(m.Data, n);
                 int at = Find(f, out float tx, out float tz, out int gap);
+                if(at < 0 && !once)
+                {
+                    at = FindSeen(f, out var seenName, out gap);
+                    if(at >= 0)
+                        what += " [" + seenName + "]";
+                }
                 if(at < 0)
                     return;
                 // which pass
