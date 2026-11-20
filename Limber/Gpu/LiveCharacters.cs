@@ -115,16 +115,16 @@ public static unsafe class LiveCharacters
             list.Add(((nint)go, i));
         }
         // (actors added by Limber outside group pose are the game's client objects: not in either list above)
-        foreach(var (address, index) in ClientActors())
+        foreach(var (actorAddress, actorIndex) in ClientActors())
         {
             if(list.Count >= 24)
                 break;
-            var go = (FFXIVClientStructs.FFXIV.Client.Game.Object.GameObject*)address;
-            if(!IsCharacter(go) || list.Exists(t => t.Item1 == address))
+            var go = (FFXIVClientStructs.FFXIV.Client.Game.Object.GameObject*)actorAddress;
+            if(!IsCharacter(go) || list.Exists(t => t.Item1 == actorAddress))
                 continue;
             if(Vector3.DistanceSquared(new Vector3(go->Position.X, go->Position.Y, go->Position.Z), at) > 30f * 30f)
                 continue;
-            list.Add((address, index));
+            list.Add((actorAddress, actorIndex));
         }
         Targets = list;
     }
