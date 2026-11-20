@@ -62,6 +62,7 @@ public static unsafe partial class LiveSoftBody
         private readonly float[] _pin;
         private readonly byte[] _side;
         private readonly float[] _radius;
+        private readonly bool[] _onSkin;
         private readonly Vector3[] _restNormal, _facing; // each particle's outward direction (rest / this frame)
         private readonly Dictionary<Guid, Shape> _lastShape = new(); // each collider as it was last step
         private readonly int[] _clusterStart, _cluster;
@@ -104,6 +105,7 @@ public static unsafe partial class LiveSoftBody
             _pin = new float[_n];
             _side = new byte[_n];
             _radius = new float[_n];
+            _onSkin = new bool[_n];
             _restNormal = new Vector3[_n];
             _facing = new Vector3[_n];
             for (int i = 0; i < _n; i++)
@@ -115,6 +117,7 @@ public static unsafe partial class LiveSoftBody
                 _pin[i] = p.Pin;
                 _side[i] = (byte)p.Side;
                 _radius[i] = Spacing * 0.5f;
+                _onSkin[i] = p.OnSkin;
                 _restNormal[i] = p.Normal.LengthSquared() > 1e-12f ? Vector3.Normalize(p.Normal) : Vector3.UnitZ;
             }
             _clusterStart = new int[_n + 1];
@@ -179,6 +182,7 @@ public static unsafe partial class LiveSoftBody
             public float Pin;
             public int Side;
             public Vector3 Normal; // outward (skin: the surface's own; inside: out along the breast)
+            public bool OnSkin;    // one of the skin's own particles (not the flesh under it)
         }
 
         // ---- Building (once, when the live mesh starts)
@@ -324,7 +328,7 @@ public static unsafe partial class LiveSoftBody
                 var key = ((int)MathF.Floor(g.Rest.X / ShellSpacing), (int)MathF.Floor(g.Rest.Y / ShellSpacing), (int)MathF.Floor(g.Rest.Z / ShellSpacing));
                 if (!taken.Add(key))
                     continue;
-                particles.Add(new Particle { Rest = g.Rest, Bone = g.Bone, Weight = g.Weight, Pin = Math.Clamp(1f - (g.Mask - 0.15f) / 0.45f, 0f, 1f), Side = side, Normal = g.RestNormal });
+                particles.Add(new Particle { Rest = g.Rest, Bone = g.Bone, Weight = g.Weight, Pin = Math.Clamp(1f - (g.Mask - 0.15f) / 0.45f, 0f, 1f), Side = side, Normal = g.RestNormal, OnSkin = true });
             }
 
             // The base (where the breast meets the chest): a plane through the rim, facing out along the breast.
@@ -899,7 +903,10 @@ public static unsafe partial class LiveSoftBody
                     var x = _x[i];
                     float t = shape.Along(x);
                     float d = shape.Gap(x, out var c, out var normal);
-                    float reach = (shape.Box ? r : r * s) + _radius[i] * size + margin;
+                    // (a particle on the skin is the skin: it comes right up to the collider. Kept half a particle's
+                    // spacing off it, like the flesh under the skin, a dent was a centimetre wider and deeper than
+                    // what made it, all round: skin moved before it was touched.)
+                    float reach = (shape.Box ? r : r * s) + (_onSkin[i] ? FleshTune.SkinRadius : _radius[i] * size) + margin;
                     var was = memory[i];
                     bool have = was.LengthSquared() > 0.25f;
                     // Right across it since last frame: along its side only (round its ends it's just sliding).
