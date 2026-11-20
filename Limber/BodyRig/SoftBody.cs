@@ -366,6 +366,44 @@ public sealed unsafe class SoftBody
         return _contacts;
     }
 
+    // The middle of the breast at rest (its lattice's average).
+    private static Vector3 Middle(Breast breast)
+    {
+        var m = Vector3.Zero;
+        foreach (var p in breast.Target)
+            m += p;
+        return breast.Target.Length > 0 ? m / breast.Target.Length : m;
+    }
+
+    /// <summary>
+    /// How far a surface point inside a round prop is pushed: into the body (toward the breast's middle, from where the
+    /// point rests) until it's clear of the prop, when that's no deeper than the skin gives; else straight out of the
+    /// prop the way <paramref name="normal"/> says. Pushed straight out, the points on a finger's sides went sideways,
+    /// the breast slid away from under the finger and never dented; pushed in, they dimple round its tip.
+    /// (Not when the prop's core lies deeper in the body than the point: something inside it, a thigh in a squat, say.)
+    /// </summary>
+    private Vector3 SurfacePush(Breast breast, in PropWorld prop, in (int[] Node, float[] W) sp, Vector3 point, float radius,
+        Vector3 core, Vector3 normal, Vector3 middle)
+    {
+        if (!prop.IsBox)
+        {
+            var inward = middle - At(breast.Target, sp);
+            float len = inward.Length();
+            if (len > 1e-5f)
+            {
+                inward /= len;
+                if (Vector3.Dot(core - point, inward) < radius * 0.5f)
+                {
+                    float e = prop.Shape.Exit(point, inward, radius);
+                    if (e <= SkinDepth(breast) * 2.5f)
+                        return inward * e;
+                }
+            }
+            return core + normal * radius - point;
+        }
+        return normal * prop.Shape.Exit(point, normal, radius);
+    }
+
     private void ProjectSurface(Breast breast, Vector3[] nodes, Vector3[]? velocity, bool remember)
     {
         if (_surface.Length == 0 || _props.Length == 0)
@@ -378,6 +416,7 @@ public sealed unsafe class SoftBody
         // more point for each prop near the surface, right under it, that only that prop pushes.
         var contacts = ContactPoints(nodes);
         int total = _surface.Length + contacts.Count;
+        var middle = Middle(breast);
         Span<Vector3> acc = stackalloc Vector3[Side];
         Span<float> wsum = stackalloc float[Side];
         for (int iteration = 0; iteration < 4; iteration++)
@@ -416,7 +455,7 @@ public sealed unsafe class SoftBody
                         continue;
                     }
                     var normal = side ?? OwnSide(breast, prop, sp, n);
-                    var push = prop.IsBox ? normal * prop.Shape.Exit(point, normal, radius) : c + normal * radius - point;
+                    var push = SurfacePush(breast, prop, sp, point, radius, c, normal, middle);
                     if (remember)
                     {
                         breast.PropSide[key] = normal;
@@ -1190,6 +1229,7 @@ public sealed unsafe class SoftBody
             if (_props.Length > 0 && _surface.Length > 0 && steps > 0)
             {
                 var turn = Quaternion.Slerp(breast.PropTurn, Quaternion.Identity, 1f - MathF.Exp(-dt / 0.3f));
+                var middle = Middle(breast);
                 float maxTurn = maxAngle * 0.6f;
                 for (int pass = 0; pass < 8; pass++)
                 {
@@ -1220,7 +1260,7 @@ public sealed unsafe class SoftBody
                             if (dist >= radius)
                                 continue;
                             var normal = RememberedSide(breast, prop, j) ?? OwnSide(breast, prop, _surface[j], n);
-                            var o = prop.IsBox ? normal * prop.Shape.Exit(point, normal, radius) : c + normal * radius - point;
+                            var o = SurfacePush(breast, prop, sp, point, radius, c, normal, middle);
                             if (o.Length() > deepest)
                             {
                                 deepest = o.Length();
