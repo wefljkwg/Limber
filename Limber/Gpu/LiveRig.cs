@@ -1226,6 +1226,7 @@ public static unsafe class LiveRig
             });
         }
         if (onLattice == null && sculpt == null && builtSculpt == null && surface == null && bulgeZone == null && !press
+            && !skins.Any(k => k.Bones.Any(b => b.StartsWith(RigParts.Breasts.Prefix, StringComparison.Ordinal)))
             && (skinRef == null || (skinRef.Count == 0 && !materials.Any(MdlRigger.IsSkinMaterial))))
             return null;
         var wraps = new List<WrapPlan>();
@@ -1254,6 +1255,10 @@ public static unsafe class LiveRig
             // (which breast each of its lattice bones is on: 0 left, 1 right, -1 not a breast's)
             sbyte[]? breastBone = !isSkin ? null : rskin?.Bones.Select(boneName => boneName.StartsWith(RigParts.Breasts.Prefix + "l", StringComparison.Ordinal) ? (sbyte)0
                 : boneName.StartsWith(RigParts.Breasts.Prefix + "r", StringComparison.Ordinal) ? (sbyte)1 : (sbyte)-1).ToArray();
+            sbyte[]? ownBreast = !isSkin ? null : skin.Bones.Select(boneName => boneName.StartsWith(RigParts.Breasts.Prefix + "l", StringComparison.Ordinal) ? (sbyte)0
+                : boneName.StartsWith(RigParts.Breasts.Prefix + "r", StringComparison.Ordinal) ? (sbyte)1 : (sbyte)-1).ToArray();
+            if (ownBreast != null && !ownBreast.Any(x => x >= 0))
+                ownBreast = null;
             var fleshMask = new List<float>();
             var fleshSide = new List<sbyte>();
             var vertex = new List<int>();
@@ -1349,7 +1354,21 @@ public static unsafe class LiveRig
                 // the lattice already.
                 void BulgeOnly()
                 {
-                    if ((bulgeZone == null || !bulgeZone(p)) && !(press && isSkin))
+                    // (a body already on the lattice, the rig mod's: its breasts' skin goes on for the soft body on it)
+                    float ownLeft = 0f, ownRight = 0f;
+                    if (ownBreast != null)
+                        for (int k = 0; k < skin.Slots; k++)
+                        {
+                            int ob = skin.Indices[v * skin.Stride + k];
+                            if (skin.Weights[v * skin.Stride + k] <= 0f || ob >= ownBreast.Length || ownBreast[ob] < 0)
+                                continue;
+                            if (ownBreast[ob] == 0)
+                                ownLeft += skin.Weights[v * skin.Stride + k];
+                            else
+                                ownRight += skin.Weights[v * skin.Stride + k];
+                        }
+                    bool breastSkin = ownLeft + ownRight > 0.02f;
+                    if ((bulgeZone == null || !bulgeZone(p)) && !(press && isSkin) && !breastSkin)
                         return;
                     int b0 = slot.Count;
                     for (int k = 0; k < skin.Slots; k++)
@@ -1378,8 +1397,8 @@ public static unsafe class LiveRig
                     follows.Add(0f);
                     sculptIndex.Add(sculptEntry);
                     shares.Add(0f);
-                    fleshMask.Add(0f);
-                    fleshSide.Add(-1);
+                    fleshMask.Add(MathF.Min(ownLeft + ownRight, 1f));
+                    fleshSide.Add(!breastSkin ? (sbyte)-1 : ownLeft >= ownRight ? (sbyte)0 : (sbyte)1);
                     normals.Add(layout.NormalAt >= 0 ? MdlRigger.ReadVector(original, layout.NormalAt + v * layout.NormalStride, layout.NormalType) : Vector3.Zero);
                     start.Add(b0);
                     mid.Add(slot.Count);
