@@ -33,6 +33,7 @@ public static unsafe class TerrainScan
     // ---- Instanced draws (grass, bushes): what each one is given
 
     private static volatile bool _instances;
+    private static uint _slot1Bytes;
     private static System.Numerics.Vector3 _player;
     private static System.Numerics.Matrix4x4 _view;
     private static readonly Dictionary<string, (int Count, string First)> InstanceKinds = new();
@@ -99,9 +100,11 @@ public static unsafe class TerrainScan
             nint cb = 0;
             ((delegate* unmanaged[Stdcall]<nint, uint, uint, nint*, void>)V(ctx, 72))(ctx, 1, 1, &cb);
             string matrix = "no slot 1";
+            _slot1Bytes = 0;
             if(cb != 0)
             {
                 var f = Read(device, ctx, cb, 4096, out var cd);
+                _slot1Bytes = cd.ByteWidth;
                 Release(cb);
                 if(f != null && f.Length >= 12)
                 {
@@ -183,6 +186,47 @@ public static unsafe class TerrainScan
                 }
             Release(dsv);
             string kind = $"{targets} targets;{shape}";
+            // the grass-like ones (slot 1 isn't a matrix list, and a third vertex buffer of 4 bytes an instance):
+            // everything the vertex shader is given, for the first few
+            if(_slot1Bytes == 64 && vbs[2] != 0 && strides[2] == 4 && targets >= 4 && _dumped < 4)
+            {
+                _dumped++;
+                var dump = new StringBuilder($"  grass-like draw: {count} indices x {instances} (first instance {startInstance}), {targets} targets\n");
+                nint* all = stackalloc nint[14];
+                ((delegate* unmanaged[Stdcall]<nint, uint, uint, nint*, void>)V(ctx, 72))(ctx, 0, 14, all);
+                for(int slot = 0; slot < 14; slot++)
+                {
+                    if(all[slot] == 0)
+                        continue;
+                    var f = Read(device, ctx, all[slot], 8192, out var cd);
+                    Release(all[slot]);
+                    dump.Append($"    vs cb {slot} ({cd.ByteWidth} bytes, usage {cd.Usage}):");
+                    for(int i = 0; f != null && i < Math.Min(f.Length, 64); i++)
+                    {
+                        if(i % 16 == 0)
+                            dump.Append("\n      ");
+                        dump.Append(F(f[i])).Append(' ');
+                    }
+                    dump.Append('\n');
+                }
+                for(int slot = 1; slot < 3; slot++)
+                {
+                    nint again = 0;
+                    uint st = 0, of = 0;
+                    ((delegate* unmanaged[Stdcall]<nint, uint, uint, nint*, uint*, uint*, void>)V(ctx, 79))(ctx, (uint)slot, 1, &again, &st, &of);
+                    if(again == 0)
+                        continue;
+                    var f = Read(device, ctx, again, 16u << 20, out var vd);
+                    Release(again);
+                    dump.Append($"    vb{slot} ({vd.ByteWidth} bytes, stride {st}, offset {of}), from the first instance, as hex words:\n      ");
+                    int first = (int)(of / 4) + (slot == 2 ? (int)startInstance : 0) * (int)(st / 4);
+                    for(int i = 0; f != null && i < 40 && first + i < f.Length; i++)
+                        dump.Append(BitConverter.SingleToUInt32Bits(f[first + i]).ToString("X8")).Append(' ');
+                    dump.Append('\n');
+                }
+                lock(Hits)
+                    Dumps.Append(dump);
+            }
             lock(Hits)
             {
                 InstanceKinds.TryGetValue(kind, out var had);
@@ -285,6 +329,7 @@ public static unsafe class TerrainScan
                 sb.Append(string.Create(CultureInfo.InvariantCulture, $"  {_draws} instanced draws in a frame; player at ({_player.X:0.#} {_player.Y:0.#} {_player.Z:0.#})\n"));
                 foreach(var (k, v) in InstanceKinds)
                     sb.Append($"  {v.Count} x {k}\n      first: {v.First}\n");
+                sb.Append(Dumps);
             }
             _instances = false;
             Result = sb.ToString();
