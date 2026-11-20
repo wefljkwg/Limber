@@ -81,6 +81,8 @@ public static unsafe class ResearchConsole
                 {
                     _labAsked = false;
                     Out(CollisionLab.Report);
+                    if(Pending.Count == 0)
+                        Out("(done)");
                 }
                 else if(++_labWait > 60 * 90)
                 {
@@ -130,7 +132,8 @@ public static unsafe class ResearchConsole
                     Out($"  error: {e.Message}");
                     heavy = false;
                 }
-                if(Pending.Count == 0)
+                // (a test still running prints it once it's reported)
+                if(Pending.Count == 0 && !_labAsked)
                     Out("(done)");
                 if(heavy)
                     break;

@@ -170,6 +170,7 @@ public static unsafe class CollisionLab
         t.T0 = Now();
         _samples.Clear();
         _lastShifts = null;
+        _lastClock = 0;
         _shotDeep = _shotSweep = false;
         _test = t;
         Done = false;
@@ -281,6 +282,8 @@ public static unsafe class CollisionLab
 
     // ---- Measuring (once a frame, at present)
 
+    private static double _lastClock;
+
     private sealed record Sample(double T, string Phase, float Penetration, float PushIn, float Dent, float Jitter, float MaxShift, bool NaN, float Ms);
 
     private static readonly List<Sample> _samples = new();
@@ -320,10 +323,44 @@ public static unsafe class CollisionLab
         float pen = 0f;
         foreach(var p in now)
             pen = MathF.Max(pen, r - shape.Gap(p));
-        // the probe's tip past the resting surface, and how far the surface under it was pushed in
+        // the probe's tip past the resting surface, and how far the surface under it was pushed in: the surface right
+        // under the probe's axis, blended from the four surface points nearest it sideways (the same points at rest and
+        // now: the two lists line up), so a probe between the points still counts
         float tipS = Vector3.Dot(a - centre, outward) - r;
-        float restUnder = Under(rest, centre, outward, right, a, r * 2.5f, t.RestFront);
-        float nowUnder = Under(now, centre, outward, right, a, r * 2.5f, restUnder);
+        float restUnder = t.RestFront, nowUnder = t.RestFront;
+        var restAll = body.GrabSurface;
+        var nowAll = body.DebugSurface;
+        if(restAll.Length == nowAll.Length && restAll.Length >= 4)
+        {
+            var nearest = new List<(float D, int I)>();
+            for(int i = 0; i < restAll.Length; i++)
+            {
+                var d = restAll[i] - a;
+                d -= outward * Vector3.Dot(d, outward);
+                var flat = restAll[i] - pos;
+                flat.Y = 0f;
+                if(flat.Length() < 0.9f && Vector3.Dot(restAll[i] - centre, outward) > -0.05f)
+                    nearest.Add((d.LengthSquared(), i));
+            }
+            nearest.Sort((x, y) => x.D.CompareTo(y.D));
+            if(nearest.Count >= 3 && nearest[0].D < 0.05f * 0.05f)
+            {
+                float wsum = 0f, ru = 0f, nu = 0f;
+                var under = Vector3.Zero;
+                foreach(var (d2, i) in nearest.Take(4))
+                {
+                    float w = 1f / (d2 + 1e-6f);
+                    wsum += w;
+                    ru += w * Vector3.Dot(restAll[i] - centre, outward);
+                    nu += w * Vector3.Dot(nowAll[i] - centre, outward);
+                    under += w * nowAll[i];
+                }
+                restUnder = ru / wsum;
+                nowUnder = nu / wsum;
+                // the blended point under the probe: inside it too?
+                pen = MathF.Max(pen, r - shape.Gap(under / wsum));
+            }
+        }
         float pushIn = MathF.Max(0f, restUnder - tipS);
         float dent = MathF.Max(0f, restUnder - nowUnder);
         // the part's bones: their offsets from rest (model space), the largest and the change since last frame
@@ -346,7 +383,11 @@ public static unsafe class CollisionLab
             jitter = n > 0 ? jitter / n : 0f;
             _lastShifts = new Dictionary<string, Vector3>(shifts);
         }
-        _samples.Add(new Sample(Now() - t.T0, phase, pen, pushIn, dent, jitter, maxShift, nan, body.LastTicks / 10000f));
+        // (the frame's time, in ms)
+        double clock = Now();
+        float frameMs = _lastClock > 0 ? (float)((clock - _lastClock) * 1000.0) : 0f;
+        _lastClock = clock;
+        _samples.Add(new Sample(clock - t.T0, phase, pen, pushIn, dent, jitter, maxShift, nan, frameMs));
         // pictures: at the deepest point, and halfway through a sweep
         if(t.Shots && !_shotDeep && (phase == "hold" || (phase == "sweep" && _samples.Count(s => s.Phase == "sweep") == 1)))
         {
@@ -411,10 +452,10 @@ public static unsafe class CollisionLab
                 continue;
             sb.Append($"  {phase,-6} {ps.Count,4} frames: penetration max {Mm(ps.Max(s => s.Penetration))} avg {Mm(ps.Average(s => s.Penetration))}; "
                       + $"pushed in max {Mm(ps.Max(s => s.PushIn))}, dent max {Mm(ps.Max(s => s.Dent))}; jitter avg {Mm(ps.Average(s => s.Jitter))}/frame max {Mm(ps.Max(s => s.Jitter))}; "
-                      + $"bone shift max {Mm(ps.Max(s => s.MaxShift))}; {ps.Average(s => s.Ms):0.00} ms\n");
+                      + $"bone shift max {Mm(ps.Max(s => s.MaxShift))}; frame {ps.Average(s => s.Ms):0.0} ms\n");
         }
         // verdicts
-        var touching = _samples.Where(s => s.PushIn > 0.01f).ToList();
+        var touching = _samples.Where(s => s.PushIn > 0.002f).ToList();
         var verdicts = new List<string>();
         if(_samples.Any(s => s.NaN))
             verdicts.Add("EXPLODED: NaN in the soft body");

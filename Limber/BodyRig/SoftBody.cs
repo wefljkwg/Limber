@@ -278,6 +278,94 @@ public sealed unsafe class SoftBody
     public int LastPropHits { get; private set; }
     private int _propsSeen, _propHits;
 
+    private readonly List<(Guid Prop, (int[] Node, float[] W) Point)> _contacts = new();
+    private Vector3[] _surfaceAt = [];
+
+    /// <summary>
+    /// For each round prop near the surface: a surface point right under where it comes closest, blended (by inverse
+    /// square distance) from the four surface points nearest that spot. The fixed surface points are a few cm apart at
+    /// the sides; a finger-sized prop pushed straight in passes between them and only shoves them aside.
+    /// </summary>
+    private List<(Guid Prop, (int[] Node, float[] W) Point)> ContactPoints(Vector3[] nodes)
+    {
+        _contacts.Clear();
+        if (_surface.Length < 4 || _props.Length == 0)
+            return _contacts;
+        if (_surfaceAt.Length != _surface.Length)
+            _surfaceAt = new Vector3[_surface.Length];
+        for (int j = 0; j < _surface.Length; j++)
+            _surfaceAt[j] = At(nodes, _surface[j]);
+        Span<int> near = stackalloc int[4];
+        Span<float> nearD = stackalloc float[4];
+        var weights = new Dictionary<int, float>();
+        foreach (var prop in _props)
+        {
+            if (prop.BoneStrength <= 0f || prop.IsBox)
+                continue;
+            float radius = prop.Radius * prop.BoneStrength + SurfaceSkin;
+            int best = -1;
+            float bestGap = float.MaxValue;
+            for (int j = 0; j < _surface.Length; j++)
+            {
+                float g = prop.Gap(_surfaceAt[j], out _, out _);
+                if (g < bestGap)
+                {
+                    bestGap = g;
+                    best = j;
+                }
+            }
+            if (best < 0 || bestGap > radius + 0.03f)
+                continue;
+            prop.Gap(_surfaceAt[best], out var core, out _);
+            for (int k = 0; k < 4; k++)
+            {
+                near[k] = -1;
+                nearD[k] = float.MaxValue;
+            }
+            for (int j = 0; j < _surface.Length; j++)
+            {
+                float d = Vector3.DistanceSquared(_surfaceAt[j], core);
+                for (int k = 0; k < 4; k++)
+                    if (d < nearD[k])
+                    {
+                        for (int m = 3; m > k; m--)
+                        {
+                            nearD[m] = nearD[m - 1];
+                            near[m] = near[m - 1];
+                        }
+                        nearD[k] = d;
+                        near[k] = j;
+                        break;
+                    }
+            }
+            weights.Clear();
+            float total = 0f;
+            for (int k = 0; k < 4; k++)
+            {
+                if (near[k] < 0)
+                    continue;
+                float w = 1f / (nearD[k] + 1e-6f);
+                total += w;
+                var sp = _surface[near[k]];
+                for (int m = 0; m < sp.Node.Length; m++)
+                    weights[sp.Node[m]] = (weights.TryGetValue(sp.Node[m], out var had) ? had : 0f) + w * sp.W[m];
+            }
+            if (total <= 0f || weights.Count == 0)
+                continue;
+            var nodeList = new int[weights.Count];
+            var wList = new float[weights.Count];
+            int i = 0;
+            foreach (var (node, w) in weights)
+            {
+                nodeList[i] = node;
+                wList[i] = w / total;
+                i++;
+            }
+            _contacts.Add((prop.Id, (nodeList, wList)));
+        }
+        return _contacts;
+    }
+
     private void ProjectSurface(Breast breast, Vector3[] nodes, Vector3[]? velocity, bool remember)
     {
         if (_surface.Length == 0 || _props.Length == 0)
@@ -286,6 +374,10 @@ public sealed unsafe class SoftBody
         // to the prop that much (repeating a partial push would end up all the way out anyway).
         var start = nodes;
         nodes = (Vector3[])nodes.Clone();
+        // A prop thinner than the gaps between the surface points (a finger, a thin rod) slips in between them: one
+        // more point for each prop near the surface, right under it, that only that prop pushes.
+        var contacts = ContactPoints(nodes);
+        int total = _surface.Length + contacts.Count;
         Span<Vector3> acc = stackalloc Vector3[Side];
         Span<float> wsum = stackalloc float[Side];
         for (int iteration = 0; iteration < 4; iteration++)
@@ -293,12 +385,16 @@ public sealed unsafe class SoftBody
             acc.Clear();
             wsum.Clear();
             bool hit = false;
-            for (int j = 0; j < _surface.Length; j++)
+            for (int jj = 0; jj < total; jj++)
             {
-                var point = At(nodes, _surface[j]);
+                bool extra = jj >= _surface.Length;
+                var sp = extra ? contacts[jj - _surface.Length].Point : _surface[jj];
+                // (a contact point's side is remembered under one number past the surface's, per prop)
+                int j = extra ? _surface.Length : jj;
+                var point = At(nodes, sp);
                 foreach (var prop in _props)
                 {
-                    if (prop.BoneStrength <= 0f)
+                    if (prop.BoneStrength <= 0f || (extra && prop.Id != contacts[jj - _surface.Length].Prop))
                         continue;
                     float radius = prop.Radius * prop.BoneStrength + SurfaceSkin;
                     float dist = prop.Gap(point, out var c, out var n);
@@ -319,7 +415,7 @@ public sealed unsafe class SoftBody
                         }
                         continue;
                     }
-                    var normal = side ?? OwnSide(breast, prop, j, n);
+                    var normal = side ?? OwnSide(breast, prop, sp, n);
                     var push = prop.IsBox ? normal * prop.Shape.Exit(point, normal, radius) : c + normal * radius - point;
                     if (remember)
                     {
@@ -327,7 +423,6 @@ public sealed unsafe class SoftBody
                         if (iteration == 0)
                             _propHits++;
                     }
-                    var sp = _surface[j];
                     for (int k = 0; k < sp.Node.Length; k++)
                     {
                         acc[sp.Node[k]] += push * sp.W[k];
@@ -1124,7 +1219,7 @@ public sealed unsafe class SoftBody
                             float dist = prop.Gap(point, out var c, out var n);
                             if (dist >= radius)
                                 continue;
-                            var normal = RememberedSide(breast, prop, j) ?? OwnSide(breast, prop, j, n);
+                            var normal = RememberedSide(breast, prop, j) ?? OwnSide(breast, prop, _surface[j], n);
                             var o = prop.IsBox ? normal * prop.Shape.Exit(point, normal, radius) : c + normal * radius - point;
                             if (o.Length() > deepest)
                             {
@@ -2215,9 +2310,9 @@ public sealed unsafe class SoftBody
     // A surface point that's inside a prop with no side remembered (the prop arrived on it, e.g. placed between the
     // breasts): out toward its own breast, the side of the prop where the body puts the point, never through to the
     // other one.
-    private Vector3 OwnSide(Breast breast, in PropWorld prop, int j, Vector3 normal)
+    private Vector3 OwnSide(Breast breast, in PropWorld prop, in (int[] Node, float[] W) point, Vector3 normal)
     {
-        var home = At(breast.Target, _surface[j]);
+        var home = At(breast.Target, point);
         prop.Gap(home, out _, out var fromAxis);
         if (fromAxis.LengthSquared() > 0.5f)
             return fromAxis;
