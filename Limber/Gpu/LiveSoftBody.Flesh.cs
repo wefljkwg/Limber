@@ -34,6 +34,9 @@ public static unsafe partial class LiveSoftBody
         public static float MaxSpeed = 2.5f;        // m/s
         public static float PressRate = 0.008f;     // m a frame: how fast the fine press-in deepens
         public static float PressEase = 0.06f;      // s: how fast it eases back out
+        public static float SteadyRange = 0.002f;   // m: a change this big in a step is followed at once; smaller ones are eased
+        public static float SteadyMin = 0.12f;      // the least of a (tiny) change followed in a step
+        public static float OwnSideClear = 0.02f;   // m: how far past a collider's side a breast's middle must be to count as "its side"
 
         public static string Describe()
             => string.Join("\n", typeof(FleshTune).GetFields(System.Reflection.BindingFlags.Public | System.Reflection.BindingFlags.Static)

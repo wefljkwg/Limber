@@ -529,7 +529,11 @@ public static unsafe partial class LiveSoftBody
         public Vector3 Steady(int mesh, int group, Vector3 offset, float steadiness)
         {
             ref var shown = ref _shown[mesh][group];
-            shown = steadiness > 0f ? Vector3.Lerp(offset, shown, steadiness) : offset;
+            // Small changes are eased a lot, big ones hardly at all: skin held still against a still collider settles
+            // (it used to shiver a few tenths of a millimetre), and skin really moving isn't left behind.
+            float change = Vector3.Distance(offset, shown);
+            float follow = Math.Clamp(change / MathF.Max(FleshTune.SteadyRange, 1e-5f), FleshTune.SteadyMin, 1f) * (1f - steadiness);
+            shown = Vector3.Lerp(shown, offset, Math.Clamp(follow, 0.02f, 1f));
             if (!MathUtil.IsFinite(shown))
                 shown = offset;
             return shown;
@@ -838,7 +842,10 @@ public static unsafe partial class LiveSoftBody
                         {
                             var toOwn = _sideCentre[_side[i]] - c;
                             toOwn = shape.Across(toOwn);
-                            if (toOwn.LengthSquared() > 1e-8f)
+                            // (only when its breast's middle is clearly to one side of the collider: one pushed straight
+                            // in at the middle has it on its own line, and "toward it" means nothing there)
+                            float clear = r + FleshTune.OwnSideClear;
+                            if (toOwn.LengthSquared() > clear * clear)
                             {
                                 toOwn = Vector3.Normalize(toOwn);
                                 if (Vector3.Dot(way, toOwn) < -0.2f)
