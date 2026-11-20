@@ -254,6 +254,9 @@ public static unsafe class LiveRig
     /// them to it).</summary>
     public static bool FleshOn(nint address) => LiveSoftBody.UsePhysics && Limber.Koi.Safety.AdultAllowed(address) && People.TryGetValue(address, out var p) && p.Plan?.Flesh != null;
 
+    /// <summary>Where the breasts with a soft body on their skin are in the world (the last character looked at), and when.</summary>
+    public static (Vector3 Centre, float Radius, long Ticks) FleshWorld;
+
     /// <summary>What the soft body on the skin is doing, for the research console.</summary>
     public static string DescribeFlesh()
     {
@@ -446,6 +449,8 @@ public static unsafe class LiveRig
                 }
                 flesh.Queue(skin, shapes.ToArray(), ids.ToArray(), own.ToArray(), cling.ToArray(), share.ToArray());
                 LiveSoftBody.LastTouched = flesh.Touched;
+                if (flesh.Radius > 0f)
+                    FleshWorld = (Vector3.Transform(flesh.Centre, sk.ModelToWorld), flesh.Radius * rootScale, Environment.TickCount64);
             }
             catch
             {

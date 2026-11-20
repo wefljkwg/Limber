@@ -3,6 +3,7 @@ using System.Collections.Generic;
 using System.Diagnostics;
 using System.Linq;
 using System.Numerics;
+using System.Text;
 using System.Threading;
 using Limber.BodyRig;
 using Limber.Core;
@@ -25,6 +26,75 @@ public static unsafe partial class LiveSoftBody
         public required int[] Triangles;  // in point numbers
     }
 
+    /// <summary>The soft body's inner constants, changeable while the game runs (research console: "tune").</summary>
+    public static class FleshTune
+    {
+        public static float MaxMove = 0.006f;       // m a 60 fps frame: the furthest a particle touching nothing moves
+        public static float NoBounceSpeed = 0.2f;   // m/s: no bounce back off a collider below this
+        public static float MaxSpeed = 2.5f;        // m/s
+        public static float PressRate = 0.008f;     // m a frame: how fast the fine press-in deepens
+        public static float PressEase = 0.06f;      // s: how fast it eases back out
+
+        public static string Describe()
+            => string.Join("\n", typeof(FleshTune).GetFields(System.Reflection.BindingFlags.Public | System.Reflection.BindingFlags.Static)
+                .Select(f => $"  {f.Name} = {Convert.ToSingle(f.GetValue(null)).ToString("0.#####", System.Globalization.CultureInfo.InvariantCulture)}")) + "\n";
+
+        public static string Set(string name, float value)
+        {
+            var field = typeof(FleshTune).GetFields(System.Reflection.BindingFlags.Public | System.Reflection.BindingFlags.Static)
+                .FirstOrDefault(f => f.Name.Equals(name, StringComparison.OrdinalIgnoreCase));
+            if (field == null || !float.IsFinite(value))
+                return $"  no such constant: {name}\n" + Describe();
+            float before = Convert.ToSingle(field.GetValue(null));
+            field.SetValue(null, value);
+            return $"  {field.Name}: {before} -> {value}";
+        }
+    }
+
+    /// <summary>One step of the soft body on the skin, measured on the skin itself (m; research console: "fleshlog").</summary>
+    public readonly record struct FleshStat(long Ticks, float Inside, float MaxOffset, float JitterAvg, float JitterMax, float VolumeL, float VolumeR,
+        float Gap, int Close, float Nipple, float Ms, int Moved, int Colliders);
+
+    public static volatile bool FleshRecording;
+    private static readonly List<FleshStat> FleshLog = new();
+
+    public static void FleshLogStart()
+    {
+        lock (FleshLog)
+            FleshLog.Clear();
+        FleshRecording = true;
+    }
+
+    /// <summary>What was recorded, in a few slices of time: how the skin did against the colliders.</summary>
+    public static string FleshLogReport(int slices)
+    {
+        FleshRecording = false;
+        FleshStat[] all;
+        lock (FleshLog)
+            all = FleshLog.ToArray();
+        if (all.Length == 0)
+            return "  nothing recorded (the soft body on the skin never woke: no collider near the breasts?)\n";
+        var sb = new StringBuilder();
+        double t0 = all[0].Ticks, per = Stopwatch.Frequency;
+        double length = (all[^1].Ticks - t0) / per;
+        slices = Math.Clamp(slices, 1, 40);
+        sb.Append($"  {all.Length} steps in {length:0.0} s; skin inside a collider up to {all.Max(a => a.Inside) * 1000f:0.0} mm, moved up to {all.Max(a => a.MaxOffset) * 1000f:0.0} mm, "
+            + $"volume {all.Min(a => MathF.Min(a.VolumeL, a.VolumeR)) * 100f:0.0}..{all.Max(a => MathF.Max(a.VolumeL, a.VolumeR)) * 100f:0.0}%, "
+            + $"breasts closest {all.Min(a => a.Gap) * 1000f:0.0} mm, step {all.Average(a => a.Ms):0.0} ms (max {all.Max(a => a.Ms):0.0})\n");
+        sb.Append("  (mm) s | colliders | inside max | moved max | points moved | change a step avg, max | volume L R % | gap min | points under 1.5 mm apart | nipple max\n");
+        for (int k = 0; k < slices; k++)
+        {
+            double from = length * k / slices, to = length * (k + 1) / slices;
+            var part = all.Where(a => (a.Ticks - t0) / per >= from && ((a.Ticks - t0) / per < to || k == slices - 1)).ToArray();
+            if (part.Length == 0)
+                continue;
+            sb.Append($"   {from,4:0.0} | {part.Max(a => a.Colliders)} | {part.Max(a => a.Inside) * 1000f,5:0.0} | {part.Max(a => a.MaxOffset) * 1000f,5:0.0} | {part.Average(a => a.Moved),5:0} | "
+                + $"{part.Average(a => a.JitterAvg) * 1000f,5:0.00} {part.Max(a => a.JitterMax) * 1000f,5:0.0} | {part.Average(a => a.VolumeL) * 100f,5:0.0} {part.Average(a => a.VolumeR) * 100f,5:0.0} | "
+                + $"{part.Min(a => a.Gap) * 1000f,5:0.0} | {part.Max(a => a.Close),4} | {part.Max(a => a.Nipple) * 1000f,5:0.0}\n");
+        }
+        return sb.ToString();
+    }
+
     /// <summary>
     /// The particle soft body (see Physics) on the live rig's own skin: the real skin of the breasts is what colliders
     /// touch (not the lattice's bones), the flesh under it gives way and bulges round them, and the two breasts push
@@ -40,6 +110,10 @@ public static unsafe partial class LiveSoftBody
         private readonly float[][] _fade;       // per mesh, per point: how much of the offset it takes
         private volatile Vector3[]?[]? _offsets; // per mesh, per point (posed model space): the last step's
         private long _ticks;
+        private Vector3[][]? _previous;         // (measuring) last step's offsets, per mesh per surface point
+        /// <summary>The breasts' middle and size where the body has them (model space), last step.</summary>
+        public Vector3 Centre;
+        public float Radius;
         private int _busy, _quiet = int.MaxValue / 2;
         private readonly int _slots;            // the highest bone slot used + 1
 
@@ -234,6 +308,8 @@ public static unsafe partial class LiveSoftBody
             // nothing to do, the skin is where the lattice puts it.
             bool near = false;
             var centre = (lo + hi) * 0.5f;
+            Centre = centre;
+            Radius = (hi - lo).Length() * 0.5f;
             var half = (hi - lo) * 0.5f + new Vector3(0.06f);
             for (int k = 0; k < colliders.Length && !near; k++)
             {
@@ -271,6 +347,12 @@ public static unsafe partial class LiveSoftBody
             var result = new Vector3[]?[_meshes.Length];
             int touched = 0;
             bool moving = false;
+            bool measure = FleshRecording;
+            float statInside = 0f, statOffset = 0f, statJitter = 0f, statJitterMax = 0f, statNipple = 0f, statGap = 0.05f;
+            int statMoved = 0, statClose = 0;
+            double volPosedL = 0, volPosedR = 0, volNowL = 0, volNowR = 0;
+            if (measure && (_previous == null || _previous.Length != _meshes.Length))
+                _previous = new Vector3[_meshes.Length][];
             for (int mi = 0; mi < _meshes.Length; mi++)
             {
                 var groups = _meshes[mi].Groups;
@@ -301,6 +383,88 @@ public static unsafe partial class LiveSoftBody
                     offsets[g] = MathUtil.IsFinite(off) && off.LengthSquared() < 0.04f ? off : Vector3.Zero;
                 }
                 SolidNipples(groups, offsets, facing);
+                if (measure)
+                {
+                    var previous = _previous![mi];
+                    if (previous == null || previous.Length != n)
+                        previous = _previous[mi] = (Vector3[])offsets.Clone();
+                    var right = new Dictionary<(int, int, int), List<Vector3>>();
+                    const float Cell = 0.006f;
+                    (int, int, int) CellOf(Vector3 p) => ((int)MathF.Floor(p.X / Cell), (int)MathF.Floor(p.Y / Cell), (int)MathF.Floor(p.Z / Cell));
+                    for (int g = 0; g < n; g++)
+                    {
+                        var grp = groups[g];
+                        var at = posed[g] + offsets[g];
+                        float len = offsets[g].Length();
+                        statOffset = MathF.Max(statOffset, len);
+                        float change = Vector3.Distance(offsets[g], previous[g]);
+                        if (len > 0.0005f || change > 0.0002f)
+                        {
+                            statMoved++;
+                            statJitter += change;
+                            statJitterMax = MathF.Max(statJitterMax, change);
+                        }
+                        if (grp.Nipple >= 1f)
+                            statNipple = MathF.Max(statNipple, len);
+                        if (grp.Mask > 0.5f)
+                            for (int k = 0; k < colliders.Length; k++)
+                            {
+                                var shape = colliders[k];
+                                float s = tuning.Strength * (k < own.Length ? own[k] : 1f);
+                                if (s > 0f)
+                                    statInside = MathF.Max(statInside, (shape.Box ? shape.R : shape.R * s) - shape.Gap(at));
+                            }
+                        if (grp.Side == 1 && grp.Mask > 0.5f)
+                        {
+                            var key = CellOf(at);
+                            if (!right.TryGetValue(key, out var list))
+                                right[key] = list = new List<Vector3>();
+                            list.Add(at);
+                        }
+                        previous[g] = offsets[g];
+                    }
+                    for (int g = 0; g < n; g++)
+                    {
+                        if (groups[g].Side != 0 || groups[g].Mask <= 0.5f)
+                            continue;
+                        var at = posed[g] + offsets[g];
+                        var (cx, cy, cz) = CellOf(at);
+                        float best = float.MaxValue;
+                        for (int x = -2; x <= 2; x++)
+                            for (int y = -2; y <= 2; y++)
+                                for (int z = -2; z <= 2; z++)
+                                    if (right.TryGetValue((cx + x, cy + y, cz + z), out var list))
+                                        foreach (var q in list)
+                                            best = MathF.Min(best, Vector3.DistanceSquared(at, q));
+                        if (best < float.MaxValue)
+                        {
+                            float d = MathF.Sqrt(best);
+                            statGap = MathF.Min(statGap, d);
+                            if (d < 0.0015f)
+                                statClose++;
+                        }
+                    }
+                    var t = _meshes[mi].Triangles;
+                    for (int i = 0; i + 2 < t.Length; i += 3)
+                    {
+                        int a = t[i], b = t[i + 1], c = t[i + 2];
+                        int side = groups[a].Side;
+                        if (side > 1 || groups[b].Side != side || groups[c].Side != side)
+                            continue;
+                        double before = Vector3.Dot(posed[a] - centre, Vector3.Cross(posed[b] - centre, posed[c] - centre));
+                        double after = Vector3.Dot(posed[a] + offsets[a] - centre, Vector3.Cross(posed[b] + offsets[b] - centre, posed[c] + offsets[c] - centre));
+                        if (side == 0)
+                        {
+                            volPosedL += before;
+                            volNowL += after;
+                        }
+                        else
+                        {
+                            volPosedR += before;
+                            volNowR += after;
+                        }
+                    }
+                }
                 var of = _groupOf[mi];
                 var fade = _fade[mi];
                 var points = new Vector3[of.Length];
@@ -312,6 +476,12 @@ public static unsafe partial class LiveSoftBody
                     }
                 result[mi] = points;
             }
+            if (measure)
+                lock (FleshLog)
+                    if (FleshLog.Count < 20000)
+                        FleshLog.Add(new FleshStat(now, MathF.Max(statInside, 0f), statOffset, statMoved > 0 ? statJitter / statMoved : 0f, statJitterMax,
+                            Math.Abs(volPosedL) > 1e-12 ? (float)(volNowL / volPosedL) : 1f, Math.Abs(volPosedR) > 1e-12 ? (float)(volNowR / volPosedR) : 1f,
+                            statGap, statClose, statNipple, _physics.LastMilliseconds, statMoved, colliders.Length));
             Touched = touched;
             Milliseconds = _physics.LastMilliseconds;
             Active = true;

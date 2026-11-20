@@ -111,6 +111,15 @@ public static unsafe class ResearchConsole
         }
         try
         {
+            FilmFrame();
+        }
+        catch(Exception e)
+        {
+            _filmLeft = 0;
+            Out("  film: " + e.Message);
+        }
+        try
+        {
             ViewExperiment.EnsureRenderHook();
             ViewExperiment.StartCounting();
             if(++_poll >= 20 && Pending.Count == 0)
@@ -203,6 +212,60 @@ public static unsafe class ResearchConsole
         {
             Last = e.Message;
         }
+    }
+
+    // ---- "film NAME COUNT EVERY": COUNT pictures of the breasts, one every EVERY frames (while the next commands run:
+    // a test, say), put side by side in one picture, NAME.png, so a press and release can be seen as it moves.
+    private static string _filmName = "";
+    private static int _filmLeft, _filmEvery = 1, _filmTick, _filmW, _filmH;
+    private static readonly List<byte[]> FilmFrames = new();
+
+    private static void FilmFrame()
+    {
+        if(_filmLeft <= 0)
+            return;
+        if(_filmTick++ % _filmEvery != 0)
+            return;
+        var rgba = FrameGrab.Grab(out int w, out int h, out _);
+        if(rgba == null || w == 0)
+            return;
+        bool dots = CollisionLab.AnnotateDots;
+        CollisionLab.AnnotateDots = false;
+        try
+        {
+            CollisionLab.Annotate(rgba, w, h);
+        }
+        catch
+        {
+        }
+        CollisionLab.AnnotateDots = dots;
+        // a square round the breasts, if they're on screen; else the middle of the picture
+        float cx = w * 0.5f, cy = h * 0.5f, side = Math.Min(w, h) * 0.6f;
+        var (centre, radius, ticks) = LiveRig.FleshWorld;
+        var size = Dalamud.Bindings.ImGui.ImGui.GetIO().DisplaySize;
+        if(Environment.TickCount64 - ticks < 2000 && size.X > 1f && Plugin.GameGui.WorldToScreen(centre, out var at, out bool inView) && inView
+            && Plugin.GameGui.WorldToScreen(centre + Vector3.UnitY * radius, out var up, out _))
+        {
+            float half = MathF.Max(Vector2.Distance(at, up) * 1.5f, 40f) * (w / size.X);
+            side = Math.Min(half * 2f, Math.Min(w, h));
+            cx = Math.Clamp(at.X / size.X * w, side * 0.5f, w - side * 0.5f);
+            cy = Math.Clamp(at.Y / size.Y * h, side * 0.5f, h - side * 0.5f);
+        }
+        _filmW = _filmH = 400;
+        FilmFrames.Add(FrameGrab.CropScale(rgba, w, h, cx, cy, side, side, _filmW, _filmH));
+        if(--_filmLeft > 0)
+            return;
+        int columns = Math.Min(FilmFrames.Count, 4), rows = (FilmFrames.Count + columns - 1) / columns;
+        var sheet = new byte[columns * _filmW * rows * _filmH * 3];
+        for(int f = 0; f < FilmFrames.Count; f++)
+        {
+            int ox = f % columns * _filmW, oy = f / columns * _filmH;
+            for(int y = 0; y < _filmH; y++)
+                Buffer.BlockCopy(FilmFrames[f], y * _filmW * 3, sheet, ((oy + y) * columns * _filmW + ox) * 3, _filmW * 3);
+        }
+        FrameGrab.SavePng(Path.Combine(Dir, _filmName + ".png"), sheet, columns * _filmW, rows * _filmH);
+        Out($"  film -> {_filmName}.png ({FilmFrames.Count} pictures, {columns} across)");
+        FilmFrames.Clear();
     }
 
     // The command file as it is when the console comes on is old news: only one written after that runs. (Ticking the
@@ -526,6 +589,26 @@ public static unsafe class ResearchConsole
                 return false;
             case "flesh":
                 Out(LiveRig.DescribeFlesh());
+                return false;
+            case "film":
+                _filmName = Arg(1);
+                _filmLeft = Math.Clamp((int)Number(Arg(2)), 1, 16);
+                _filmEvery = Math.Clamp(parts.Length > 3 ? (int)Number(parts[3]) : 10, 1, 600);
+                _filmTick = 0;
+                FilmFrames.Clear();
+                Out($"  filming {_filmLeft} pictures, one every {_filmEvery} frames");
+                return false;
+            case "fleshlog":
+                if(parts.Length > 1 && parts[1].ToLowerInvariant() == "start")
+                {
+                    LiveSoftBody.FleshLogStart();
+                    Out("  recording the soft body on the skin");
+                }
+                else
+                    Out(LiveSoftBody.FleshLogReport(parts.Length > 2 ? (int)Number(parts[2]) : 12));
+                return false;
+            case "tune":
+                Out(parts.Length > 2 ? LiveSoftBody.FleshTune.Set(parts[1], float.Parse(parts[2], CultureInfo.InvariantCulture)) : LiveSoftBody.FleshTune.Describe());
                 return false;
             case "build":
                 Out(StartBuild());

@@ -46,12 +46,14 @@ public static unsafe partial class LiveSoftBody
         }
         // A particle touching nothing moves at most this far a 60 fps frame (one coming free of a finger eases back);
         // per substep it's the same per second.
-        private const float MaxMove = 0.006f;
+        private static float MaxMove => FleshTune.MaxMove;
         // Contacts: no bounce back off a collider below this speed (m/s); nothing faster than MaxSpeed (m/s).
-        private const float NoBounceSpeed = 0.2f, MaxSpeed = 2.5f;
+        private static float NoBounceSpeed => FleshTune.NoBounceSpeed;
+        private static float MaxSpeed => FleshTune.MaxSpeed;
         // The fine press-in on top of the particles (the exact shape of what touches): at most this deep, deeper by
         // at most PressRate a frame, easing back out over PressEase seconds.
-        private const float PressRate = 0.008f, PressEase = 0.06f;
+        private static float PressRate => FleshTune.PressRate;
+        private static float PressEase => FleshTune.PressEase;
 
         private readonly int _n;
         private readonly Vector3[] _rest;

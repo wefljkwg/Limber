@@ -611,7 +611,10 @@ public static unsafe class CollisionLab
     // ---- The pictures' notes: the test colliders (yellow) and the soft bodies' own surface points (cyan: where the
     // physics thinks the skin is), drawn into the picture itself (Limber's overlays aren't in what's grabbed)
 
-    private static void Annotate(byte[] rgba, int w, int h)
+    /// <summary>The lattice soft bodies' surface points drawn into the pictures (off for film strips).</summary>
+    public static bool AnnotateDots = true;
+
+    internal static void Annotate(byte[] rgba, int w, int h)
     {
         var size = Dalamud.Bindings.ImGui.ImGui.GetIO().DisplaySize;
         if(size.X < 1f || size.Y < 1f)
@@ -646,7 +649,7 @@ public static unsafe class CollisionLab
         }
         // the soft bodies' surface, as the physics has it now
         foreach(var (_, body) in Bodies)
-            foreach(var p in body.DebugSurface)
+            foreach(var p in AnnotateDots ? body.DebugSurface : [])
                 if(float.IsFinite(p.X) && At(p, out var px))
                     Dot(px, 2, 0, 255, 255);
         // the colliders
