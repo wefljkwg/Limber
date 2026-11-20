@@ -75,11 +75,12 @@ public static unsafe class TerrainScale
         LastMapped = _mapped;
         LastRefused = _refused;
         LastPatched = _patched;
-        _looked = _mapped = _refused = _patched = 0;
+        LastFoliage = _foliage;
+        _looked = _mapped = _refused = _patched = _foliage = 0;
     }
 
     public static string Describe() => string.Create(CultureInfo.InvariantCulture,
-        $"  terrain scale {(_on ? "on" : "off")} {K:0.###}x about ({Pivot.X:0.#} {Pivot.Y:0.#} {Pivot.Z:0.#}), tile {_tile:0}; last frame: {LastLooked} draws looked at, {LastMapped} buffers read, {LastRefused} couldn't be, {LastPatched} terrain draws rewritten; {Error}");
+        $"  terrain scale {(_on ? "on" : "off")} {K:0.###}x about ({Pivot.X:0.#} {Pivot.Y:0.#} {Pivot.Z:0.#}), tile {_tile:0}; last frame: {LastLooked} draws looked at, {LastMapped} buffers read, {LastRefused} couldn't be, {LastPatched} terrain draws rewritten, {LastFoliage} foliage batches; {Error}");
 
     private static nint V(nint obj, int index) => ((nint*)*(nint*)obj)[index];
 
@@ -130,6 +131,98 @@ public static unsafe class TerrainScale
                 {
                     Release(cbs[i]);
                 }
+            }
+        }
+        catch(Exception e)
+        {
+            Error = e.Message;
+        }
+    }
+
+    // ---- Foliage (grass, flowers, bushes)
+    //
+    // The game draws these many at a time. Such a draw has a 64-byte settings buffer on the vertex shader's slot 1, a
+    // third vertex buffer with one number per plant (which plant it is), and on slot 4 a 4096-byte list with 80 bytes
+    // for each plant: its world matrix (3 rows of 4, the place in the fourth column) and 8 more numbers. The matrices
+    // are in the world, so they're scaled about the pivot as they are. The list is shared by the draws of one batch
+    // (a plant's several meshes): a note in its last 16 bytes (past the 51st plant, unused) says it's been done, with
+    // the first plant's place as it was left, so a list the game has written afresh is done again.
+
+    private const uint Done = 0x4C4D4257; // "WBML"
+    public static int LastFoliage;
+    private static int _foliage;
+
+    /// <summary>From the instanced draw hook, before the game's draw.</summary>
+    public static void OnInstancedDraw(nint ctx, uint instances)
+    {
+        if(!_on || instances == 0 || instances > 51)
+            return;
+        try
+        {
+            nint vb = 0;
+            uint stride = 0, offset = 0;
+            ((delegate* unmanaged[Stdcall]<nint, uint, uint, nint*, uint*, uint*, void>)V(ctx, 79))(ctx, 2, 1, &vb, &stride, &offset);
+            if(vb == 0)
+                return;
+            Release(vb);
+            if(stride != 4)
+                return;
+            nint* cbs = stackalloc nint[4];
+            ((delegate* unmanaged[Stdcall]<nint, uint, uint, nint*, void>)V(ctx, 72))(ctx, 1, 4, cbs);
+            try
+            {
+                if(cbs[0] == 0 || cbs[3] == 0)
+                    return;
+                BufferDesc d;
+                ((delegate* unmanaged[Stdcall]<nint, BufferDesc*, void>)V(cbs[0], 10))(cbs[0], &d);
+                if(d.ByteWidth != 64)
+                    return;
+                ((delegate* unmanaged[Stdcall]<nint, BufferDesc*, void>)V(cbs[3], 10))(cbs[3], &d);
+                if(d.ByteWidth != 4096 || d.Usage != 2 || (d.CpuAccessFlags & 0x10000) == 0)
+                    return;
+                Mapped m;
+                int hr = ((delegate* unmanaged[Stdcall]<nint, nint, uint, uint, uint, Mapped*, int>)V(ctx, 14))(ctx, cbs[3], 0, 5, 0, &m);
+                if(hr < 0 || m.Data == null)
+                {
+                    _refused++;
+                    return;
+                }
+                try
+                {
+                    float* f = (float*)m.Data;
+                    uint* note = (uint*)m.Data + 1020;
+                    if(note[0] == Done && note[1] == BitConverter.SingleToUInt32Bits(f[3]) && note[2] == BitConverter.SingleToUInt32Bits(f[11])
+                        && note[3] == BitConverter.SingleToUInt32Bits(K))
+                        return;
+                    float k = K;
+                    var pivot = Pivot;
+                    for(int i = 0; i < instances; i++)
+                    {
+                        float* p = f + i * 20;
+                        if(!float.IsFinite(p[3]) || !float.IsFinite(p[7]) || !float.IsFinite(p[11]))
+                            continue;
+                        for(int row = 0; row < 3; row++)
+                            for(int col = 0; col < 3; col++)
+                                p[row * 4 + col] *= k;
+                        p[3] = pivot.X + (p[3] - pivot.X) * k;
+                        p[7] = pivot.Y + (p[7] - pivot.Y) * k;
+                        p[11] = pivot.Z + (p[11] - pivot.Z) * k;
+                    }
+                    note[0] = Done;
+                    note[1] = BitConverter.SingleToUInt32Bits(f[3]);
+                    note[2] = BitConverter.SingleToUInt32Bits(f[11]);
+                    note[3] = BitConverter.SingleToUInt32Bits(k);
+                    _foliage++;
+                }
+                finally
+                {
+                    ((delegate* unmanaged[Stdcall]<nint, nint, uint, void>)V(ctx, 15))(ctx, cbs[3], 0);
+                }
+            }
+            finally
+            {
+                for(int i = 0; i < 4; i++)
+                    Release(cbs[i]);
             }
         }
         catch(Exception e)

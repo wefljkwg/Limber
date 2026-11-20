@@ -1462,7 +1462,10 @@ float4 PsOutline(float4 pos : SV_Position) : SV_Target0
         if(TerrainScan.Active)
             TerrainScan.OnInstancedDraw(ctx, count, instances, startInstance);
         if(TerrainScale.On)
+        {
             TerrainScale.OnDraw(ctx);
+            TerrainScale.OnInstancedDraw(ctx, instances);
+        }
         try
         {
             ours = Which(ctx, start, out look, out seeThrough, out live);
