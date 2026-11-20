@@ -43,6 +43,7 @@ public static unsafe partial class LiveSoftBody
         public static float TipPart = 0f;           // how much skin ahead of a capsule's tip is parted to its own side (0: pushed straight ahead)
         public static float MaxPush = 0.012f;       // m a substep: the furthest a collider pushes a particle at once
         public static float CrossStep = 0.004f;     // m a substep: ...when it has to go back across the collider to its own side
+        public static float PressSquare = 0.35f;    // the least a collider's way out counts as lining up with "into the body"
         public static float OwnSideClear = 0.02f;   // m: how far past a collider's side a breast's middle must be to count as "its side"
 
         public static string Describe()
@@ -489,9 +490,7 @@ public static unsafe partial class LiveSoftBody
                     float need = 0f;
                     if (colliders.Length > 0 && tuning.Strength > 0f)
                     {
-                        var at = posed[g] + off;
-                        var pressed = PressIn(at, facing[g], colliders, own, tuning.Strength);
-                        need = Vector3.Dot(at - pressed, facing[g]);
+                        need = PressNeed(posed[g] + off, facing[g], colliders, own, tuning.Strength);
                     }
                     float depth = _physics.Press(mi, g, need, dt, tuning.ImprintDepth);
                     if (needs != null)
@@ -651,6 +650,31 @@ public static unsafe partial class LiveSoftBody
             Active = true;
             _normals = moving ? normalResult : null;
             _offsets = moving ? result : null;
+        }
+
+        /// <summary>
+        /// How far a point of skin still inside a collider has to go in (against its facing) to clear it: how deep it
+        /// is, over how squarely the collider's own way out lines up with "in" (never less than a third, so skin the
+        /// collider meets side on isn't sunk for ever). It starts from nothing at the collider's surface and grows
+        /// smoothly: marching straight in along the facing until clear jumped from nothing to the whole chord the
+        /// moment a point came inside side on, and the skin flickered by that much.
+        /// </summary>
+        private static float PressNeed(Vector3 at, Vector3 facing, Shape[] colliders, float[] own, float strength)
+        {
+            float margin = Skin * 0.25f, need = 0f;
+            for (int k = 0; k < colliders.Length; k++)
+            {
+                var shape = colliders[k];
+                float s = strength * (k < own.Length ? own[k] : 1f);
+                if (s <= 0f)
+                    continue;
+                float inside = (shape.Box ? shape.R : shape.R * s) + margin - shape.Gap(at, out _, out var outward);
+                if (inside <= 0f)
+                    continue;
+                float square = outward == Vector3.Zero ? 1f : MathF.Max(Vector3.Dot(-facing, outward), FleshTune.PressSquare);
+                need = MathF.Max(need, inside / square);
+            }
+            return need;
         }
 
         private static Vector3 ClosestOnLine(Vector3 a, Vector3 b, Vector3 p)
