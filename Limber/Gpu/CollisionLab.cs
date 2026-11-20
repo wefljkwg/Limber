@@ -272,8 +272,8 @@ public static unsafe class CollisionLab
         // the capsule lies along Out: tip end (A) at tipOut, the other end Length further out
         var a = centre + outward * (tipOut + t.Radius) + right * side;
         var b = a + outward * MathF.Max(t.Length, 0.001f);
-        var frame = new Frame((a + b) * 0.5f, Quaternion.Identity);
-        _probe = [new PropWorld(ProbeId, a, b, t.Radius, frame, Frame.Identity, 1f, true, bones: true, mesh: true)];
+        var frame = new Limber.Core.Frame((a + b) * 0.5f, Quaternion.Identity);
+        _probe = [new PropWorld(ProbeId, a, b, t.Radius, frame, Limber.Core.Frame.Identity, 1f, true, bones: true, mesh: true)];
         _lastProbe = (a, b, t.Radius, outward, centre, right, phase);
     }
 
