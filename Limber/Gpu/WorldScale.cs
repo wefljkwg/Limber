@@ -10,6 +10,7 @@ using SceneWorld = FFXIVClientStructs.FFXIV.Client.Graphics.Scene.World;
 using SceneLight = FFXIVClientStructs.FFXIV.Client.Graphics.Scene.Light;
 using SceneTerrain = FFXIVClientStructs.FFXIV.Client.Graphics.Scene.Terrain;
 using SceneDraw = FFXIVClientStructs.FFXIV.Client.Graphics.Scene.DrawObject;
+using SceneBg = FFXIVClientStructs.FFXIV.Client.Graphics.Scene.BgObject;
 
 namespace Limber.Gpu;
 
@@ -53,6 +54,22 @@ public static unsafe class WorldScale
     /// <summary>The scale the scene has now.</summary>
     public static float Current = 1f;
     public static int Count => Originals.Count;
+    /// <summary>Other characters (everyone but the player) scale with the world too (the plugin does it, through the
+    /// Move character machinery, from <see cref="Current"/> and <see cref="Pivot"/>).</summary>
+    public static bool Characters;
+    public static Vector3 Pivot => _pivot;
+
+    // A background object the game has finished setting up: its model loaded and it's in the scene. (Asking one that
+    // isn't to update its culling crashes the game: objects still streaming in as you move.)
+    private static bool Ready(SceneObject* o, ObjectType type)
+    {
+        if(type != ObjectType.BgObject)
+            return true;
+        if((o->ObjectFlags & 1) == 0)
+            return false;
+        var handle = ((SceneBg*)o)->ModelResourceHandle;
+        return handle != null && ((FFXIVClientStructs.FFXIV.Client.System.Resource.Handle.ResourceHandle*)handle)->LoadState == 7;
+    }
 
     /// <summary>The pivot moved to where the player stands now (the world put back first).</summary>
     public static void Recentre() => _recentre = true;
@@ -173,10 +190,12 @@ public static unsafe class WorldScale
             var o = (SceneObject*)a;
             var type = o->GetObjectType();
             bool wanted = on && _kinds.Contains(Kind(type));
+            bool ready = Ready(o, type);
             Vector3 position = o->Position, scale = o->Scale;
             if(!Originals.TryGetValue(a, out var s))
             {
-                if(!wanted)
+                // (not ready yet: next time round)
+                if(!wanted || !ready)
                     continue;
                 s = new Saved { Type = type, Position = position, Scale = scale, SetK = 1f, SetPosition = position, SetScale = scale };
                 var rl = type == ObjectType.Light ? ((SceneLight*)a)->RenderLight : null;
@@ -227,9 +246,12 @@ public static unsafe class WorldScale
             // else there)
             if(type == ObjectType.BgObject)
                 o->ObjectFlags |= 2;
-            var d = (SceneDraw*)a;
-            d->UpdateTransforms(false);
-            d->UpdateCulling();
+            if(ready)
+            {
+                var d = (SceneDraw*)a;
+                d->UpdateTransforms(false);
+                d->UpdateCulling();
+            }
             s.SetPosition = o->Position;
             s.SetScale = o->Scale;
             s.SetK = f;

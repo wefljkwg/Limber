@@ -607,6 +607,28 @@ public sealed class Plugin : IDalamudPlugin
     private readonly Limber.Core.SkeletonInfoCache _bulgeCache = new();
 
     // The live rig: the chosen character (soft bodies and detail sliders), and up to three more with detail sliders set.
+    // World scale with "other characters too": everyone but the player (and, in GPose, the player's GPose copy) is
+    // moved and sized with the world, through the Move character machinery.
+    private bool _worldScaleCharacters;
+
+    private void UpdateWorldScaleCharacters()
+    {
+        float k = Limber.Gpu.WorldScale.Characters ? Limber.Gpu.WorldScale.Current : 1f;
+        bool on = MathF.Abs(k - 1f) > 1e-3f;
+        if(!on && !_worldScaleCharacters)
+            return;
+        _worldScaleCharacters = on;
+        var pivot = Limber.Gpu.WorldScale.Pivot;
+        bool gpose = ClientState.IsGPosing;
+        foreach(var obj in ObjectTable)
+        {
+            if(obj is not Dalamud.Game.ClientState.Objects.Types.ICharacter || obj.Address == 0)
+                continue;
+            bool self = obj.ObjectIndex == 0 || (gpose && obj.ObjectIndex == 201);
+            _actors.SetWorldScale(obj.Address, obj.ObjectIndex, on && !self ? k : 1f, pivot);
+        }
+    }
+
     private void UpdateLiveRigTargets(bool here)
     {
         if(!here || !_config.Ik.LiveRig)
@@ -779,6 +801,7 @@ public sealed class Plugin : IDalamudPlugin
                 Limber.Rig.CameraRig.Update(here && _config.PluginEnabled, framework.UpdateDelta.TotalSeconds);
                 Limber.Gpu.CollisionLab.Update();
                 Limber.Gpu.WorldScale.Update();
+                UpdateWorldScaleCharacters();
                 _steam.Update(here && _config.PluginEnabled, framework.UpdateDelta.TotalSeconds);
                 _engineLayer.Update(here && _config.ShowEngineLayerTab, framework.UpdateDelta.TotalSeconds, _selection.Actor.IsSet ? _selection.Actor.Address : 0);
             }

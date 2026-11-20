@@ -270,6 +270,10 @@ public sealed class CameraTab
         if(ImGui.Button("Centre on me###world_scale_centre"))
             Limber.Gpu.WorldScale.Recentre();
         Tooltip("The world is scaled about where your character stands now (it's put back and scaled again from here).");
+        bool others = Limber.Gpu.WorldScale.Characters;
+        if(ImGui.Checkbox("Other characters too###world_scale_chars", ref others))
+            Limber.Gpu.WorldScale.Characters = others;
+        Tooltip("Everyone but your own character is scaled with the world: other players, NPCs, added actors, minions. Only your character stays as it is.");
         if(Limber.Gpu.WorldScale.Count > 0)
             ImGui.TextDisabled($"{Limber.Gpu.WorldScale.Count} things in the scene scaled {Limber.Gpu.WorldScale.Current:0.##}x");
         ImGui.TextDisabled("Characters still stand and walk where the floor really is, so away from the centre they float or sink:\nbest for posing in one spot. Goes back to 1x when you change zone or Limber reloads.");

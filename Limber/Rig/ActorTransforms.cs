@@ -26,6 +26,10 @@ public sealed unsafe class ActorTransforms : IDisposable
         // Height growth / shrinking (Limber Animations): on the model's own size, on top of everything else, whichever
         // way the offset is kept (so the game sizes what it draws, and what it culls, with it at any size).
         public float AnimatedScale = 1f;
+        // World scale (Camera page) with other characters included: the model's place and size scaled about the world's
+        // pivot, on top of everything else (1 = none).
+        public float WorldScale = 1f;
+        public Vector3 WorldPivot;
         // Kept while the character walks or turns: the game rewrites the model's place every frame it moves
         // (wiping an offset on it), so this one goes on the skeleton's root instead, which the game rebuilds from
         // the animation and Limber re-applies after.
@@ -35,7 +39,7 @@ public sealed unsafe class ActorTransforms : IDisposable
         public bool Priority = true;
 
         public bool IsIdentity => Move == Vector3.Zero && Turn == Vector3.Zero && Scale == 1f;
-        internal bool HasState => !IsIdentity || !KeepWhileMoving || !Priority || Facing || AnimatedScale != 1f; // anything but the defaults
+        internal bool HasState => !IsIdentity || !KeepWhileMoving || !Priority || Facing || AnimatedScale != 1f || WorldScale != 1f; // anything but the defaults
 
         // Where the game had the model (before the offset), and what was written last frame.
         internal bool HaveBase;
@@ -146,6 +150,27 @@ public sealed unsafe class ActorTransforms : IDisposable
             o.Turn = DegreesOf(turn);
         }
         return true;
+    }
+
+    /// <summary>World scale for a character that scales with the world (1 = none), about this point.</summary>
+    public void SetWorldScale(nint address, ushort index, float scale, Vector3 pivot)
+    {
+        if(!float.IsFinite(scale) || scale <= 0f)
+            scale = 1f;
+        lock(Sync)
+        {
+            if(_offsets.TryGetValue(address, out var o))
+            {
+                o.WorldScale = scale;
+                o.WorldPivot = pivot;
+            }
+            else if(scale != 1f)
+            {
+                o = GetOrAdd(address, index);
+                o.WorldScale = scale;
+                o.WorldPivot = pivot;
+            }
+        }
     }
 
     /// <summary>Height growth's size for a character (1 = none).</summary>
@@ -315,6 +340,11 @@ public sealed unsafe class ActorTransforms : IDisposable
         var newScale = apply ? o.BaseScale * Math.Clamp(o.Scale, MinScale, MaxScale) : o.BaseScale;
         if(allowed && o.AnimatedScale != 1f)
             newScale *= Math.Clamp(o.AnimatedScale, MinAnimatedScale, MaxAnimatedScale);
+        if(allowed && o.WorldScale != 1f)
+        {
+            newPosition = o.WorldPivot + (newPosition - o.WorldPivot) * o.WorldScale;
+            newScale *= o.WorldScale;
+        }
         if(!MathUtil.IsFinite(newPosition) || !MathUtil.IsFinite(newRotation) || !MathUtil.IsFinite(newScale))
             return false;
         *(Vector3*)&draw->Position = newPosition;
@@ -381,7 +411,7 @@ public sealed unsafe class ActorTransforms : IDisposable
                 return;
             lock(Sync)
             {
-                if(_offsets.Count == 0 || !_offsets.TryGetValue((nint)go, out var o) || !o.Priority || ((o.KeepWhileMoving || o.IsIdentity) && o.AnimatedScale == 1f) || !Allowed())
+                if(_offsets.Count == 0 || !_offsets.TryGetValue((nint)go, out var o) || !o.Priority || ((o.KeepWhileMoving || o.IsIdentity) && o.AnimatedScale == 1f && o.WorldScale == 1f) || !Allowed())
                     return;
                 WriteModel(o, (SceneObject*)go->DrawObject, true);
             }
