@@ -169,8 +169,56 @@ public static unsafe partial class LiveSoftBody
         public volatile bool Active;
         public volatile string Error = "";
 
+        // Its points by where they rest (for the clothing's skin surface, which follows the same skin).
+        private readonly Dictionary<(int, int, int), List<(int Code, Vector3 Rest)>> _byRest = new();
+        private const float FindCell = 0.006f;
+        private static (int, int, int) FindKey(Vector3 p) => ((int)MathF.Floor(p.X / FindCell), (int)MathF.Floor(p.Y / FindCell), (int)MathF.Floor(p.Z / FindCell));
+
+        /// <summary>The point of the soft body's skin resting nearest this spot (within 8 mm), as a number for
+        /// <see cref="OffsetOf"/>; -1: none.</summary>
+        public int Find(Vector3 rest)
+        {
+            var (cx, cy, cz) = FindKey(rest);
+            int found = -1;
+            float best = 0.008f * 0.008f;
+            for (int x = -2; x <= 2; x++)
+                for (int y = -2; y <= 2; y++)
+                    for (int z = -2; z <= 2; z++)
+                        if (_byRest.TryGetValue((cx + x, cy + y, cz + z), out var list))
+                            foreach (var (code, at) in list)
+                            {
+                                float d = Vector3.DistanceSquared(at, rest);
+                                if (d < best)
+                                {
+                                    best = d;
+                                    found = code;
+                                }
+                            }
+            return found;
+        }
+
+        /// <summary>How far the last step moved that point (posed model space).</summary>
+        public Vector3 OffsetOf(int code)
+        {
+            var all = _offsets;
+            if (all == null || code < 0)
+                return Vector3.Zero;
+            int mesh = code >> 20, point = code & 0xFFFFF;
+            return mesh < all.Length && all[mesh] is { } offsets && point < offsets.Length ? offsets[point] : Vector3.Zero;
+        }
+
         private Flesh(Physics physics, MeshState[] meshes, int[][] groupOf, float[][] fade, int slots)
         {
+            for (int mi = 0; mi < meshes.Length && mi < 2048; mi++)
+                foreach (var grp in meshes[mi].Groups)
+                {
+                    if (grp.Members.Length == 0 || grp.Members[0] > 0xFFFFF)
+                        continue;
+                    var key = FindKey(grp.Rest);
+                    if (!_byRest.TryGetValue(key, out var list))
+                        _byRest[key] = list = new List<(int, Vector3)>();
+                    list.Add(((mi << 20) | grp.Members[0], grp.Rest));
+                }
             _physics = physics;
             _meshes = meshes;
             _groupOf = groupOf;

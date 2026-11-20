@@ -87,6 +87,7 @@ public static unsafe class LiveRig
         public SkinSurface? Surface;               // the skin the clothing is wrapped onto (null: none)
         public Limber.Rig.Bulge.Marks? Marks;      // the belly's landmarks at rest (for the stomach bulge)
         public LiveSoftBody.Flesh? Flesh;          // the soft body on the breasts' skin (null: none)
+        public int[]? SurfaceFlesh;                // per point of Surface: the soft body's point there (-1: none), so clothing follows its dents
     }
 
     // The detail sliders' sculpts on one model: every vertex they move, and its terms (see BodyShapeBuild.SculptTerm).
@@ -213,7 +214,7 @@ public static unsafe class LiveRig
         {
             Info = plan.Info, Rig = plan.Rig, RealBone = plan.RealBone, VirtualBone = plan.VirtualBone, RestInverse = plan.RestInverse,
             Models = models, Report = plan.Report, SculptKeys = plan.SculptKeys, SculptMin = plan.SculptMin, SculptMax = plan.SculptMax,
-            SculptValues = values, From = plan.From ?? plan, Surface = plan.Surface, Marks = plan.Marks, Flesh = plan.Flesh,
+            SculptValues = values, From = plan.From ?? plan, Surface = plan.Surface, Marks = plan.Marks, Flesh = plan.Flesh, SurfaceFlesh = plan.SurfaceFlesh,
         };
     }
 
@@ -1087,9 +1088,28 @@ public static unsafe class LiveRig
         {
             report.Add($"the soft body on the skin couldn't be made ({e.Message})");
         }
+        // (the clothing's skin surface follows the soft body where they're the same skin)
+        int[]? surfaceFlesh = null;
+        if (flesh != null && surface != null)
+            try
+            {
+                surfaceFlesh = new int[surface.P.Length];
+                bool any = false;
+                for (int v = 0; v < surfaceFlesh.Length; v++)
+                {
+                    surfaceFlesh[v] = flesh.Find(surface.P[v]);
+                    any |= surfaceFlesh[v] >= 0;
+                }
+                if (!any)
+                    surfaceFlesh = null;
+            }
+            catch
+            {
+                surfaceFlesh = null;
+            }
         var made = new Plan
         {
-            Flesh = flesh,
+            Flesh = flesh, SurfaceFlesh = surfaceFlesh,
             Info = info, Rig = rig, RealBone = realBone, VirtualBone = virtualBone, RestInverse = restInverse, Models = plans, Surface = surface,
             Report = "Live rig: " + (report.Count > 0 ? string.Join("; ", report) : "nothing to do on what's worn") + ".",
             Marks = marks,
@@ -2003,7 +2023,17 @@ public static unsafe class LiveRig
         if (surface == null)
             return 0;
         var m = snap.Skin;
-        var skinNow = snap.Surface ??= surface.Place(m);
+        var skinNow = snap.Surface;
+        if (skinNow == null)
+        {
+            skinNow = surface.Place(m);
+            // (where the soft body has the skin: the clothing on it follows its dents)
+            if (snap.Flesh is { } soft && snap.Plan.SurfaceFlesh is { } on && on.Length == skinNow.Length)
+                for (int v = 0; v < on.Length; v++)
+                    if (on[v] >= 0)
+                        skinNow[v] += soft.OffsetOf(on[v]);
+            snap.Surface = skinNow;
+        }
         var L = wrap.Layout;
         bool normals = L.NormalAt >= 0 && L.NormalType is (2 or 3 or 14 or 5 or 8);
         int moved = 0;
