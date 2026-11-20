@@ -961,7 +961,10 @@ public static unsafe partial class LiveSoftBody
                                 }
                             }
                         }
-                        _x[i] = shape.Box ? x + way * shape.Exit(x, way, reach) : c + way * reach;
+                        // (along the way out itself, as far as it takes to be clear. Put at "the collider's nearest point plus
+                        // the way out", right for a way straight out of it, a point sent under a collider was first
+                        // pulled sideways to under its middle: dragged, by up to the collider's own thickness.)
+                        _x[i] = d < reach || shape.Box ? x + way * shape.Exit(x, way, reach) : c + way * reach; // (else: right across it, back to its side)
                         // Never all at once: a collider that turns up inside the flesh (placed there, or one the skin
                         // has to go back across) pushes it out over a few steps, not in one jump.
                         {
