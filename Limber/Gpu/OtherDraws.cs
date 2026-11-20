@@ -27,11 +27,11 @@ public static unsafe class OtherDraws
     public static volatile string Result = "";
     private static volatile bool _watching;
     private static int _frames;
-    private static readonly int[] Counts = new int[4];
-    private static readonly int[] Dumped = new int[4];
+    private static readonly int[] Counts = new int[6];
+    private static readonly int[] Dumped = new int[6];
     private static readonly Dictionary<string, int> Kinds = new();
     private static readonly StringBuilder Dumps = new();
-    private static readonly string[] Names = ["Draw", "DrawInstanced", "DrawIndexedInstancedIndirect", "DrawInstancedIndirect"];
+    private static readonly string[] Names = ["Draw", "DrawInstanced", "DrawIndexedInstancedIndirect", "DrawInstancedIndirect", "DrawIndexed", "DrawIndexedInstanced"];
 
     private static nint V(nint obj, int index) => ((nint*)*(nint*)obj)[index];
 
@@ -78,6 +78,7 @@ public static unsafe class OtherDraws
         _drawInstanced?.Enable();
         _indexedIndirect?.Enable();
         _instancedIndirect?.Enable();
+        EffectRenderer.WatchDraws(true);
         Active = true;
     }
 
@@ -121,10 +122,11 @@ public static unsafe class OtherDraws
         _watching = false;
         Active = false;
         Disable();
+        EffectRenderer.WatchDraws(false);
         var sb = new StringBuilder(Result);
         lock(Kinds)
         {
-            for(int i = 0; i < 4; i++)
+            for(int i = 0; i < 6; i++)
                 sb.Append($"  {Counts[i]} x {Names[i]}\n");
             foreach(var (k, n) in Kinds)
                 sb.Append($"    {n} x {k}\n");
@@ -201,6 +203,13 @@ public static unsafe class OtherDraws
         }
     }
 
+    /// <summary>From Limber's own draw hooks (DrawIndexed: 4, DrawIndexedInstanced: 5), before the draw.</summary>
+    public static void NoteIndexed(nint ctx, bool instanced, uint count, uint instances)
+    {
+        if(Active && _watching)
+            Note(ctx, instanced ? 5 : 4, instanced ? $"{count} indices x {instances}" : $"{count} indices");
+    }
+
     private static void Note(nint ctx, int which, string what)
     {
         if(!Active || !_watching)
@@ -242,6 +251,13 @@ public static unsafe class OtherDraws
                     ((delegate* unmanaged[Stdcall]<nint, BufferDesc*, void>)V(cbs[i], 10))(cbs[i], &d);
                     buffers += $" cb{i} {d.ByteWidth};";
                 }
+            // (the two Limber already watches: only the world's own pictures, or the list is endless)
+            if(which >= 4 && (targets < 4 || dsv == 0))
+            {
+                for(int i = 0; i < 14; i++)
+                    Release(cbs[i]);
+                return;
+            }
             kind = $"{Names[which]}, {targets} targets{(dsv != 0 ? " + depth" : "")};{shape}{buffers}";
             lock(Kinds)
             {
@@ -249,7 +265,7 @@ public static unsafe class OtherDraws
                 bool seen = Kinds.TryGetValue(kind, out int had);
                 Kinds[kind] = had + 1;
                 // the first of each kind drawn into several targets with depth (the world's pictures), a few in all
-                dump = !seen && targets >= 2 && dsv != 0 && Dumped[which]++ < 6;
+                dump = !seen && targets >= (which >= 4 ? 4 : 2) && dsv != 0 && Dumped[which]++ < (which >= 4 ? 40 : 6);
             }
             if(dump)
             {
@@ -264,7 +280,7 @@ public static unsafe class OtherDraws
                     if(f == null || i == 0)
                         continue;
                     sb.Append($"    vs cb {i} ({d.ByteWidth} bytes):");
-                    for(int k = 0; k < Math.Min(f.Length, 48); k++)
+                    for(int k = 0; k < Math.Min(f.Length, 32); k++)
                     {
                         if(k % 16 == 0)
                             sb.Append("\n      ");
