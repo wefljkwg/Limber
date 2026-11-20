@@ -149,6 +149,15 @@ public static unsafe class WorldScale
         return list;
     }
 
+    /// <summary>The scene's terrain object (0: none here).</summary>
+    internal static nint FindTerrain()
+    {
+        foreach(var a in Walk())
+            if(((SceneObject*)a)->GetObjectType() == ObjectType.Terrain)
+                return a;
+        return 0;
+    }
+
     private static string Kind(ObjectType t) => t switch
     {
         ObjectType.BgObject => "bg",
