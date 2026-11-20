@@ -43,6 +43,7 @@ public static unsafe class WorldScale
     private static readonly Dictionary<nint, Saved> Originals = new();
     // Objects something else places all the time (Limber's props on a bone, say): left alone.
     private static readonly HashSet<nint> Exempt = new();
+    private static readonly List<string> ExemptNotes = new();
     private static HashSet<string> _kinds = ["bg", "terrain", "light", "decal", "vfx"];
     private static Vector3 _pivot;
     private static ushort _territory;
@@ -249,6 +250,8 @@ public static unsafe class WorldScale
                 // again and again (a prop on a bone, placed every frame): left alone from here on.
                 if(++s.Resets >= 3)
                 {
+                    if(ExemptNotes.Count < 16)
+                        ExemptNotes.Add($"0x{a:X} {type}: was {V3(s.Position)} x{V3(s.Scale)}, set {V3(s.SetPosition)} x{V3(s.SetScale)} ({s.SetK:0.##}), found {V3(position)} x{V3(scale)}");
                     Originals.Remove(a);
                     Exempt.Add(a);
                     continue;
@@ -330,6 +333,8 @@ public static unsafe class WorldScale
                 sb.Append('\n');
             }
         }
+        foreach(var note in ExemptNotes)
+            sb.Append("  left alone: ").Append(note).Append('\n');
         return sb.ToString();
     }
 
