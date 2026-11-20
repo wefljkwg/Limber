@@ -40,6 +40,7 @@ public static unsafe partial class LiveSoftBody
         public static float BulkReturn = 57f;       // its spring back to the body (per s²)
         public static float BulkDamp = 9f;          // and how fast its swing dies (per s)
         public static float BulkMax = 0.08f;        // m: the furthest the whole breast gives way
+        public static float TipPart = 1f;           // how much skin ahead of a capsule's tip is parted to its own side (0: pushed straight ahead)
         public static float OwnSideClear = 0.02f;   // m: how far past a collider's side a breast's middle must be to count as "its side"
 
         public static string Describe()

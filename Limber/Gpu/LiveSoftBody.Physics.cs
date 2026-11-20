@@ -922,6 +922,15 @@ public static unsafe partial class LiveSoftBody
                                 toOwn = Vector3.Normalize(toOwn);
                                 if (Vector3.Dot(way, toOwn) < -0.2f)
                                     way = toOwn;
+                                else if (!shape.Box && (t < 0f || t > 1f) && FleshTune.TipPart > 0f)
+                                {
+                                    // Past a capsule's end (it comes in tip first between the breasts): parted to
+                                    // its own side, like round a wedge, instead of carried along ahead of the tip
+                                    // (held there by friction, then slipping aside all at once).
+                                    var parted = way + toOwn * FleshTune.TipPart;
+                                    if (parted.LengthSquared() > 1e-8f)
+                                        way = Vector3.Normalize(parted);
+                                }
                             }
                         }
                         _x[i] = shape.Box ? x + way * shape.Exit(x, way, reach) : c + way * reach;
