@@ -1360,8 +1360,24 @@ float4 PsOutline(float4 pos : SV_Position) : SV_Target0
         }
     }
 
+    // Research (the terrain scan): the draws watched whether or not anything has an effect on.
+    private static volatile bool _keepHooks;
+
+    internal static void WatchDraws(bool on)
+    {
+        _keepHooks = on;
+        if(on)
+        {
+            EnsureHooks();
+            SetHooks(true);
+        }
+        else
+            SetHooks(_map.Count > 0);
+    }
+
     private static void SetHooks(bool on)
     {
+        on |= _keepHooks;
         try
         {
             if(on)
@@ -1388,6 +1404,8 @@ float4 PsOutline(float4 pos : SV_Position) : SV_Target0
     {
         int look = -1;
         bool seeThrough = false, ours = false, live = false;
+        if(TerrainScan.Active)
+            TerrainScan.OnDraw(ctx, count, false);
         try
         {
             ours = Which(ctx, start, out look, out seeThrough, out live);
@@ -1429,6 +1447,8 @@ float4 PsOutline(float4 pos : SV_Position) : SV_Target0
     {
         int look = -1;
         bool seeThrough = false, ours = false, live = false;
+        if(TerrainScan.Active)
+            TerrainScan.OnDraw(ctx, count, true);
         try
         {
             ours = Which(ctx, start, out look, out seeThrough, out live);

@@ -50,6 +50,7 @@ public static unsafe class ResearchConsole
     private static bool _clearsAsked;
     private static bool _cbAsked;
     private static bool _labAsked;
+    private static bool _scanAsked;
     private static int _labWait;
     private static int _cbWait;
 
@@ -89,6 +90,18 @@ public static unsafe class ResearchConsole
                     _labAsked = false;
                     CollisionLab.Stop();
                     Out("  the test ran too long (stopped)");
+                }
+                return;
+            }
+            if(_scanAsked)
+            {
+                TerrainScan.Frame();
+                if(TerrainScan.Ready)
+                {
+                    _scanAsked = false;
+                    Out(TerrainScan.Result);
+                    if(Pending.Count == 0)
+                        Out("(done)");
                 }
                 return;
             }
@@ -133,7 +146,7 @@ public static unsafe class ResearchConsole
                     heavy = false;
                 }
                 // (a test still running prints it once it's reported)
-                if(Pending.Count == 0 && !_labAsked)
+                if(Pending.Count == 0 && !_labAsked && !_scanAsked)
                     Out("(done)");
                 if(heavy)
                     break;
@@ -248,6 +261,10 @@ public static unsafe class ResearchConsole
                 _labWait = 0;
                 return true;
             }
+            case "terrainscan":
+                TerrainScan.Start(parts.Length > 1 ? float.Parse(parts[1], CultureInfo.InvariantCulture) : 128f);
+                _scanAsked = true;
+                return true;
             case "scene":
                 Out(WorldScale.Describe());
                 return false;
