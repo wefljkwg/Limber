@@ -907,6 +907,7 @@ public static unsafe partial class LiveSoftBody
                         // No side yet (it arrived inside, e.g. placed between the breasts): out toward its own side,
                         // where the body puts it, never through to the other breast.
                         var way = have ? was : OwnWay(_target[i], shape, normal);
+                        bool across = false;
                         // Never out away from its own breast (through the collider to the far side): a collider put
                         // between the breasts, its line past some of one breast's skin, pulled that skin across
                         // into it. Such a point goes out toward its own side's middle instead.
@@ -921,7 +922,10 @@ public static unsafe partial class LiveSoftBody
                             {
                                 toOwn = Vector3.Normalize(toOwn);
                                 if (Vector3.Dot(way, toOwn) < -0.2f)
+                                {
                                     way = toOwn;
+                                    across = true;
+                                }
                                 else if (!shape.Box && (t < 0f || t > 1f) && FleshTune.TipPart > 0f)
                                 {
                                     // Past a capsule's end (it comes in tip first between the breasts): parted to
@@ -934,6 +938,14 @@ public static unsafe partial class LiveSoftBody
                             }
                         }
                         _x[i] = shape.Box ? x + way * shape.Exit(x, way, reach) : c + way * reach;
+                        // Never all at once: a collider that turns up inside the flesh (placed there, or one the skin
+                        // has to go back across) pushes it out over a few steps, not in one jump.
+                        {
+                            var push = _x[i] - x;
+                            float far = push.Length(), most = across ? FleshTune.CrossStep : FleshTune.MaxPush;
+                            if (far > most && most > 0f)
+                                _x[i] = x + push * (most / far);
+                        }
                         _touch[i] = true;
                         float pushed = Vector3.Distance(_x[i], x);
                         if (pushed > _hitDepth[i] && float.IsFinite(pushed))
