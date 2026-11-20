@@ -63,10 +63,52 @@ public static unsafe class ResearchConsole
 
     // ---- Once a frame (Limber's draw)
 
+    // A session that outlives a rebuild: while session.txt is in the research folder, the console switches itself back on
+    // when Limber loads (the "build" command makes it; unticking the Research page's box, or "session end", takes it away).
+    private static string SessionPath => Path.Combine(Dir, "session.txt");
+    private static string BuildLogPath => Path.Combine(Dir, "build.txt");
+    private static bool _sessionLooked, _session, _primed;
+    private static volatile string? _buildResult;
+    private static volatile bool _building;
+
     public static void Frame()
     {
+        if(!_sessionLooked)
+        {
+            _sessionLooked = true;
+            try
+            {
+                if(File.Exists(SessionPath))
+                {
+                    _session = true;
+                    Enabled = true;
+                    Prime();
+                    string built = "";
+                    try
+                    {
+                        built = File.GetLastWriteTime(Plugin.PluginInterface.AssemblyLocation.FullName).ToString("HH:mm:ss");
+                    }
+                    catch
+                    {
+                    }
+                    Out($"==== loaded ({DateTime.Now:HH:mm:ss}; built {built}): the session goes on");
+                }
+            }
+            catch
+            {
+            }
+        }
         if(!Enabled)
+        {
+            if(_session)
+                EndSession();
             return;
+        }
+        if(_buildResult is { } result)
+        {
+            _buildResult = null;
+            Out(result);
+        }
         try
         {
             ViewExperiment.EnsureRenderHook();
@@ -163,8 +205,133 @@ public static unsafe class ResearchConsole
         }
     }
 
+    // The command file as it is when the console comes on is old news: only one written after that runs. (Ticking the
+    // box, or a reload, used to run the last file again.)
+    private static void Prime()
+    {
+        _primed = true;
+        try
+        {
+            if(File.Exists(CmdPath))
+            {
+                var lines = File.ReadAllLines(CmdPath);
+                if(lines.Length > 0)
+                    _lastId = lines[0].Trim();
+            }
+        }
+        catch
+        {
+        }
+    }
+
+    private static void EndSession()
+    {
+        _session = false;
+        try
+        {
+            if(File.Exists(SessionPath))
+                File.Move(SessionPath, Path.Combine(Dir, "session.ended.txt"), true);
+        }
+        catch
+        {
+        }
+    }
+
+    /// <summary>
+    /// "build": Limber's own project built on this computer (dotnet build -c Release), everything the compiler says
+    /// into build.txt in the research folder, and the result into out.txt. Dalamud loads the new build by itself; the
+    /// session file keeps the console on across that.
+    /// </summary>
+    private static string StartBuild()
+    {
+        if(_building)
+            return "  a build is already running";
+        string? project = null;
+        try
+        {
+            // (bin\Release\Limber.dll: the project is two folders up)
+            var dir = Plugin.PluginInterface.AssemblyLocation.Directory;
+            for(int up = 0; up < 4 && dir != null && project == null; up++, dir = dir.Parent)
+                if(File.Exists(Path.Combine(dir.FullName, "Limber.csproj")))
+                    project = Path.Combine(dir.FullName, "Limber.csproj");
+        }
+        catch
+        {
+        }
+        if(project == null)
+            return "  Limber.csproj wasn't found above the plugin's own folder (not a dev build?)";
+        Directory.CreateDirectory(Dir);
+        File.WriteAllText(SessionPath, $"started {DateTime.Now:yyyy-MM-dd HH:mm:ss}");
+        _session = true;
+        _building = true;
+        string log = BuildLogPath;
+        System.Threading.Tasks.Task.Run(() =>
+        {
+            var text = new StringBuilder();
+            int code = -1;
+            try
+            {
+                var info = new System.Diagnostics.ProcessStartInfo("dotnet", $"build \"{project}\" -c Release -nologo -v:m")
+                {
+                    WorkingDirectory = Path.GetDirectoryName(project)!,
+                    UseShellExecute = false,
+                    CreateNoWindow = true,
+                    RedirectStandardOutput = true,
+                    RedirectStandardError = true,
+                };
+                using var process = System.Diagnostics.Process.Start(info)!;
+                process.OutputDataReceived += (_, e) => { if(e.Data != null) lock(text) text.AppendLine(e.Data); };
+                process.ErrorDataReceived += (_, e) => { if(e.Data != null) lock(text) text.AppendLine(e.Data); };
+                process.BeginOutputReadLine();
+                process.BeginErrorReadLine();
+                if(!process.WaitForExit(10 * 60 * 1000))
+                {
+                    try
+                    {
+                        process.Kill(true);
+                    }
+                    catch
+                    {
+                    }
+                    lock(text)
+                        text.AppendLine("(stopped: still building after 10 minutes)");
+                }
+                else
+                {
+                    process.WaitForExit();
+                    code = process.ExitCode;
+                }
+            }
+            catch(Exception e)
+            {
+                lock(text)
+                    text.AppendLine("couldn't run dotnet: " + e.Message);
+            }
+            string all;
+            lock(text)
+                all = text.ToString();
+            try
+            {
+                File.WriteAllText(log, $"exit {code} ({DateTime.Now:HH:mm:ss})\n" + all);
+            }
+            catch
+            {
+            }
+            var errors = all.Split('\n').Where(l => l.Contains("error ", StringComparison.Ordinal)).Select(l => "    " + l.Trim()).Distinct().Take(30).ToList();
+            _building = false;
+            _buildResult = code == 0 ? $"  BUILD OK ({DateTime.Now:HH:mm:ss}): Dalamud loads it now\n(done)"
+                : $"  BUILD FAILED (exit {code}), {errors.Count} error line(s); all of it in build.txt\n" + string.Join("\n", errors) + "\n(done)";
+        });
+        return "  building (the result follows; build.txt has everything the compiler says)";
+    }
+
     private static void Poll()
     {
+        if(!_primed)
+        {
+            Prime();
+            return;
+        }
         if(!File.Exists(CmdPath))
         {
             Directory.CreateDirectory(Dir);
@@ -359,6 +526,23 @@ public static unsafe class ResearchConsole
                 return false;
             case "flesh":
                 Out(LiveRig.DescribeFlesh());
+                return false;
+            case "build":
+                Out(StartBuild());
+                return true;
+            case "session":
+                if(parts.Length > 1 && parts[1].ToLowerInvariant() == "end")
+                {
+                    EndSession();
+                    Out("  the session is over (the console goes off with the next reload)");
+                }
+                else
+                {
+                    Directory.CreateDirectory(Dir);
+                    File.WriteAllText(SessionPath, $"started {DateTime.Now:yyyy-MM-dd HH:mm:ss}");
+                    _session = true;
+                    Out("  session on: the console comes back on by itself after a reload");
+                }
                 return false;
             case "labstop":
                 CollisionLab.Stop();
