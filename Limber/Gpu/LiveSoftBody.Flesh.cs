@@ -170,7 +170,7 @@ public static unsafe partial class LiveSoftBody
         public volatile string Error = "";
 
         // Its points by where they rest (for the clothing's skin surface, which follows the same skin).
-        private readonly Dictionary<(int, int, int), List<(int Code, Vector3 Rest)>> _byRest = new();
+        private readonly Dictionary<(int, int, int), List<(int Code, Vector3 At)>> _byRest = new();
         private const float FindCell = 0.006f;
         private static (int, int, int) FindKey(Vector3 p) => ((int)MathF.Floor(p.X / FindCell), (int)MathF.Floor(p.Y / FindCell), (int)MathF.Floor(p.Z / FindCell));
 
