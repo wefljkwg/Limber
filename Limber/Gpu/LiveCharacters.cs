@@ -97,9 +97,14 @@ public static unsafe class LiveCharacters
         var at = me != null ? new Vector3(me->Position.X, me->Position.Y, me->Position.Z) : Vector3.Zero;
         // (0-199: the world's characters; above: group pose actors, cutscene actors and actors added by Limber, Brio or
         // Ktisis, which can sit anywhere in the rest of the object table)
-        for(int i = 0; i < 1000 && list.Count < 24; i++)
+        // (Dalamud's object table: it also has the actors added outside group pose, which the game's own sorted list
+        // doesn't give back by their index)
+        foreach(var o in Plugin.ObjectTable)
         {
-            var go = ActorSkeleton.GetObject((ushort)i);
+            if(list.Count >= 24)
+                break;
+            var go = (FFXIVClientStructs.FFXIV.Client.Game.Object.GameObject*)o.Address;
+            ushort i = o.ObjectIndex;
             if(go == null || go->DrawObject == null)
                 continue;
             // (anything drawn as a character: players, NPCs, companions, actors added by Limber / Brio / Ktisis)
@@ -107,9 +112,22 @@ public static unsafe class LiveCharacters
                 continue;
             if(Vector3.DistanceSquared(new Vector3(go->Position.X, go->Position.Y, go->Position.Z), at) > 30f * 30f)
                 continue;
-            list.Add(((nint)go, (ushort)i));
+            list.Add(((nint)go, i));
         }
         Targets = list;
+    }
+
+    /// <summary>A live character's game object, if it's still the one listed (by index, else by its address while it's
+    /// in this frame's list).</summary>
+    public static FFXIVClientStructs.FFXIV.Client.Game.Object.GameObject* Resolve(nint address, ushort index)
+    {
+        var go = ActorSkeleton.GetObject(index);
+        if(go != null && (nint)go == address)
+            return go;
+        foreach(var t in Targets)
+            if(t.Address == address)
+                return SafeMemory.Plausible(address) ? (FFXIVClientStructs.FFXIV.Client.Game.Object.GameObject*)address : null;
+        return null;
     }
 
     /// <summary>Whether a game object is drawn as a character (its draw object is a CharacterBase).</summary>
@@ -134,9 +152,10 @@ public static unsafe class LiveCharacters
         var targets = Targets;
         var me = ActorSkeleton.GetObject(0);
         var at = me != null ? new Vector3(me->Position.X, me->Position.Y, me->Position.Z) : Vector3.Zero;
-        for(int i = 0; i < 1000; i++)
+        foreach(var o in Plugin.ObjectTable)
         {
-            var go = ActorSkeleton.GetObject((ushort)i);
+            var go = (FFXIVClientStructs.FFXIV.Client.Game.Object.GameObject*)o.Address;
+            int i = o.ObjectIndex;
             if(go == null || go->DrawObject == null)
                 continue;
             string type;
@@ -167,8 +186,8 @@ public static unsafe class LiveCharacters
             return;
         foreach(var (address, index) in Targets)
         {
-            var go = ActorSkeleton.GetObject(index);
-            if(go == null || (nint)go != address || go->DrawObject == null)
+            var go = Resolve(address, index);
+            if(go == null || go->DrawObject == null)
                 continue;
             Hide(go->DrawObject);
             // (what's attached: weapons, hats, ornaments)

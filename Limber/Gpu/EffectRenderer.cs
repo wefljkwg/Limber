@@ -1278,8 +1278,8 @@ float4 PsOutline(float4 pos : SV_Position) : SV_Target0
         var liveSeen = new HashSet<nint>();
         foreach(var (address, index) in LiveCharacters.Targets)
         {
-            var go = ActorSkeleton.GetObject(index);
-            if(go == null || (nint)go != address || go->DrawObject == null)
+            var go = LiveCharacters.Resolve(address, index);
+            if(go == null || go->DrawObject == null)
                 continue;
             var lcb = (FFXIVClientStructs.FFXIV.Client.Graphics.Scene.CharacterBase*)go->DrawObject;
             int lslots = SafeMemory.Read<int>((nint)(&lcb->SlotCount), 0);
