@@ -270,7 +270,7 @@ public static unsafe class LiveRig
         foreach (var (address, p) in People)
         {
             var f = p.Plan?.Flesh;
-            sb.Append($"  {address:X}: ").Append(f == null ? "no soft body on the skin" : $"{f.Particles} particles, {(f.Active ? "awake" : "asleep")}, "
+            sb.Append($"  {address:X}: ").Append(f == null ? "no soft body on the skin" : $"{f.Particles} particles, {f.Weights}, {(f.Active ? "awake" : "asleep")}, "
                 + $"{f.Touched} points touched, {f.Milliseconds:0.0} ms a step{(f.Error.Length > 0 ? ", error: " + f.Error : "")}").Append('\n');
             sb.Append("    ").Append(p.Report).Append('\n');
             if (p.Plan is { } plan)

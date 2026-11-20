@@ -85,6 +85,13 @@ public static unsafe partial class LiveSoftBody
         // where it touches. Each side's bulk follows the average of how far its flesh is held off its place, as a
         // spring with weight of its own: it gives way gradually, and swings back (and a little past) when let go.
         private readonly Vector3[] _bulk = new Vector3[Sides], _bulkVelocity = new Vector3[Sides];
+        // How heavy each side is: its volume (from how many particles fill it) against a middling breast's, as a
+        // length (the cube root). A heavier breast swings back slower, gives way further, and its flesh closes
+        // further round what's pressed into it.
+        private readonly float[] _heft = new float[Sides];
+        private readonly float[] _litres = new float[Sides];
+        private readonly bool[] _wasTouch;  // touching a collider at the end of the last substep
+        public string Weights => $"left {_litres[0]:0.00} l (heft {_heft[0]:0.00}), right {_litres[1]:0.00} l (heft {_heft[1]:0.00})";
         private readonly Vector3[] _body;   // where the body itself puts each particle (before the bulk moves it)
         private readonly float[] _lift;     // how much of its side's bulk each particle takes (0 at the chest, 1 furthest from it)
         private readonly Vector3[] _sideCentre = new Vector3[Sides];
@@ -135,6 +142,12 @@ public static unsafe partial class LiveSoftBody
             _v = new Vector3[_n];
             _body = new Vector3[_n];
             _lift = new float[_n];
+            _wasTouch = new bool[_n];
+            for (int i = 0; i < _n; i++)
+                if (_side[i] < Sides)
+                    _litres[_side[i]] += (_onSkin[i] ? ShellSpacing * ShellSpacing * ShellSpacing * 0.5f : InnerSpacing * InnerSpacing * InnerSpacing) * 1000f;
+            for (int k = 0; k < Sides; k++)
+                _heft[k] = Math.Clamp(MathF.Cbrt(MathF.Max(_litres[k], 0.01f) / MathF.Max(FleshTune.HeftLitres, 0.01f)), FleshTune.HeftMin, FleshTune.HeftMax);
             {
                 // (how far each particle is from the nearest one held to the body, as a share of the furthest on its side)
                 var far = new float[Sides];
@@ -690,6 +703,7 @@ public static unsafe partial class LiveSoftBody
                         _x[i] += (_target[i] - _x[i]) * hold;
                     }
                     Directional(tuning.SideFirm, tuning.MaxBulge);
+                    Envelop(tuning.MaxBulge);
                     if (strength > 0f)
                         Collide(colliders, ids, own, cling, share, strength, tuning.ClingRange, remember: pass == passes - 1,
                             carry: step == 0 && pass == 0 ? tuning.Carry : 0f);
@@ -744,6 +758,7 @@ public static unsafe partial class LiveSoftBody
                     }
                 }
             }
+            Array.Copy(_touch, _wasTouch, _n);
             // Each side's bulk: toward where its flesh is held, on a spring back to the body.
             {
                 Span<Vector3> held = stackalloc Vector3[Sides];
@@ -760,7 +775,8 @@ public static unsafe partial class LiveSoftBody
                 {
                     if (weight[k] <= 0f)
                         continue;
-                    var force = held[k] / weight[k] * FleshTune.BulkDrive - _bulk[k] * FleshTune.BulkReturn - _bulkVelocity[k] * FleshTune.BulkDamp;
+                    float heft = FleshTune.HeftOn ? _heft[k] : 1f;
+                    var force = held[k] / weight[k] * FleshTune.BulkDrive - _bulk[k] * (FleshTune.BulkReturn / (heft * heft)) - _bulkVelocity[k] * (FleshTune.BulkDamp / heft);
                     _bulkVelocity[k] += force * dt;
                     _bulk[k] += _bulkVelocity[k] * dt;
                     float size = _bulk[k].Length();
@@ -782,6 +798,73 @@ public static unsafe partial class LiveSoftBody
             LastMilliseconds = (float)clock.Elapsed.TotalMilliseconds;
         }
 
+        // The flesh pressed in has to go somewhere: what a collider pushes in on a side (how far in, over all the skin it
+        // touches) comes out again in the skin round where it's touched, most right beside it and fading with
+        // distance (further for a heavier breast), so the flesh rises round what's pressed into it and closes over it.
+        // A floor on how far out each of those points is, not a push added every pass (that would pile up).
+        private void Envelop(float maxBulge)
+        {
+            float gain = FleshTune.Envelop;
+            if (gain <= 0f)
+                return;
+            Span<float> deficit = stackalloc float[Sides];
+            Span<float> reach = stackalloc float[Sides];
+            Span<float> share = stackalloc float[Sides];
+            Span<Vector3> centre = stackalloc Vector3[Sides];
+            deficit.Clear();
+            reach.Clear();
+            share.Clear();
+            centre.Clear();
+            for (int i = 0; i < _n; i++)
+            {
+                if (!_onSkin[i] || !_wasTouch[i] || _side[i] >= Sides)
+                    continue;
+                float inward = -Vector3.Dot(_x[i] - _target[i], _facing[i]);
+                if (inward <= 0f)
+                    continue;
+                deficit[_side[i]] += inward;
+                centre[_side[i]] += _x[i] * inward;
+            }
+            bool any = false;
+            for (int k = 0; k < Sides; k++)
+                if (deficit[k] > 1e-5f)
+                {
+                    centre[k] /= deficit[k];
+                    any = true;
+                }
+            if (!any)
+                return;
+            for (int i = 0; i < _n; i++)
+            {
+                if (!_onSkin[i] || !_wasTouch[i] || _side[i] >= Sides || deficit[_side[i]] <= 1e-5f)
+                    continue;
+                float inward = -Vector3.Dot(_x[i] - _target[i], _facing[i]);
+                if (inward > 0f)
+                    reach[_side[i]] += Vector3.Distance(_x[i], centre[_side[i]]) * inward / deficit[_side[i]];
+            }
+            for (int pass = 0; pass < 2; pass++)
+                for (int i = 0; i < _n; i++)
+                {
+                    int side = _side[i];
+                    if (!_onSkin[i] || _wasTouch[i] || side >= Sides || deficit[side] <= 1e-5f || _pin[i] >= 0.99f)
+                        continue;
+                    float heft = FleshTune.HeftOn ? _heft[side] : 1f;
+                    float far = MathF.Max(0f, Vector3.Distance(_x[i], centre[side]) - reach[side]) / MathF.Max(FleshTune.EnvelopRange * heft, 1e-4f);
+                    float w = MathF.Exp(-far * far) * (1f - _pin[i]);
+                    if (pass == 0)
+                    {
+                        share[side] += w;
+                        continue;
+                    }
+                    if (share[side] <= 1e-6f)
+                        continue;
+                    float wanted = MathF.Min(deficit[side] * gain * heft * w / share[side], MathF.Min(FleshTune.EnvelopMax * heft, maxBulge * heft));
+                    float now = Vector3.Dot(_x[i] - _target[i], _facing[i]);
+                    if (now < wanted)
+                        _x[i] += _facing[i] * ((wanted - now) * 0.5f);
+                }
+        }
+
         // Skin isn't equally soft every way: in and out (along its own facing) it gives freely; sideways it's held
         // a little more firmly toward where the body puts it (no sloshing), unless something is touching it; and it
         // never swells further out than the bulge limit.
@@ -793,10 +876,11 @@ public static unsafe partial class LiveSoftBody
                 var d = _x[i] - _target[i];
                 var n = _facing[i];
                 float outward = Vector3.Dot(d, n);
-                if (outward > maxBulge)
+                float most = maxBulge * (FleshTune.HeftOn && _side[i] < Sides ? _heft[_side[i]] : 1f);
+                if (outward > most)
                 {
-                    _x[i] -= n * (outward - maxBulge);
-                    outward = maxBulge;
+                    _x[i] -= n * (outward - most);
+                    outward = most;
                 }
                 if (side > 0f && !_touch[i])
                     _x[i] -= (d - n * Vector3.Dot(d, n)) * side;

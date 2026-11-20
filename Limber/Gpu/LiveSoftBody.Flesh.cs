@@ -47,11 +47,17 @@ public static unsafe partial class LiveSoftBody
         public static float Dive = 4f;              // how much of a sideways way out of a collider is turned into the body (0: none)
         public static float CarryScale = 0.3f;      // the Carry slider's strength (skin carried along by a moving collider)
         public static float SkinRadius = 0.001f;    // m: how far a particle on the skin keeps off a collider (the flesh under it: half the particles' spacing)
+        public static float Envelop = 1f;           // how much of the flesh pressed in comes out again round what presses it (1: all of it)
+        public static float EnvelopRange = 0.035f;  // m: how far round the contact it comes out (times the breast's heft)
+        public static float EnvelopMax = 0.025f;    // m: the furthest it swells there (times the heft)
+        public static float HeftLitres = 0.5f;      // the volume of a breast of heft 1
+        public static float HeftMin = 0.7f, HeftMax = 2f;
+        public static bool HeftOn = true;
         public static float OwnSideClear = 0.02f;   // m: how far past a collider's side a breast's middle must be to count as "its side"
 
         public static string Describe()
             => string.Join("\n", typeof(FleshTune).GetFields(System.Reflection.BindingFlags.Public | System.Reflection.BindingFlags.Static)
-                .Select(f => $"  {f.Name} = {Convert.ToSingle(f.GetValue(null)).ToString("0.#####", System.Globalization.CultureInfo.InvariantCulture)}")) + "\n";
+                .Select(f => $"  {f.Name} = {(f.FieldType == typeof(bool) ? f.GetValue(null) : Convert.ToSingle(f.GetValue(null)).ToString("0.#####", System.Globalization.CultureInfo.InvariantCulture))}")) + "\n";
 
         public static string Set(string name, float value)
         {
@@ -59,6 +65,11 @@ public static unsafe partial class LiveSoftBody
                 .FirstOrDefault(f => f.Name.Equals(name, StringComparison.OrdinalIgnoreCase));
             if (field == null || !float.IsFinite(value))
                 return $"  no such constant: {name}\n" + Describe();
+            if (field.FieldType == typeof(bool))
+            {
+                field.SetValue(null, value != 0f);
+                return $"  {field.Name}: {value != 0f}";
+            }
             float before = Convert.ToSingle(field.GetValue(null));
             field.SetValue(null, value);
             return $"  {field.Name}: {before} -> {value}";
@@ -173,6 +184,7 @@ public static unsafe partial class LiveSoftBody
         private readonly int _slots;            // the highest bone slot used + 1
 
         public int Particles => _physics.Count;
+        public string Weights => _physics.Weights;
         public volatile int Touched;
         public volatile float Milliseconds;
         public volatile bool Active;
