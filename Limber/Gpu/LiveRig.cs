@@ -1070,6 +1070,8 @@ public static unsafe class LiveRig
                 flesh = LiveSoftBody.Flesh.Build(fleshMeshes);
             if (flesh != null)
                 report.Add($"soft body on the breasts' skin ({flesh.Particles} particles)");
+            else
+                report.Add($"no soft body on the skin ({fleshMeshes.Count} skin meshes with breast triangles, physics {inp.Physics})");
         }
         catch (Exception e)
         {
