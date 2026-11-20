@@ -77,11 +77,12 @@ public static unsafe class TerrainScale
         LastPatched = _patched;
         LastFoliage = _foliage;
         LastOrigin = _origin;
-        _looked = _mapped = _refused = _patched = _foliage = _origin = 0;
+        LastGrass = _grass;
+        _looked = _mapped = _refused = _patched = _foliage = _origin = _grass = 0;
     }
 
     public static string Describe() => string.Create(CultureInfo.InvariantCulture,
-        $"  terrain scale {(_on ? "on" : "off")} {K:0.###}x about ({Pivot.X:0.#} {Pivot.Y:0.#} {Pivot.Z:0.#}), tile {_tile:0}; last frame: {LastLooked} draws looked at, {LastMapped} buffers read, {LastRefused} couldn't be, {LastPatched} terrain draws rewritten ({LastOrigin} of them drawn in world coordinates), {LastFoliage} foliage batches; {Error}");
+        $"  terrain scale {(_on ? "on" : "off")} {K:0.###}x about ({Pivot.X:0.#} {Pivot.Y:0.#} {Pivot.Z:0.#}), tile {_tile:0}; last frame: {LastLooked} draws looked at, {LastMapped} buffers read, {LastRefused} couldn't be, {LastPatched} terrain draws rewritten ({LastOrigin} of them drawn in world coordinates), {LastFoliage} foliage batches, {LastGrass} grass patches; {Error}");
 
     private static nint V(nint obj, int index) => ((nint*)*(nint*)obj)[index];
 
@@ -156,6 +157,7 @@ public static unsafe class TerrainScale
     /// <summary>From the instanced draw hook, before the game's draw.</summary>
     public static void OnInstancedDraw(nint ctx, uint instances)
     {
+        // (a plant drawn by itself comes through the plain draw as one "instance", with a 128-byte list)
         if(!_on || instances == 0 || instances > 51)
             return;
         try
@@ -179,8 +181,11 @@ public static unsafe class TerrainScale
                 if(d.ByteWidth != 64)
                     return;
                 ((delegate* unmanaged[Stdcall]<nint, BufferDesc*, void>)V(cbs[3], 10))(cbs[3], &d);
-                if(d.ByteWidth != 4096 || d.Usage != 2 || (d.CpuAccessFlags & 0x10000) == 0)
+                if((d.ByteWidth != 4096 && d.ByteWidth != 128) || d.Usage != 2 || (d.CpuAccessFlags & 0x10000) == 0)
                     return;
+                if(instances * 80 + 16 > d.ByteWidth)
+                    return;
+                int noteAt = (int)d.ByteWidth / 4 - 4;
                 Mapped m;
                 int hr = ((delegate* unmanaged[Stdcall]<nint, nint, uint, uint, uint, Mapped*, int>)V(ctx, 14))(ctx, cbs[3], 0, 5, 0, &m);
                 if(hr < 0 || m.Data == null)
@@ -191,7 +196,7 @@ public static unsafe class TerrainScale
                 try
                 {
                     float* f = (float*)m.Data;
-                    uint* note = (uint*)m.Data + 1020;
+                    uint* note = (uint*)m.Data + noteAt;
                     if(note[0] == Done && note[1] == BitConverter.SingleToUInt32Bits(f[3]) && note[2] == BitConverter.SingleToUInt32Bits(f[11])
                         && note[3] == BitConverter.SingleToUInt32Bits(K))
                         return;
@@ -230,6 +235,168 @@ public static unsafe class TerrainScale
         {
             Error = e.Message;
         }
+    }
+
+    // ---- Grass (the wispy tufts)
+    //
+    // Drawn a patch at a time, not instanced: blades laid out about the patch's own place (a 16-byte buffer on slot 4),
+    // with no matrix of its own at all, straight through the camera's buffer (slot 0, 1024 bytes: view at 0, its
+    // inverse at 0x30, view x projection at 0x60, its inverse at 0xA0, all as rows). So for these draws the camera's
+    // buffer is swapped for a copy whose matrices have the world's scaling folded in (camera x scale), and put back
+    // after. Known by what it's given: vertex buffers of 20 and 8 bytes a vertex, and vertex shader buffers of
+    // 1024, 64, 16, 16, 16 and 128 bytes on slots 0 to 5.
+
+    private static nint _grassCb;
+    private static nint _grassWas;
+    public static int LastGrass;
+    private static int _grass;
+
+    /// <summary>From the plain draw hook, before the game's draw. True: call <see cref="EndGrass"/> after it.</summary>
+    public static bool BeginGrass(nint ctx)
+    {
+        if(!_on)
+            return false;
+        try
+        {
+            nint* vbs = stackalloc nint[2];
+            uint* strides = stackalloc uint[2];
+            uint* offsets = stackalloc uint[2];
+            ((delegate* unmanaged[Stdcall]<nint, uint, uint, nint*, uint*, uint*, void>)V(ctx, 79))(ctx, 0, 2, vbs, strides, offsets);
+            Release(vbs[0]);
+            Release(vbs[1]);
+            if(vbs[0] == 0 || vbs[1] == 0 || strides[0] != 20 || strides[1] != 8)
+                return false;
+            nint* cbs = stackalloc nint[6];
+            ((delegate* unmanaged[Stdcall]<nint, uint, uint, nint*, void>)V(ctx, 72))(ctx, 0, 6, cbs);
+            bool ok = true;
+            uint* want = stackalloc uint[6] { 1024, 64, 16, 16, 16, 128 };
+            for(int i = 0; i < 6 && ok; i++)
+            {
+                if(cbs[i] == 0)
+                {
+                    ok = false;
+                    break;
+                }
+                BufferDesc d;
+                ((delegate* unmanaged[Stdcall]<nint, BufferDesc*, void>)V(cbs[i], 10))(cbs[i], &d);
+                ok = d.ByteWidth == want[i] && (i != 0 || (d.Usage == 2 && (d.CpuAccessFlags & 0x10000) != 0));
+            }
+            for(int i = 1; i < 6; i++)
+                Release(cbs[i]);
+            if(!ok)
+            {
+                Release(cbs[0]);
+                return false;
+            }
+            // the camera's buffer as it is (read in place), with the scaling folded in, into Limber's own
+            float* c = stackalloc float[256];
+            Mapped m;
+            int hr = ((delegate* unmanaged[Stdcall]<nint, nint, uint, uint, uint, Mapped*, int>)V(ctx, 14))(ctx, cbs[0], 0, 5, 0, &m);
+            if(hr < 0 || m.Data == null)
+            {
+                _refused++;
+                Release(cbs[0]);
+                return false;
+            }
+            Buffer.MemoryCopy(m.Data, c, 1024, 1024);
+            ((delegate* unmanaged[Stdcall]<nint, nint, uint, void>)V(ctx, 15))(ctx, cbs[0], 0);
+            float k = K;
+            var p = Pivot;
+            var shift = p * (1f - k);          // scale about the pivot: x -> k x + shift
+            var back = p * (1f - 1f / k);      // and back: x -> x / k + back
+            // view (3 rows of 4) at 0 and again at 0x1A0: rows times the scaling
+            for(int which = 0; which < 2; which++)
+                for(int row = 0; row < 3; row++)
+                {
+                    float* r = c + (which == 0 ? 0 : 0x1A0 / 4) + row * 4;
+                    r[3] += r[0] * shift.X + r[1] * shift.Y + r[2] * shift.Z;
+                    r[0] *= k;
+                    r[1] *= k;
+                    r[2] *= k;
+                }
+            // view x projection (4 rows of 4) at 0x60
+            for(int row = 0; row < 4; row++)
+            {
+                float* r = c + 0x60 / 4 + row * 4;
+                r[3] += r[0] * shift.X + r[1] * shift.Y + r[2] * shift.Z;
+                r[0] *= k;
+                r[1] *= k;
+                r[2] *= k;
+            }
+            // the view's inverse (3 rows of 4) at 0x30: the scaling's inverse times the rows
+            for(int row = 0; row < 3; row++)
+            {
+                float* r = c + 0x30 / 4 + row * 4;
+                float b = row == 0 ? back.X : row == 1 ? back.Y : back.Z;
+                r[0] /= k;
+                r[1] /= k;
+                r[2] /= k;
+                r[3] = r[3] / k + b;
+            }
+            // the inverse of view x projection (4 rows of 4) at 0xA0: rows 0-2 = row / k + back * row 3
+            float* last = c + 0xA0 / 4 + 12;
+            for(int row = 0; row < 3; row++)
+            {
+                float* r = c + 0xA0 / 4 + row * 4;
+                float b = row == 0 ? back.X : row == 1 ? back.Y : back.Z;
+                for(int col = 0; col < 4; col++)
+                    r[col] = r[col] / k + b * last[col];
+            }
+            if(_grassCb == 0)
+            {
+                var kernel = FFXIVClientStructs.FFXIV.Client.Graphics.Kernel.Device.Instance();
+                nint device = (nint)kernel->D3D11Forwarder;
+                var bd = new BufferDesc { ByteWidth = 1024, Usage = 2, BindFlags = 4, CpuAccessFlags = 0x10000 };
+                nint made = 0;
+                hr = ((delegate* unmanaged[Stdcall]<nint, BufferDesc*, void*, nint*, int>)V(device, 3))(device, &bd, null, &made);
+                if(hr < 0 || made == 0)
+                {
+                    Error = $"couldn't make the grass's camera buffer ({hr:X8})";
+                    Release(cbs[0]);
+                    return false;
+                }
+                _grassCb = made;
+            }
+            // 4: write, discarding what was there
+            hr = ((delegate* unmanaged[Stdcall]<nint, nint, uint, uint, uint, Mapped*, int>)V(ctx, 14))(ctx, _grassCb, 0, 4, 0, &m);
+            if(hr < 0 || m.Data == null)
+            {
+                Release(cbs[0]);
+                return false;
+            }
+            Buffer.MemoryCopy(c, m.Data, 1024, 1024);
+            ((delegate* unmanaged[Stdcall]<nint, nint, uint, void>)V(ctx, 15))(ctx, _grassCb, 0);
+            nint ours = _grassCb;
+            // VSSetConstantBuffers
+            ((delegate* unmanaged[Stdcall]<nint, uint, uint, nint*, void>)V(ctx, 7))(ctx, 0, 1, &ours);
+            _grassWas = cbs[0]; // (kept until EndGrass puts it back)
+            _grass++;
+            return true;
+        }
+        catch(Exception e)
+        {
+            Error = e.Message;
+            return false;
+        }
+    }
+
+    /// <summary>After the game's draw: the camera's own buffer back.</summary>
+    public static void EndGrass(nint ctx)
+    {
+        nint was = _grassWas;
+        _grassWas = 0;
+        if(was == 0)
+            return;
+        ((delegate* unmanaged[Stdcall]<nint, uint, uint, nint*, void>)V(ctx, 7))(ctx, 0, 1, &was);
+        Release(was);
+    }
+
+    /// <summary>Limber's own buffer let go (plugin unload).</summary>
+    public static void Dispose()
+    {
+        _on = false;
+        Release(_grassCb);
+        _grassCb = 0;
     }
 
     private static void Patch(nint ctx, nint buffer)

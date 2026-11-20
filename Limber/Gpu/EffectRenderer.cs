@@ -1417,7 +1417,10 @@ float4 PsOutline(float4 pos : SV_Position) : SV_Target0
         if(TerrainScan.Active)
             TerrainScan.OnDraw(ctx, count, false);
         if(TerrainScale.On)
+        {
             TerrainScale.OnDraw(ctx);
+            TerrainScale.OnInstancedDraw(ctx, 1);
+        }
         try
         {
             ours = Which(ctx, start, out look, out seeThrough, out live);
@@ -1428,6 +1431,13 @@ float4 PsOutline(float4 pos : SV_Position) : SV_Target0
         catch
         {
             // never stop the game drawing
+        }
+        // (world scale: the grass is drawn through a camera buffer with the scaling in it)
+        if(TerrainScale.On && TerrainScale.BeginGrass(ctx))
+        {
+            _drawIndexed!.Original(ctx, count, start, baseVertex);
+            TerrainScale.EndGrass(ctx);
+            return;
         }
         _drawIndexed!.Original(ctx, count, start, baseVertex);
         if(live)
