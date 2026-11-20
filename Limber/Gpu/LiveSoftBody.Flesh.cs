@@ -36,7 +36,7 @@ public static unsafe partial class LiveSoftBody
         public static float PressEase = 0.06f;      // s: how fast it eases back out
         public static float SteadyRange = 0.002f;   // m: a change this big in a step is followed at once; smaller ones are eased
         public static float SteadyMin = 0.12f;      // the least of a (tiny) change followed in a step
-        public static float BulkDrive = 228f;       // how hard the whole breast is driven toward where its flesh is held (per s²)
+        public static float BulkDrive = 400f;       // how hard the whole breast is driven toward where its flesh is held (per s²)
         public static float BulkReturn = 57f;       // its spring back to the body (per s²)
         public static float BulkDamp = 14f;         // and how fast its swing dies (per s)
         public static float BulkMax = 0.08f;        // m: the furthest the whole breast gives way
@@ -64,11 +64,15 @@ public static unsafe partial class LiveSoftBody
 
     public static volatile bool FleshRecording;
     private static readonly List<FleshStat> FleshLog = new();
+    private static readonly List<string> FleshJumps = new();   // (measuring) the biggest sudden moves, and what made them
 
     public static void FleshLogStart()
     {
         lock (FleshLog)
+        {
             FleshLog.Clear();
+            FleshJumps.Clear();
+        }
         FleshRecording = true;
     }
 
@@ -99,6 +103,9 @@ public static unsafe partial class LiveSoftBody
                 + $"{part.Average(a => a.JitterAvg) * 1000f,5:0.00} {part.Max(a => a.JitterMax) * 1000f,5:0.0} | {part.Average(a => a.VolumeL) * 100f,5:0.0} {part.Average(a => a.VolumeR) * 100f,5:0.0} | "
                 + $"{part.Min(a => a.Gap) * 1000f,5:0.0} | {part.Max(a => a.Close),4} | {part.Max(a => a.Nipple) * 1000f,5:0.0}\n");
         }
+        lock (FleshLog)
+            foreach (var jump in FleshJumps)
+                sb.Append("  jump: ").Append(jump).Append('\n');
         return sb.ToString();
     }
 
@@ -400,9 +407,18 @@ public static unsafe partial class LiveSoftBody
                 var posed = posedAll[mi];
                 var facing = facingAll[mi];
                 var offsets = new Vector3[n];
+                Vector3[]? rawOffsets = measure ? new Vector3[n] : null, smoothOffsets = null;
+                float[]? needs = measure ? new float[n] : null, depths = measure ? new float[n] : null;
                 for (int g = 0; g < n; g++)
-                    offsets[g] = _physics.Steady(mi, g, _physics.Offset(mi, g), tuning.Steadiness);
+                {
+                    var raw = _physics.Offset(mi, g);
+                    if (rawOffsets != null)
+                        rawOffsets[g] = raw;
+                    offsets[g] = _physics.Steady(mi, g, raw, tuning.Steadiness);
+                }
                 SmoothKeepingShape(groups, offsets, (int)MathF.Round(3f * smoothing), 0.3f);
+                if (measure)
+                    smoothOffsets = (Vector3[])offsets.Clone();
                 for (int g = 0; g < n; g++)
                 {
                     var off = offsets[g];
@@ -414,6 +430,11 @@ public static unsafe partial class LiveSoftBody
                         need = Vector3.Dot(at - pressed, facing[g]);
                     }
                     float depth = _physics.Press(mi, g, need, dt, tuning.ImprintDepth);
+                    if (needs != null)
+                    {
+                        needs[g] = need;
+                        depths![g] = depth;
+                    }
                     if (depth > 0f)
                     {
                         off -= facing[g] * depth;
@@ -439,6 +460,11 @@ public static unsafe partial class LiveSoftBody
                         float len = offsets[g].Length();
                         statOffset = MathF.Max(statOffset, len);
                         float change = Vector3.Distance(offsets[g], previous[g]);
+                        if (change > 0.008f)
+                            lock (FleshLog)
+                                if (FleshJumps.Count < 10)
+                                    FleshJumps.Add($"{change * 1000f:0.0} mm at step {FleshLog.Count}: side {grp.Side}, mask {grp.Mask:0.00}, nipple {grp.Nipple:0.00}; particles {rawOffsets![g].Length() * 1000f:0.0}, "
+                                        + $"steadied+smoothed {smoothOffsets![g].Length() * 1000f:0.0}, press need {needs![g] * 1000f:0.0} depth {depths![g] * 1000f:0.0}, shown {len * 1000f:0.0} (was {previous[g].Length() * 1000f:0.0})");
                         if (len > 0.0005f || change > 0.0002f)
                         {
                             statMoved++;
