@@ -36,6 +36,10 @@ public static unsafe partial class LiveSoftBody
         public static float PressEase = 0.06f;      // s: how fast it eases back out
         public static float SteadyRange = 0.002f;   // m: a change this big in a step is followed at once; smaller ones are eased
         public static float SteadyMin = 0.12f;      // the least of a (tiny) change followed in a step
+        public static float BulkDrive = 228f;       // how hard the whole breast is driven toward where its flesh is held (per s²)
+        public static float BulkReturn = 57f;       // its spring back to the body (per s²)
+        public static float BulkDamp = 14f;         // and how fast its swing dies (per s)
+        public static float BulkMax = 0.08f;        // m: the furthest the whole breast gives way
         public static float OwnSideClear = 0.02f;   // m: how far past a collider's side a breast's middle must be to count as "its side"
 
         public static string Describe()

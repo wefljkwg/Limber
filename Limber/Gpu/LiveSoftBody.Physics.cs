@@ -79,6 +79,13 @@ public static unsafe partial class LiveSoftBody
         private readonly Dictionary<Guid, Vector3[]> _side0 = new(); // per collider: the side each particle was on
         private readonly List<(int A, int B)> _pairs = new();
         // Each side's middle (where the body puts it, this frame): a collider never pushes skin out away from it.
+        // The whole breast giving way (its "bulk"): what pushes on a lot of it (a board under it, the other breast, a hand
+        // cupping it) moves all of it, most at the tip and not at all at the chest, instead of only squashing the flesh
+        // where it touches. Each side's bulk follows the average of how far its flesh is held off its place, as a
+        // spring with weight of its own: it gives way gradually, and swings back (and a little past) when let go.
+        private readonly Vector3[] _bulk = new Vector3[Sides], _bulkVelocity = new Vector3[Sides];
+        private readonly Vector3[] _body;   // where the body itself puts each particle (before the bulk moves it)
+        private readonly float[] _lift;     // how much of its side's bulk each particle takes (0 at the chest, 1 furthest from it)
         private readonly Vector3[] _sideCentre = new Vector3[Sides];
         private readonly int[] _sideCount = new int[Sides];
         private bool _started;
@@ -123,6 +130,28 @@ public static unsafe partial class LiveSoftBody
             Array.Fill(_clusterTurn, Quaternion.Identity);
             _x = new Vector3[_n];
             _v = new Vector3[_n];
+            _body = new Vector3[_n];
+            _lift = new float[_n];
+            {
+                // (how far each particle is from the nearest one held to the body, as a share of the furthest on its side)
+                var far = new float[Sides];
+                for (int i = 0; i < _n; i++)
+                {
+                    float best = float.MaxValue;
+                    for (int j = 0; j < _n; j++)
+                        if (_pin[j] >= 0.99f && _side[j] == _side[i])
+                            best = MathF.Min(best, Vector3.DistanceSquared(_rest[i], _rest[j]));
+                    _lift[i] = best == float.MaxValue ? -1f : MathF.Sqrt(best);
+                    if (_side[i] < Sides)
+                        far[_side[i]] = MathF.Max(far[_side[i]], _lift[i]);
+                }
+                for (int i = 0; i < _n; i++)
+                {
+                    float most = _side[i] < Sides ? far[_side[i]] : 0f;
+                    float t = _lift[i] < 0f || most <= 1e-5f ? 0f : Math.Clamp(_lift[i] / most, 0f, 1f);
+                    _lift[i] = t * t * (3f - 2f * t) * (1f - _pin[i]);
+                }
+            }
             _target = new Vector3[_n];
             _before = new Vector3[_n];
             _targetStart = new Vector3[_n];
@@ -519,6 +548,8 @@ public static unsafe partial class LiveSoftBody
         public void Reset()
         {
             _started = false;
+            Array.Clear(_bulk);
+            Array.Clear(_bulkVelocity);
             foreach (var d in Depth)
                 Array.Clear(d);
             foreach (var d in _shown)
@@ -584,6 +615,15 @@ public static unsafe partial class LiveSoftBody
             for (int k = 0; k < Sides; k++)
                 if (_sideCount[k] > 0)
                     _sideCentre[k] /= _sideCount[k];
+            Array.Copy(_target, _body, _n);
+            if (!_started)
+            {
+                Array.Clear(_bulk);
+                Array.Clear(_bulkVelocity);
+            }
+            for (int i = 0; i < _n; i++)
+                if (_side[i] < Sides)
+                    _target[i] += _bulk[_side[i]] * _lift[i];
             bool reset = !_started;
             if (!reset)
                 for (int i = 0; i < _n; i++)
@@ -698,6 +738,38 @@ public static unsafe partial class LiveSoftBody
                     }
                 }
             }
+            // Each side's bulk: toward where its flesh is held, on a spring back to the body.
+            {
+                Span<Vector3> held = stackalloc Vector3[Sides];
+                Span<float> weight = stackalloc float[Sides];
+                held.Clear();
+                weight.Clear();
+                for (int i = 0; i < _n; i++)
+                    if (_side[i] < Sides && _lift[i] > 0f)
+                    {
+                        held[_side[i]] += (_x[i] - _targetEnd[i]) * _lift[i];
+                        weight[_side[i]] += _lift[i];
+                    }
+                for (int k = 0; k < Sides; k++)
+                {
+                    if (weight[k] <= 0f)
+                        continue;
+                    var force = held[k] / weight[k] * FleshTune.BulkDrive - _bulk[k] * FleshTune.BulkReturn - _bulkVelocity[k] * FleshTune.BulkDamp;
+                    _bulkVelocity[k] += force * dt;
+                    _bulk[k] += _bulkVelocity[k] * dt;
+                    float size = _bulk[k].Length();
+                    if (!MathUtil.IsFinite(_bulk[k]) || !MathUtil.IsFinite(_bulkVelocity[k]))
+                    {
+                        _bulk[k] = Vector3.Zero;
+                        _bulkVelocity[k] = Vector3.Zero;
+                    }
+                    else if (size > FleshTune.BulkMax)
+                    {
+                        _bulk[k] *= FleshTune.BulkMax / size;
+                        _bulkVelocity[k] = Vector3.Zero;
+                    }
+                }
+            }
             Array.Copy(_targetEnd, _targetStart, _n);
             for (int k = 0; k < colliders.Length && k < ids.Length; k++)
                 _lastShape[ids[k]] = colliders[k];
@@ -731,7 +803,7 @@ public static unsafe partial class LiveSoftBody
             var (p, w) = Embed[mesh][group];
             var d = Vector3.Zero;
             for (int k = 0; k < p.Length; k++)
-                d += (_x[p[k]] - _target[p[k]]) * w[k];
+                d += (_x[p[k]] - _body[p[k]]) * w[k];
             return d;
         }
 
