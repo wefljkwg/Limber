@@ -95,10 +95,11 @@ public static unsafe class LiveCharacters
         var list = new List<(nint, ushort)>();
         var me = ActorSkeleton.GetObject(0);
         var at = me != null ? new Vector3(me->Position.X, me->Position.Y, me->Position.Z) : Vector3.Zero;
-        // (0-199: the world's characters; 200-439: group pose and added actors, e.g. Brio / Ktisis / Limber's own)
-        for(ushort i = 0; i < 440 && list.Count < 24; i++)
+        // (0-199: the world's characters; above: group pose actors, cutscene actors and actors added by Limber, Brio or
+        // Ktisis, which can sit anywhere in the rest of the object table)
+        for(int i = 0; i < 1000 && list.Count < 24; i++)
         {
-            var go = ActorSkeleton.GetObject(i);
+            var go = ActorSkeleton.GetObject((ushort)i);
             if(go == null || go->DrawObject == null)
                 continue;
             var kind = (byte)go->ObjectKind;
@@ -106,7 +107,7 @@ public static unsafe class LiveCharacters
                 continue;
             if(Vector3.DistanceSquared(new Vector3(go->Position.X, go->Position.Y, go->Position.Z), at) > 30f * 30f)
                 continue;
-            list.Add(((nint)go, i));
+            list.Add(((nint)go, (ushort)i));
         }
         Targets = list;
     }
