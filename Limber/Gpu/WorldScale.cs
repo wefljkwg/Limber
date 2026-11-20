@@ -14,14 +14,16 @@ using SceneDraw = FFXIVClientStructs.FFXIV.Client.Graphics.Scene.DrawObject;
 namespace Limber.Gpu;
 
 /// <summary>
-/// Research: the world made bigger or smaller around the characters (who stay as they are). Not a camera trick: the
-/// scene's own objects (furniture and buildings, terrain, lights, decals) are moved and scaled about a point (the
-/// player's feet), so the game draws, shadows and lights a world that really is that size.
+/// World scale (Camera page): the world made bigger or smaller around the characters, who stay as they are. Not a
+/// camera trick: the scene's own objects (furniture and buildings, terrain, lights, decals, effects) are moved and
+/// scaled about a point (where the player stood when it was turned on), so the game draws, shadows and lights a world
+/// that really is that size. Only on this screen; the game's own collision doesn't change (characters stand where the
+/// floor was). Everything is put back at 1, on a zone change (the objects are gone then) and when Limber unloads.
 ///
 /// Research console:
 ///   scene                     what the scene holds (counts by kind, a few of each)
-///   wscale K [types=...]      everything of those kinds scaled K times about the player (K = 1: put back)
-///                             types: bg, terrain, light, decal, vfx, env, cull, other (default bg,terrain,light,decal)
+///   wscale K [types=...]      the scale set to K (1: put back), for those kinds
+///                             types: bg, terrain, light, decal, vfx, env, cull, other (default bg,terrain,light,decal,vfx)
 /// </summary>
 public static unsafe class WorldScale
 {
@@ -31,11 +33,72 @@ public static unsafe class WorldScale
         public Vector3 Position, Scale;
         public float Range, ShadowFar;
         public Vector3 RangeMin, RangeMax;
+        // what was written last (to see when someone else has placed it since)
+        public Vector3 SetPosition, SetScale;
+        public float SetK;
+        public int Resets;
     }
 
     private static readonly Dictionary<nint, Saved> Originals = new();
+    // Objects something else places all the time (Limber's props on a bone, say): left alone.
+    private static readonly HashSet<nint> Exempt = new();
+    private static HashSet<string> _kinds = ["bg", "terrain", "light", "decal", "vfx"];
     private static Vector3 _pivot;
+    private static ushort _territory;
+    private static int _tick;
+    private static bool _recentre;
+
+    /// <summary>The scale asked for (the Camera page's slider): 1 = the world as it is.</summary>
+    public static float Wanted = 1f;
+    /// <summary>The scale the scene has now.</summary>
     public static float Current = 1f;
+    public static int Count => Originals.Count;
+
+    /// <summary>The pivot moved to where the player stands now (the world put back first).</summary>
+    public static void Recentre() => _recentre = true;
+
+    /// <summary>Once a frame (framework thread).</summary>
+    public static void Update()
+    {
+        try
+        {
+            ushort territory = (ushort)Limber.Plugin.ClientState.TerritoryType;
+            if(territory != _territory)
+            {
+                // a new zone: the old objects are gone (never touched again), and so is the place it was centred on
+                _territory = territory;
+                Originals.Clear();
+                Exempt.Clear();
+                Wanted = 1f;
+                Current = 1f;
+                return;
+            }
+            float k = Math.Clamp(Wanted, 0.05f, 20f);
+            bool on = MathF.Abs(k - 1f) > 1e-3f;
+            if(!on && Originals.Count == 0)
+            {
+                Current = 1f;
+                _recentre = false;
+                if(Exempt.Count > 0)
+                    Exempt.Clear();
+                return;
+            }
+            if(_recentre)
+            {
+                _recentre = false;
+                Sync(1f);
+            }
+            // every frame while it changes; otherwise now and then (objects that load in, or get placed again)
+            bool changed = MathF.Abs(k - Current) > 1e-4f || (on && Originals.Count == 0);
+            if(!changed && ++_tick < 20)
+                return;
+            _tick = 0;
+            Sync(on ? k : 1f);
+        }
+        catch
+        {
+        }
+    }
 
     // Everything under the scene's root, except characters (and what hangs on them: weapons, ornaments).
     private static List<nint> Walk()
@@ -81,12 +144,113 @@ public static unsafe class WorldScale
         _ => "other",
     };
 
+    private static bool Same(Vector3 a, Vector3 b) => Vector3.DistanceSquared(a, b) <= 1e-6f * (1f + b.LengthSquared());
+
+    // The scene brought to scale k about the pivot (1: everything put back and forgotten).
+    private static (int Moved, int Restored) Sync(float k)
+    {
+        bool on = MathF.Abs(k - 1f) > 1e-3f;
+        var all = Walk();
+        var alive = all.ToHashSet();
+        // forget what's gone: never touch a freed object
+        if(Originals.Count > 0)
+            foreach(var gone in Originals.Keys.Where(a => !alive.Contains(a)).ToList())
+                Originals.Remove(gone);
+        if(Exempt.Count > 0)
+            Exempt.RemoveWhere(a => !alive.Contains(a));
+        if(Originals.Count == 0 && on)
+        {
+            var me = Limber.Core.ActorSkeleton.GetObject(0);
+            if(me == null)
+                return (0, 0);
+            _pivot = new Vector3(me->Position.X, me->Position.Y, me->Position.Z);
+        }
+        int moved = 0, restored = 0;
+        foreach(var a in all)
+        {
+            if(Exempt.Contains(a))
+                continue;
+            var o = (SceneObject*)a;
+            var type = o->GetObjectType();
+            bool wanted = on && _kinds.Contains(Kind(type));
+            Vector3 position = o->Position, scale = o->Scale;
+            if(!Originals.TryGetValue(a, out var s))
+            {
+                if(!wanted)
+                    continue;
+                s = new Saved { Type = type, Position = position, Scale = scale, SetK = 1f, SetPosition = position, SetScale = scale };
+                var rl = type == ObjectType.Light ? ((SceneLight*)a)->RenderLight : null;
+                if(rl != null)
+                {
+                    s.Range = rl->Range;
+                    s.ShadowFar = rl->ShadowPlaneFar;
+                    s.RangeMin = rl->MaxRange.Min;
+                    s.RangeMax = rl->MaxRange.Max;
+                }
+                Originals[a] = s;
+            }
+            else if(!Same(position, s.SetPosition) || !Same(scale, s.SetScale))
+            {
+                // Someone placed it since (the game, or Limber's own props): where it is now is its real place. Placed
+                // again and again (a prop on a bone, placed every frame): left alone from here on.
+                if(++s.Resets >= 3)
+                {
+                    Originals.Remove(a);
+                    Exempt.Add(a);
+                    continue;
+                }
+                s.Position = position;
+                s.Scale = scale;
+            }
+            else
+            {
+                s.Resets = 0;
+                if(wanted && MathF.Abs(s.SetK - k) < 1e-5f)
+                    continue; // already there
+            }
+            float f = wanted ? k : 1f;
+            o->Position = _pivot + (s.Position - _pivot) * f;
+            o->Scale = s.Scale * f;
+            var l = type == ObjectType.Light ? ((SceneLight*)a)->RenderLight : null;
+            if(l != null && s.Range > 0f)
+            {
+                l->Range = s.Range * f;
+                l->ShadowPlaneFar = s.ShadowFar * f;
+                // (the game's "no limit" box stays as it is)
+                if(s.RangeMax.X < 9999f)
+                {
+                    l->MaxRange.Min = s.RangeMin * f;
+                    l->MaxRange.Max = s.RangeMax * f;
+                }
+            }
+            // (transform changed; only where that field is known to be the flags: lights and effects keep something
+            // else there)
+            if(type == ObjectType.BgObject)
+                o->ObjectFlags |= 2;
+            var d = (SceneDraw*)a;
+            d->UpdateTransforms(false);
+            d->UpdateCulling();
+            s.SetPosition = o->Position;
+            s.SetScale = o->Scale;
+            s.SetK = f;
+            if(wanted)
+                moved++;
+            else
+            {
+                Originals.Remove(a);
+                restored++;
+            }
+        }
+        Current = Originals.Count > 0 ? k : 1f;
+        return (moved, restored);
+    }
+
     private static string V3(Vector3 v) => string.Create(CultureInfo.InvariantCulture, $"({v.X:0.##} {v.Y:0.##} {v.Z:0.##})");
 
     public static string Describe()
     {
         var all = Walk();
-        var sb = new StringBuilder($"  {all.Count} scene objects (characters left out); scaled now: {Current:0.###} ({Originals.Count} moved)\n");
+        var sb = new StringBuilder($"  {all.Count} scene objects (characters left out); scaled now: {Current:0.###} ({Originals.Count} moved, {Exempt.Count} left alone)\n");
         foreach(var g in all.GroupBy(a => ((SceneObject*)a)->GetObjectType()).OrderBy(g => g.Key))
         {
             sb.Append($"  {g.Key} ({Kind(g.Key)}): {g.Count()}\n");
@@ -114,86 +278,28 @@ public static unsafe class WorldScale
     /// <summary>Console: "wscale K [types=bg,terrain,...]".</summary>
     public static string Apply(string[] args)
     {
-        if(args.Length < 1 || !float.TryParse(args[0], NumberStyles.Float, CultureInfo.InvariantCulture, out float k) || k < 0.01f || k > 100f)
-            return "wscale needs a scale (0.01..100)";
-        var kinds = new HashSet<string> { "bg", "terrain", "light", "decal" };
+        if(args.Length < 1 || !float.TryParse(args[0], NumberStyles.Float, CultureInfo.InvariantCulture, out float k) || k < 0.05f || k > 20f)
+            return "  wscale needs a scale (0.05..20)";
         foreach(var a in args.Skip(1))
             if(a.StartsWith("types=", StringComparison.OrdinalIgnoreCase))
-                kinds = a[6..].Split(',', StringSplitOptions.RemoveEmptyEntries).Select(x => x.ToLowerInvariant()).ToHashSet();
-        var all = Walk();
-        var alive = all.ToHashSet();
-        // forget what's gone (a zone change): never touch a freed object
-        foreach(var gone in Originals.Keys.Where(a => !alive.Contains(a)).ToList())
-            Originals.Remove(gone);
-        if(Originals.Count == 0)
-        {
-            var me = Limber.Core.ActorSkeleton.GetObject(0);
-            if(me == null)
-                return "no player";
-            _pivot = new Vector3(me->Position.X, me->Position.Y, me->Position.Z);
-        }
-        int moved = 0, restored = 0;
-        foreach(var a in all)
-        {
-            var o = (SceneObject*)a;
-            var type = o->GetObjectType();
-            bool wanted = kinds.Contains(Kind(type)) && MathF.Abs(k - 1f) > 1e-4f;
-            if(!Originals.TryGetValue(a, out var s))
             {
-                if(!wanted)
-                    continue;
-                s = new Saved { Type = type, Position = o->Position, Scale = o->Scale };
-                var rl = type == ObjectType.Light ? ((SceneLight*)a)->RenderLight : null;
-                if(rl != null)
-                {
-                    s.Range = rl->Range;
-                    s.ShadowFar = rl->ShadowPlaneFar;
-                    s.RangeMin = rl->MaxRange.Min;
-                    s.RangeMax = rl->MaxRange.Max;
-                }
-                Originals[a] = s;
+                // other kinds: put back first
+                Sync(1f);
+                _kinds = a[6..].Split(',', StringSplitOptions.RemoveEmptyEntries).Select(x => x.ToLowerInvariant()).ToHashSet();
             }
-            float f = wanted ? k : 1f;
-            o->Position = _pivot + (s.Position - _pivot) * f;
-            o->Scale = s.Scale * f;
-            var l = type == ObjectType.Light ? ((SceneLight*)a)->RenderLight : null;
-            if(l != null && s.Range > 0f)
-            {
-                l->Range = s.Range * f;
-                l->ShadowPlaneFar = s.ShadowFar * f;
-                // (the game's "no limit" box stays as it is)
-                if(s.RangeMax.X < 9999f)
-                {
-                    l->MaxRange.Min = s.RangeMin * f;
-                    l->MaxRange.Max = s.RangeMax * f;
-                }
-            }
-            // (transform changed; only where that field is known to be the flags: lights and effects keep something
-            // else there)
-            if(type == ObjectType.BgObject)
-                o->ObjectFlags |= 2;
-            var d = (SceneDraw*)a;
-            d->UpdateTransforms(false);
-            d->UpdateCulling();
-            if(wanted)
-                moved++;
-            else
-            {
-                Originals.Remove(a);
-                restored++;
-            }
-        }
-        Current = Originals.Count > 0 ? k : 1f;
-        return string.Create(CultureInfo.InvariantCulture, $"  scaled {moved} objects {k:0.###}x about {V3(_pivot)}, put back {restored} ({string.Join(",", kinds)})");
+        Wanted = k;
+        var (moved, restored) = Sync(k);
+        return string.Create(CultureInfo.InvariantCulture, $"  scaled {moved} objects {k:0.###}x about {V3(_pivot)}, put back {restored}, {Exempt.Count} left alone ({string.Join(",", _kinds)})");
     }
 
     /// <summary>Everything put back (plugin unload).</summary>
     public static void Reset()
     {
+        Wanted = 1f;
         if(Originals.Count > 0)
             try
             {
-                Apply(["1"]);
+                Sync(1f);
             }
             catch
             {

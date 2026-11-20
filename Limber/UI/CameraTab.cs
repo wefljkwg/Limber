@@ -242,7 +242,37 @@ public sealed class CameraTab
             _config.Save();
         }
 
+        DrawWorldScale();
         DrawRig();
+    }
+
+    // ---- World scale: the world bigger or smaller around the characters
+
+    private void DrawWorldScale()
+    {
+        ImGui.Spacing();
+        ImGui.Separator();
+        if(!ImGui.CollapsingHeader("World scale###cam_world_scale"))
+            return;
+        ImGui.TextWrapped("Makes the world around your characters bigger or smaller (they stay as they are): buildings, furniture, the ground, lights and effects, about the spot where you stand when you first move the slider. Only on your screen.");
+        float k = Limber.Gpu.WorldScale.Wanted;
+        ImGui.SetNextItemWidth(Limber.UI.Fit.Label(220f * ImGuiHelpers.GlobalScale));
+        if(ImGui.SliderFloat("World scale###world_scale", ref k, 0.1f, 10f, "%.2fx", ImGuiSliderFlags.Logarithmic))
+            Limber.Gpu.WorldScale.Wanted = Math.Clamp(k, 0.1f, 10f);
+        Tooltip("1x: the world as it is. Higher: a bigger world (your characters look small in it). Lower: a smaller world (they look like giants). Ctrl+click to type. Right-click: back to 1x.");
+        if(ImGui.IsItemClicked(ImGuiMouseButton.Right))
+            Limber.Gpu.WorldScale.Wanted = 1f;
+        ImGui.SameLine();
+        if(ImGui.Button("Put back###world_scale_reset"))
+            Limber.Gpu.WorldScale.Wanted = 1f;
+        Tooltip("The world as it is (1x).");
+        ImGui.SameLine();
+        if(ImGui.Button("Centre on me###world_scale_centre"))
+            Limber.Gpu.WorldScale.Recentre();
+        Tooltip("The world is scaled about where your character stands now (it's put back and scaled again from here).");
+        if(Limber.Gpu.WorldScale.Count > 0)
+            ImGui.TextDisabled($"{Limber.Gpu.WorldScale.Count} things in the scene scaled {Limber.Gpu.WorldScale.Current:0.##}x");
+        ImGui.TextDisabled("Characters still stand and walk where the floor really is, so away from the centre they float or sink:\nbest for posing in one spot. Goes back to 1x when you change zone or Limber reloads.");
     }
 
     // ---- Camera props and monitors

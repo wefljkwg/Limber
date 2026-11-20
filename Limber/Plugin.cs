@@ -778,6 +778,7 @@ public sealed class Plugin : IDalamudPlugin
                 _shaders.Update(here && _config.PluginEnabled);
                 Limber.Rig.CameraRig.Update(here && _config.PluginEnabled, framework.UpdateDelta.TotalSeconds);
                 Limber.Gpu.CollisionLab.Update();
+                Limber.Gpu.WorldScale.Update();
                 _steam.Update(here && _config.PluginEnabled, framework.UpdateDelta.TotalSeconds);
                 _engineLayer.Update(here && _config.ShowEngineLayerTab, framework.UpdateDelta.TotalSeconds, _selection.Actor.IsSet ? _selection.Actor.Address : 0);
             }
