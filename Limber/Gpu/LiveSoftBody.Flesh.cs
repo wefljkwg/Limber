@@ -534,7 +534,7 @@ public static unsafe partial class LiveSoftBody
                         float shownShare = SmoothStep(grp.Mask / 0.5f);
                         float len = offsets[g].Length() * shownShare;
                         statOffset = MathF.Max(statOffset, len);
-                        if (grp.Mask > 0.5f)
+                        if (grp.Mask > 0.5f && grp.Nipple <= 0f)
                             statSlide = MathF.Max(statSlide, (offsets[g] - facing[g] * Vector3.Dot(offsets[g], facing[g])).Length());
                         float change = Vector3.Distance(offsets[g], previous[g]) * shownShare;
                         if (change > 0.008f)
