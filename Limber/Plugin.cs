@@ -1378,6 +1378,7 @@ public sealed class Plugin : IDalamudPlugin
         try { Limber.Gpu.SteamRenderer.Dispose(); } catch { }
         try { Limber.Gpu.EffectRenderer.Dispose(); } catch { }
         try { Limber.Gpu.WorldPass.Dispose(); } catch { }
+        try { Limber.Gpu.WorldScale.Reset(); } catch { }
         try { Limber.Gpu.LiveCharacters.Dispose(); } catch { }
         try { Limber.Gpu.ViewExperiment.Dispose(); } catch { }
         try { Limber.Gpu.MonitorRenderer.Dispose(); Limber.Rig.CameraControl.SetGrab(null, 0f); } catch { }

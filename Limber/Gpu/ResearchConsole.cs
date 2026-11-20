@@ -248,6 +248,12 @@ public static unsafe class ResearchConsole
                 _labWait = 0;
                 return true;
             }
+            case "scene":
+                Out(WorldScale.Describe());
+                return false;
+            case "wscale":
+                Out(WorldScale.Apply(parts.Skip(1).ToArray()));
+                return true;
             case "chars":
                 Out(LiveCharacters.Describe());
                 return false;
