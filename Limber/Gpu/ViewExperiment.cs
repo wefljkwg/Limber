@@ -151,6 +151,7 @@ public static unsafe class ViewExperiment
         {
             ResearchConsole.ApplyWrites();
             LiveCharacters.OnRender();
+            TerrainScale.OnRender();
         }
         catch
         {

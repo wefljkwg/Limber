@@ -77,6 +77,22 @@ public static unsafe class WorldScale
     /// <summary>Once a frame (framework thread).</summary>
     public static void Update()
     {
+        UpdateScene();
+        // the terrain: scaled where it's drawn (it has no place of its own to change)
+        try
+        {
+            TerrainScale.Set(Current, _pivot, MathF.Abs(Current - 1f) > 1e-3f ? _tileWidth : 0f);
+        }
+        catch
+        {
+        }
+    }
+
+    // The terrain plates' width here (0: no terrain), found on the scene walk.
+    private static float _tileWidth;
+
+    private static void UpdateScene()
+    {
         try
         {
             ushort territory = (ushort)Limber.Plugin.ClientState.TerritoryType;
@@ -88,6 +104,7 @@ public static unsafe class WorldScale
                 Exempt.Clear();
                 Wanted = 1f;
                 Current = 1f;
+                _tileWidth = 0f;
                 return;
             }
             float k = Math.Clamp(Wanted, 0.05f, 20f);
@@ -192,12 +209,21 @@ public static unsafe class WorldScale
             _pivot = new Vector3(me->Position.X, me->Position.Y, me->Position.Z);
         }
         int moved = 0, restored = 0;
+        float tile = 0f;
         foreach(var a in all)
         {
             if(Exempt.Contains(a))
                 continue;
             var o = (SceneObject*)a;
             var type = o->GetObjectType();
+            if(type == ObjectType.Terrain && tile == 0f)
+            {
+                // (its first plate's width: +0xA4 how many plates, +0xB0 the list; a plate's width at +0x38)
+                uint plates = *(uint*)(a + 0xA4);
+                nint* list = *(nint**)(a + 0xB0);
+                if(plates > 0 && list != null && list[0] != 0)
+                    tile = *(ushort*)(list[0] + 0x38);
+            }
             bool wanted = on && _kinds.Contains(Kind(type));
             bool ready = Ready(o, type);
             Vector3 position = o->Position, scale = o->Scale;
@@ -272,6 +298,7 @@ public static unsafe class WorldScale
                 restored++;
             }
         }
+        _tileWidth = tile;
         Current = Originals.Count > 0 ? k : 1f;
         return (moved, restored);
     }
@@ -327,6 +354,13 @@ public static unsafe class WorldScale
     public static void Reset()
     {
         Wanted = 1f;
+        try
+        {
+            TerrainScale.Set(1f, _pivot, 0f);
+        }
+        catch
+        {
+        }
         if(Originals.Count > 0)
             try
             {

@@ -1406,6 +1406,8 @@ float4 PsOutline(float4 pos : SV_Position) : SV_Target0
         bool seeThrough = false, ours = false, live = false;
         if(TerrainScan.Active)
             TerrainScan.OnDraw(ctx, count, false);
+        if(TerrainScale.On)
+            TerrainScale.OnDraw(ctx);
         try
         {
             ours = Which(ctx, start, out look, out seeThrough, out live);
@@ -1449,6 +1451,8 @@ float4 PsOutline(float4 pos : SV_Position) : SV_Target0
         bool seeThrough = false, ours = false, live = false;
         if(TerrainScan.Active)
             TerrainScan.OnDraw(ctx, count, true);
+        if(TerrainScale.On)
+            TerrainScale.OnDraw(ctx);
         try
         {
             ours = Which(ctx, start, out look, out seeThrough, out live);

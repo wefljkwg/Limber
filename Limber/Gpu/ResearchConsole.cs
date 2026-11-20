@@ -261,6 +261,9 @@ public static unsafe class ResearchConsole
                 _labWait = 0;
                 return true;
             }
+            case "tstat":
+                Out(TerrainScale.Describe());
+                return false;
             case "terrainscan":
                 TerrainScan.Start(parts.Length > 1 ? float.Parse(parts[1], CultureInfo.InvariantCulture) : 128f);
                 _scanAsked = true;

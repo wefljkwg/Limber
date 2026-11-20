@@ -1,0 +1,201 @@
+using System;
+using System.Globalization;
+using System.Numerics;
+using System.Runtime.InteropServices;
+
+namespace Limber.Gpu;
+
+/// <summary>
+/// World scale for the terrain. The terrain's plates have no place or size of their own to change (only a square on
+/// a grid), so this works where they're drawn: each plate's draw gets a "world x view" matrix (3 rows of 4, in a small
+/// dynamic constant buffer on the vertex shader's slot 1 or 2), which is rewritten just before the draw as if the
+/// plate had been scaled about the pivot.
+///
+/// A terrain draw is known by its matrix: the camera's own turn (a plate isn't turned or sized), and a place that
+/// comes out on the terrain's grid at height 0 once the camera is taken back out. The buffer is mapped without
+/// discarding (Direct3D 11.1), read, checked and rewritten in place; a draw that doesn't check out is left alone, and
+/// once rewritten it no longer checks out, so nothing is scaled twice. The game writes it afresh for every frame.
+/// Passes drawn from another camera (the shadow maps) don't match and stay as they are.
+/// </summary>
+public static unsafe class TerrainScale
+{
+    /// <summary>The scale (1: off) and the point it's about; set by WorldScale.</summary>
+    public static volatile float K = 1f;
+    public static Vector3 Pivot;
+    private static volatile bool _on;
+    private static float _tile = 128f;
+
+    // The main camera's last few view matrices (the draws can run a frame or more behind the game).
+    private static readonly Matrix4x4[] Views = new Matrix4x4[8];
+    private static int _viewAt, _viewCount;
+    private static readonly object ViewLock = new();
+
+    // This frame so far / last frame: draws looked at, buffers mapped, maps refused, terrain draws rewritten.
+    private static int _looked, _mapped, _refused, _patched;
+    public static int LastLooked, LastMapped, LastRefused, LastPatched;
+    public static string Error = "";
+
+    public static bool On => _on;
+
+    /// <summary>Framework thread: on with this scale about this point (and the plates' tile width), or off.</summary>
+    public static void Set(float k, Vector3 pivot, float tile)
+    {
+        bool on = MathF.Abs(k - 1f) > 1e-3f && tile > 1f;
+        Pivot = pivot;
+        K = k;
+        if(tile > 1f)
+            _tile = tile;
+        if(on == _on)
+            return;
+        _on = on;
+        if(on)
+            ViewExperiment.EnsureRenderHook();
+        EffectRenderer.WatchDraws(on);
+        if(!on)
+            LastLooked = LastMapped = LastRefused = LastPatched = 0;
+    }
+
+    /// <summary>The game's render function, before it draws: this frame's camera.</summary>
+    public static void OnRender()
+    {
+        if(!_on)
+            return;
+        var cm = FFXIVClientStructs.FFXIV.Client.Graphics.Scene.CameraManager.Instance();
+        if(cm == null || cm->CurrentCamera == null || cm->CurrentCamera->RenderCamera == null)
+            return;
+        var view = *(Matrix4x4*)((nint)cm->CurrentCamera->RenderCamera + 0x10);
+        lock(ViewLock)
+        {
+            Views[_viewAt] = view;
+            _viewAt = (_viewAt + 1) % Views.Length;
+            if(_viewCount < Views.Length)
+                _viewCount++;
+        }
+        LastLooked = _looked;
+        LastMapped = _mapped;
+        LastRefused = _refused;
+        LastPatched = _patched;
+        _looked = _mapped = _refused = _patched = 0;
+    }
+
+    public static string Describe() => string.Create(CultureInfo.InvariantCulture,
+        $"  terrain scale {(_on ? "on" : "off")} {K:0.###}x about ({Pivot.X:0.#} {Pivot.Y:0.#} {Pivot.Z:0.#}), tile {_tile:0}; last frame: {LastLooked} draws looked at, {LastMapped} buffers read, {LastRefused} couldn't be, {LastPatched} terrain draws rewritten; {Error}");
+
+    private static nint V(nint obj, int index) => ((nint*)*(nint*)obj)[index];
+
+    private static void Release(nint obj)
+    {
+        if(obj != 0)
+            ((delegate* unmanaged[Stdcall]<nint, uint>)V(obj, 2))(obj);
+    }
+
+    [StructLayout(LayoutKind.Sequential)]
+    private struct BufferDesc
+    {
+        public uint ByteWidth, Usage, BindFlags, CpuAccessFlags, MiscFlags, StructureByteStride;
+    }
+
+    [StructLayout(LayoutKind.Sequential)]
+    private struct Mapped
+    {
+        public void* Data;
+        public uint RowPitch, DepthPitch;
+    }
+
+    private static bool OnGrid(float t)
+    {
+        float m = (MathF.Abs(t) - _tile * 0.5f) / _tile;
+        return MathF.Abs(m - MathF.Round(m)) < 0.0008f;
+    }
+
+    /// <summary>From the draw hooks, before the game's draw.</summary>
+    public static void OnDraw(nint ctx)
+    {
+        if(!_on)
+            return;
+        _looked++;
+        try
+        {
+            nint* cbs = stackalloc nint[2];
+            ((delegate* unmanaged[Stdcall]<nint, uint, uint, nint*, void>)V(ctx, 72))(ctx, 1, 2, cbs);
+            for(int i = 0; i < 2; i++)
+            {
+                if(cbs[i] == 0)
+                    continue;
+                try
+                {
+                    Patch(ctx, cbs[i]);
+                }
+                finally
+                {
+                    Release(cbs[i]);
+                }
+            }
+        }
+        catch(Exception e)
+        {
+            Error = e.Message;
+        }
+    }
+
+    private static void Patch(nint ctx, nint buffer)
+    {
+        BufferDesc d;
+        ((delegate* unmanaged[Stdcall]<nint, BufferDesc*, void>)V(buffer, 10))(buffer, &d);
+        // (the two kinds seen: 128 and 64 bytes, dynamic, written by the CPU)
+        if(d.Usage != 2 || (d.ByteWidth != 128 && d.ByteWidth != 64) || (d.CpuAccessFlags & 0x10000) == 0)
+            return;
+        Mapped m;
+        // 5: write, nothing discarded (what's there stays)
+        int hr = ((delegate* unmanaged[Stdcall]<nint, nint, uint, uint, uint, Mapped*, int>)V(ctx, 14))(ctx, buffer, 0, 5, 0, &m);
+        if(hr < 0 || m.Data == null)
+        {
+            _refused++;
+            return;
+        }
+        try
+        {
+            _mapped++;
+            float* f = (float*)m.Data;
+            // rows (r00 r01 r02 tx)(r10 r11 r12 ty)(r20 r21 r22 tz): the camera's own turn?
+            Matrix4x4 view = default;
+            bool found = false;
+            lock(ViewLock)
+                for(int i = 0; i < _viewCount && !found; i++)
+                {
+                    var v = Views[(_viewAt - 1 - i + Views.Length * 2) % Views.Length];
+                    const float e = 2e-4f;
+                    if(MathF.Abs(f[0] - v.M11) < e && MathF.Abs(f[1] - v.M21) < e && MathF.Abs(f[2] - v.M31) < e
+                        && MathF.Abs(f[4] - v.M12) < e && MathF.Abs(f[5] - v.M22) < e && MathF.Abs(f[6] - v.M32) < e
+                        && MathF.Abs(f[8] - v.M13) < e && MathF.Abs(f[9] - v.M23) < e && MathF.Abs(f[10] - v.M33) < e)
+                    {
+                        view = v;
+                        found = true;
+                    }
+                }
+            if(!found)
+                return;
+            // its place in the world: the camera taken back out
+            float d0 = f[3] - view.M41, d1 = f[7] - view.M42, d2 = f[11] - view.M43;
+            var w = new Vector3(f[0] * d0 + f[4] * d1 + f[8] * d2, f[1] * d0 + f[5] * d1 + f[9] * d2, f[2] * d0 + f[6] * d1 + f[10] * d2);
+            if(MathF.Abs(w.Y) > 0.05f || !OnGrid(w.X) || !OnGrid(w.Z))
+                return;
+            float k = K;
+            var moved = Pivot + (w - Pivot) * k;
+            float t0 = f[0] * moved.X + f[1] * moved.Y + f[2] * moved.Z + view.M41;
+            float t1 = f[4] * moved.X + f[5] * moved.Y + f[6] * moved.Z + view.M42;
+            float t2 = f[8] * moved.X + f[9] * moved.Y + f[10] * moved.Z + view.M43;
+            for(int row = 0; row < 3; row++)
+                for(int col = 0; col < 3; col++)
+                    f[row * 4 + col] *= k;
+            f[3] = t0;
+            f[7] = t1;
+            f[11] = t2;
+            _patched++;
+        }
+        finally
+        {
+            ((delegate* unmanaged[Stdcall]<nint, nint, uint, void>)V(ctx, 15))(ctx, buffer, 0);
+        }
+    }
+}
