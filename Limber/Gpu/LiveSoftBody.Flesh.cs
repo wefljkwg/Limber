@@ -40,7 +40,7 @@ public static unsafe partial class LiveSoftBody
         public static float BulkReturn = 57f;       // its spring back to the body (per s²)
         public static float BulkDamp = 9f;          // and how fast its swing dies (per s)
         public static float BulkMax = 0.08f;        // m: the furthest the whole breast gives way
-        public static float TipPart = 1f;           // how much skin ahead of a capsule's tip is parted to its own side (0: pushed straight ahead)
+        public static float TipPart = 0f;           // how much skin ahead of a capsule's tip is parted to its own side (0: pushed straight ahead)
         public static float OwnSideClear = 0.02f;   // m: how far past a collider's side a breast's middle must be to count as "its side"
 
         public static string Describe()
@@ -126,6 +126,7 @@ public static unsafe partial class LiveSoftBody
         private volatile Vector3[]?[]? _offsets; // per mesh, per point (posed model space): the last step's
         private volatile Vector3[]?[]? _normals; // per mesh, per point: how its (unit) normal changed, posed model space
         private long _ticks;
+        private Vector3[][]? _rawBefore;        // (measuring) last step's particle offsets, per mesh per surface point
         private Vector3[][]? _previous;         // (measuring) last step's offsets, per mesh per surface point
         /// <summary>The breasts' middle and size where the body has them (model space), last step.</summary>
         public Vector3 Centre;
@@ -524,8 +525,8 @@ public static unsafe partial class LiveSoftBody
                         float change = Vector3.Distance(offsets[g], previous[g]) * shownShare;
                         if (change > 0.008f)
                             lock (FleshLog)
-                                if (FleshJumps.Count < 10)
-                                    FleshJumps.Add($"{change * 1000f:0.0} mm at step {FleshLog.Count}: side {grp.Side}, mask {grp.Mask:0.00}, nipple {grp.Nipple:0.00}; particles {rawOffsets![g].Length() * 1000f:0.0}, "
+                                if (FleshJumps.Count < 10 && FleshLog.Count > 40)
+                                    FleshJumps.Add($"{change * 1000f:0.0} mm at step {FleshLog.Count}: side {grp.Side}, mask {grp.Mask:0.00}, nipple {grp.Nipple:0.00}, at ({posed[g].X * 100f:0.0} {posed[g].Y * 100f:0.0} {posed[g].Z * 100f:0.0}) cm, raw was {(_rawBefore != null && _rawBefore.Length > mi && _rawBefore[mi] != null && g < _rawBefore[mi].Length ? _rawBefore[mi][g].Length() * 1000f : -1f):0.0}; particles {rawOffsets![g].Length() * 1000f:0.0}, "
                                         + $"steadied+smoothed {smoothOffsets![g].Length() * 1000f:0.0}, press need {needs![g] * 1000f:0.0} depth {depths![g] * 1000f:0.0}, shown {len * 1000f:0.0} (was {previous[g].Length() * 1000f:0.0})");
                         if (len > 0.0005f || change > 0.0002f)
                         {
@@ -552,6 +553,8 @@ public static unsafe partial class LiveSoftBody
                         }
                         previous[g] = offsets[g];
                     }
+                    _rawBefore ??= new Vector3[_meshes.Length][];
+                    _rawBefore[mi] = rawOffsets!;
                     for (int g = 0; g < n; g++)
                     {
                         if (groups[g].Side != 0 || groups[g].Mask <= 0.5f)
