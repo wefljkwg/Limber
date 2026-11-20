@@ -357,6 +357,9 @@ public static unsafe class ResearchConsole
                     + $"particles {LiveSoftBody.PhysicsParticles}, touched {LiveSoftBody.LastTouched}, auto start {LiveSoftBody.Settings().AutoStart}, "
                     + $"physics {LiveSoftBody.UsePhysics}; status: {LiveSoftBody.AutoStatus}; last error: {LiveSoftBody.LastError}");
                 return false;
+            case "flesh":
+                Out(LiveRig.DescribeFlesh());
+                return false;
             case "labstop":
                 CollisionLab.Stop();
                 return false;

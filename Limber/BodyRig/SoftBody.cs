@@ -1036,6 +1036,10 @@ public sealed unsafe class SoftBody
         // Only props with "Bone collision" on push the bones (the live mesh has its own, "Mesh collision").
         _props = _col.Props ? Array.FindAll(Props() ?? Array.Empty<PropWorld>(), p => p.Bones && !Skip(p)) : Array.Empty<PropWorld>();
         _propsSeen = Math.Max(_propsSeen, _props.Length);
+        // The soft body on the skin itself (the live rig's, LiveSoftBody.Flesh) takes colliders on the breasts: the bones
+        // leave them to it (both at once, the bones moved the whole breast away before the skin was touched).
+        if (_part == RigParts.Breasts && Limber.Gpu.LiveRig.FleshOn(self))
+            _props = Array.Empty<PropWorld>();
         _boneStrength = Math.Clamp(BoneStrength(), 0f, 1f);
         if (_boneStrength <= 0f)
             _props = Array.Empty<PropWorld>();

@@ -86,6 +86,7 @@ public static unsafe class LiveRig
         public Plan? From;                         // (resculpted: the plan it was made from)
         public SkinSurface? Surface;               // the skin the clothing is wrapped onto (null: none)
         public Limber.Rig.Bulge.Marks? Marks;      // the belly's landmarks at rest (for the stomach bulge)
+        public LiveSoftBody.Flesh? Flesh;          // the soft body on the breasts' skin (null: none)
     }
 
     // The detail sliders' sculpts on one model: every vertex they move, and its terms (see BodyShapeBuild.SculptTerm).
@@ -140,9 +141,17 @@ public static unsafe class LiveRig
         // into a smaller breast, floating off a bigger one): it's kept as it was instead.
         public Vector3[] Offset = [];
         public float[] Follow = [];
+        // The breasts' skin, for the soft body on it (LiveSoftBody.Flesh): how much of each vertex is breast, which
+        // (0 left, 1 right, -1 neither), the mesh's triangles (in these vertices' numbers), and which of the soft
+        // body's meshes this is (-1: none).
+        public float[] FleshMask = [];
+        public sbyte[] FleshSide = [];
+        public int[] FleshTriangles = [];
+        public int FleshIndex = -1;
 
         public MeshPlan With(Vector3[] rest) => new()
         {
+            FleshMask = FleshMask, FleshSide = FleshSide, FleshTriangles = FleshTriangles, FleshIndex = FleshIndex,
             Layout = Layout, Vertex = Vertex, Rest = rest, Normal = Normal, Start = Start, Mid = Mid, Slot = Slot, Weight = Weight,
             Ranges = Ranges, Share = Share, Grad = Grad, Orig = Orig, SculptIndex = SculptIndex, Offset = Offset, Follow = Follow,
         };
@@ -204,7 +213,7 @@ public static unsafe class LiveRig
         {
             Info = plan.Info, Rig = plan.Rig, RealBone = plan.RealBone, VirtualBone = plan.VirtualBone, RestInverse = plan.RestInverse,
             Models = models, Report = plan.Report, SculptKeys = plan.SculptKeys, SculptMin = plan.SculptMin, SculptMax = plan.SculptMax,
-            SculptValues = values, From = plan.From ?? plan, Surface = plan.Surface, Marks = plan.Marks,
+            SculptValues = values, From = plan.From ?? plan, Surface = plan.Surface, Marks = plan.Marks, Flesh = plan.Flesh,
         };
     }
 
@@ -238,6 +247,24 @@ public static unsafe class LiveRig
         public Vector3[]? Surface;   // the skin surface's points where this frame's bones put them (made when first needed)
         public Shape[] Colliders = [];  // colliders with Mesh collision on, in model space, each its strength thick
         public Limber.Rig.Bulge.Now? Bulge; // the stomach bulge this frame (null: none)
+        public LiveSoftBody.Flesh? Flesh;   // the soft body on the breasts' skin, if it's on
+    }
+
+    /// <summary>The soft body on this character's own skin takes colliders on the breasts (the lattice's bones leave
+    /// them to it).</summary>
+    public static bool FleshOn(nint address) => LiveSoftBody.UsePhysics && Limber.Koi.Safety.AdultAllowed(address) && People.TryGetValue(address, out var p) && p.Plan?.Flesh != null;
+
+    /// <summary>What the soft body on the skin is doing, for the research console.</summary>
+    public static string DescribeFlesh()
+    {
+        var sb = new System.Text.StringBuilder();
+        foreach (var (address, p) in People)
+        {
+            var f = p.Plan?.Flesh;
+            sb.Append($"  {address:X}: ").Append(f == null ? "no soft body on the skin" : $"{f.Particles} particles, {(f.Active ? "awake" : "asleep")}, "
+                + $"{f.Touched} points touched, {f.Milliseconds:0.0} ms a step{(f.Error.Length > 0 ? ", error: " + f.Error : "")}").Append('\n');
+        }
+        return sb.Length == 0 ? "  the live rig has nobody\n" : sb.ToString();
     }
 
     /// <summary>Colliders (Devices) in the world, this frame (set by the plugin).</summary>
@@ -379,7 +406,45 @@ public static unsafe class LiveRig
         catch
         {
         }
-        person.Snapshot = new Snapshot { Plan = plan, Skin = skin, Colliders = colliders.ToArray(), Bulge = BulgeNow(person, plan, sk, now) };
+        // The soft body on the breasts' skin: this frame's bones and every collider that touches skin or bones.
+        var flesh = plan.Flesh;
+        if (flesh != null && (!LiveSoftBody.UsePhysics || !Limber.Koi.Safety.AdultAllowed(person.Address)))
+        {
+            flesh.Rest();
+            flesh = null;
+        }
+        if (flesh != null)
+            try
+            {
+                var shapes = new List<Shape>();
+                var ids = new List<Guid>();
+                var own = new List<float>();
+                var cling = new List<float>();
+                var share = new List<float>();
+                float rootScale = MathF.Max(sk.RootScale.Y, 0.01f);
+                var worldToModel = sk.WorldToModel;
+                foreach (var prop in Props() ?? Array.Empty<PropWorld>())
+                {
+                    float strength = MathF.Max(prop.Mesh ? prop.MeshStrength : 0f, prop.Bones ? prop.BoneStrength : 0f);
+                    if (strength <= 0f)
+                        continue;
+                    float radius = prop.Radius;
+                    bool grabbing = radius < 0.02f * rootScale && LiveSoftBody.Grabbing(prop);
+                    if (grabbing)
+                        radius = MathF.Min(radius, LiveSoftBody.GrabFinger() * rootScale);
+                    shapes.Add(prop.Shape.WithRadius(radius).Moved(x => Vector3.Transform(x, worldToModel), 1f / rootScale));
+                    ids.Add(prop.Id);
+                    own.Add(strength);
+                    cling.Add(grabbing ? MathF.Max(prop.Cling, LiveSoftBody.GrabCling) : prop.Cling);
+                    share.Add(grabbing ? 0.5f : 1f);
+                }
+                flesh.Queue(skin, shapes.ToArray(), ids.ToArray(), own.ToArray(), cling.ToArray(), share.ToArray());
+                LiveSoftBody.LastTouched = flesh.Touched;
+            }
+            catch
+            {
+            }
+        person.Snapshot = new Snapshot { Plan = plan, Skin = skin, Colliders = colliders.ToArray(), Bulge = BulgeNow(person, plan, sk, now), Flesh = flesh };
     }
 
     // The stomach bulge this frame: the settings, and (following) how deep the partner's tip is, eased.
@@ -978,8 +1043,35 @@ public static unsafe class LiveRig
             report.Add($"{shapedTotal} vertices sculpted");
         if (plans.Count == 0 && inp.Physics && sides.Count == 0)
             report.Add("none of the worn models has breast, butt, testicle or belly bones Limber knows");
+        // The soft body on the breasts' skin: particles on and under the skin the lattice moves (see LiveSoftBody.Flesh).
+        LiveSoftBody.Flesh? flesh = null;
+        try
+        {
+            var fleshMeshes = new List<LiveSoftBody.FleshMesh>();
+            foreach (var model in plans)
+                foreach (var mesh in model.Meshes)
+                {
+                    if (mesh.FleshTriangles.Length == 0)
+                        continue;
+                    mesh.FleshIndex = fleshMeshes.Count;
+                    fleshMeshes.Add(new LiveSoftBody.FleshMesh
+                    {
+                        Rest = mesh.Rest, Normal = mesh.Normal, Start = mesh.Start, Slot = mesh.Slot, Weight = mesh.Weight,
+                        Mask = mesh.FleshMask, Side = mesh.FleshSide, Triangles = mesh.FleshTriangles,
+                    });
+                }
+            if (fleshMeshes.Count > 0 && inp.Physics)
+                flesh = LiveSoftBody.Flesh.Build(fleshMeshes);
+            if (flesh != null)
+                report.Add($"soft body on the breasts' skin ({flesh.Particles} particles)");
+        }
+        catch (Exception e)
+        {
+            report.Add($"the soft body on the skin couldn't be made ({e.Message})");
+        }
         var made = new Plan
         {
+            Flesh = flesh,
             Info = info, Rig = rig, RealBone = realBone, VirtualBone = virtualBone, RestInverse = restInverse, Models = plans, Surface = surface,
             Report = "Live rig: " + (report.Count > 0 ? string.Join("; ", report) : "nothing to do on what's worn") + ".",
             Marks = marks,
@@ -1151,6 +1243,11 @@ public static unsafe class LiveRig
             var follow = !isSkin && skinRef is { Count: > 0 } ? skinRef : null;
             var rskin = onLattice?.FirstOrDefault(k => k.Mesh == layout.Mesh);
             bool[]? latticeBone = rskin?.Bones.Select(RigParts.IsRigBone).ToArray();
+            // (which breast each of its lattice bones is on: 0 left, 1 right, -1 not a breast's)
+            sbyte[]? breastBone = !isSkin ? null : rskin?.Bones.Select(boneName => boneName.StartsWith(RigParts.Breasts.Prefix + "l", StringComparison.Ordinal) ? (sbyte)0
+                : boneName.StartsWith(RigParts.Breasts.Prefix + "r", StringComparison.Ordinal) ? (sbyte)1 : (sbyte)-1).ToArray();
+            var fleshMask = new List<float>();
+            var fleshSide = new List<sbyte>();
             var vertex = new List<int>();
             var restList = new List<Vector3>();
             var normals = new List<Vector3>();
@@ -1273,6 +1370,8 @@ public static unsafe class LiveRig
                     follows.Add(0f);
                     sculptIndex.Add(sculptEntry);
                     shares.Add(0f);
+                    fleshMask.Add(0f);
+                    fleshSide.Add(-1);
                     normals.Add(layout.NormalAt >= 0 ? MdlRigger.ReadVector(original, layout.NormalAt + v * layout.NormalStride, layout.NormalType) : Vector3.Zero);
                     start.Add(b0);
                     mid.Add(slot.Count);
@@ -1398,6 +1497,23 @@ public static unsafe class LiveRig
                 anyFollow |= near >= 0 && fol > 0f;
                 sculptIndex.Add(sculptEntry);
                 shares.Add(lat);
+                {
+                    float onLeft = 0f, onRight = 0f;
+                    if (breastBone != null && rskin != null && near < 0)
+                        for (int k = 0; k < rskin.Slots; k++)
+                        {
+                            float wk = rskin.Weights[v * rskin.Stride + k];
+                            int bone = rskin.Indices[v * rskin.Stride + k];
+                            if (wk <= 0f || bone >= breastBone.Length || breastBone[bone] < 0)
+                                continue;
+                            if (breastBone[bone] == 0)
+                                onLeft += wk;
+                            else
+                                onRight += wk;
+                        }
+                    fleshMask.Add(MathF.Min(onLeft + onRight, 1f));
+                    fleshSide.Add(onLeft + onRight <= 0.02f ? (sbyte)-1 : onLeft >= onRight ? (sbyte)0 : (sbyte)1);
+                }
                 normals.Add(layout.NormalAt >= 0 ? MdlRigger.ReadVector(original, layout.NormalAt + v * layout.NormalStride, layout.NormalType) : Vector3.Zero);
                 start.Add(s0);
                 mid.Add(m0);
@@ -1417,8 +1533,26 @@ public static unsafe class LiveRig
             if (vertex.Count == 0)
                 continue;
             start.Add(slot.Count);
+            // The breasts' triangles, in these vertices' numbers (for the soft body on the skin).
+            var fleshTriangles = new List<int>();
+            if (isSkin && fleshSide.Any(sd => sd >= 0))
+            {
+                var at = new Dictionary<int, int>(vertex.Count);
+                for (int i = 0; i < vertex.Count; i++)
+                    at[vertex[i]] = i;
+                var tri = skin.Triangles;
+                for (int i = 0; i + 2 < tri.Length; i += 3)
+                    if (at.TryGetValue(tri[i], out int ta) && at.TryGetValue(tri[i + 1], out int tb) && at.TryGetValue(tri[i + 2], out int tc)
+                        && (fleshSide[ta] >= 0 || fleshSide[tb] >= 0 || fleshSide[tc] >= 0))
+                    {
+                        fleshTriangles.Add(ta);
+                        fleshTriangles.Add(tb);
+                        fleshTriangles.Add(tc);
+                    }
+            }
             meshes.Add(new MeshPlan
             {
+                FleshMask = fleshMask.ToArray(), FleshSide = fleshSide.ToArray(), FleshTriangles = fleshTriangles.ToArray(),
                 Layout = layout, Vertex = vertex.ToArray(), Rest = restList.ToArray(), Normal = normals.ToArray(),
                 Start = start.ToArray(), Mid = mid.ToArray(), Slot = slot.ToArray(), Weight = weight.ToArray(),
                 Ranges = MergeRanges([(posFrom, Math.Min(posTo, original.Length)), (nrmFrom, Math.Min(nrmTo, original.Length))]),
@@ -2454,14 +2588,16 @@ public static unsafe class LiveRig
             }
             int count = mesh.Vertex.Length;
             const int Chunk = 2048;
+            bool soft = snap.Flesh != null && mesh.FleshIndex >= 0;
+            var flesh = soft ? snap.Flesh!.Offsets(mesh.FleshIndex) : null;
             if (count <= Chunk)
-                moved += DeformRange(mesh, work, m, inverse, hasInverse, 0, count, snap.Colliders, snap.Bulge);
+                moved += DeformRange(mesh, work, m, inverse, hasInverse, 0, count, snap.Colliders, snap.Bulge, flesh, soft);
             else
             {
                 int chunks = (count + Chunk - 1) / Chunk;
                 Parallel.For(0, chunks, c =>
                 {
-                    int n = DeformRange(mesh, work, m, inverse, hasInverse, c * Chunk, Math.Min(count, (c + 1) * Chunk), snap.Colliders, snap.Bulge);
+                    int n = DeformRange(mesh, work, m, inverse, hasInverse, c * Chunk, Math.Min(count, (c + 1) * Chunk), snap.Colliders, snap.Bulge, flesh, soft);
                     if (n > 0)
                         System.Threading.Interlocked.Add(ref moved, n);
                 });
@@ -2473,7 +2609,7 @@ public static unsafe class LiveRig
     }
 
     private static int DeformRange(MeshPlan mesh, byte[] work, Matrix4x4[] m, Matrix4x4[] inverse, bool[] hasInverse, int from, int to, Shape[] colliders,
-        Limber.Rig.Bulge.Now? bulge = null)
+        Limber.Rig.Bulge.Now? bulge = null, Vector3[]? flesh = null, bool soft = false)
     {
         var L = mesh.Layout;
         bool normals = L.NormalAt >= 0 && L.NormalType is (2 or 3 or 14);
@@ -2509,8 +2645,13 @@ public static unsafe class LiveRig
                 if (size > 1e-3f && MathUtil.IsFinite(d))
                     delta -= d * ((1f - 1f / size) * mesh.Follow[i]);
             }
+            // The soft body on the breasts' skin: where its particles carry this vertex (dents, bulges, the two breasts
+            // against each other). Its skin isn't pressed out of colliders here as well (the soft body has done that).
+            bool fleshHere = soft && i < mesh.FleshSide.Length && mesh.FleshSide[i] >= 0 && mesh.FleshMask[i] > 0.3f;
+            if (flesh != null && i < flesh.Length)
+                delta += flesh[i];
             // Pressed by colliders (Mesh collision): where it would be drawn, pushed out of each one it's inside.
-            if (colliders.Length > 0)
+            if (colliders.Length > 0 && !fleshHere)
             {
                 var drawn = delta;
                 for (int k = a; k < b; k++)
