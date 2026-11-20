@@ -114,6 +114,18 @@ public static unsafe class LiveCharacters
                 continue;
             list.Add(((nint)go, i));
         }
+        // (actors added by Limber outside group pose are the game's client objects: not in either list above)
+        foreach(var (address, index) in ClientActors())
+        {
+            if(list.Count >= 24)
+                break;
+            var go = (FFXIVClientStructs.FFXIV.Client.Game.Object.GameObject*)address;
+            if(!IsCharacter(go) || list.Exists(t => t.Item1 == address))
+                continue;
+            if(Vector3.DistanceSquared(new Vector3(go->Position.X, go->Position.Y, go->Position.Z), at) > 30f * 30f)
+                continue;
+            list.Add((address, index));
+        }
         Targets = list;
     }
 
@@ -128,6 +140,29 @@ public static unsafe class LiveCharacters
             if(t.Address == address)
                 return SafeMemory.Plausible(address) ? (FFXIVClientStructs.FFXIV.Client.Game.Object.GameObject*)address : null;
         return null;
+    }
+
+    /// <summary>The game's client objects (characters made on this screen only, like the actors Limber adds).</summary>
+    private static List<(nint Address, ushort Index)> ClientActors()
+    {
+        var found = new List<(nint, ushort)>();
+        try
+        {
+            var com = FFXIVClientStructs.FFXIV.Client.Game.Object.ClientObjectManager.Instance();
+            if(com == null)
+                return found;
+            int n = com->BattleCharas.Length;
+            for(int slot = 0; slot < n; slot++)
+            {
+                var obj = (FFXIVClientStructs.FFXIV.Client.Game.Object.GameObject*)com->GetObjectByIndex((ushort)slot);
+                if(obj != null && obj->DrawObject != null)
+                    found.Add(((nint)obj, obj->ObjectIndex));
+            }
+        }
+        catch
+        {
+        }
+        return found;
     }
 
     /// <summary>Whether a game object is drawn as a character (its draw object is a CharacterBase).</summary>
@@ -170,6 +205,12 @@ public static unsafe class LiveCharacters
             float dist = Vector3.Distance(new Vector3(go->Position.X, go->Position.Y, go->Position.Z), at);
             bool live = targets.Exists(t => t.Address == (nint)go);
             sb.Append($"  #{i}: kind {(byte)go->ObjectKind}, draw {type}, visible {go->DrawObject->IsVisible}, {dist:0.0} m{(live ? ", LIVE" : "")}\n");
+        }
+        foreach(var (address, index) in ClientActors())
+        {
+            var go = (FFXIVClientStructs.FFXIV.Client.Game.Object.GameObject*)address;
+            bool live = targets.Exists(t => t.Address == address);
+            sb.Append($"  client actor #{index}: kind {(byte)go->ObjectKind}, character {IsCharacter(go)}, visible {go->DrawObject->IsVisible}{(live ? ", LIVE" : "")}\n");
         }
         sb.Append($"  live camera {LiveCamera}, {targets.Count} live; room taken {Backgrounds} times; {Error}\n");
         return sb.ToString();
