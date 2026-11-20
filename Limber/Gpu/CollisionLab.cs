@@ -176,7 +176,7 @@ public static unsafe class CollisionLab
         var rot = Quaternion.CreateFromAxisAngle(Vector3.UnitY, yaw);
         var fwd = Vector3.Transform(Vector3.UnitZ, rot);
         var right = Vector3.Transform(-Vector3.UnitX, rot);
-        var rest = Near(body.GrabSurface, pos, 0.9f);
+        var rest = Near(Surfaces(body, t.Address).Rest, pos, 0.9f);
         if(rest.Count < 4)
             return $"too few surface points for {t.Part} near the character ({rest.Count})";
         var centreAll = Average(rest);
@@ -373,6 +373,15 @@ public static unsafe class CollisionLab
     public static string Running => _test is { } t ? $"{t.Name}: {t.Mode} on {t.Part}, {t.Phase}" : CollisionScenes.Running;
 
     /// <summary>A close-up picture round this spot in the world.</summary>
+    /// <summary>The surface a test measures: the breasts' real skin when the soft body on the skin has them (where the
+    /// body puts each point, and where it's drawn), else the lattice soft body's own surface points.</summary>
+    internal static (Vector3[] Rest, Vector3[] Now) Surfaces(SoftBody body, nint address)
+    {
+        if(body.Part == RigParts.Breasts && LiveRig.FleshSkin(address) is { } skin && skin.Rest.Length == skin.Now.Length && skin.Rest.Length >= 8)
+            return (skin.Rest, skin.Now);
+        return (body.GrabSurface, body.DebugSurface);
+    }
+
     internal static void ShotAt(string name, Vector3 at)
     {
         _probeAt = at;
@@ -428,9 +437,10 @@ public static unsafe class CollisionLab
         if(go == null || (nint)go != t.Address || go->DrawObject == null)
             return;
         var pos = new Vector3(go->Position.X, go->Position.Y, go->Position.Z);
-        var now = Near(body.DebugSurface, pos, 0.9f);
-        var rest = Near(body.GrabSurface, pos, 0.9f);
-        bool nan = body.DebugSurface.Any(p => !float.IsFinite(p.X) || !float.IsFinite(p.Y) || !float.IsFinite(p.Z));
+        var (restAll, nowAll) = Surfaces(body, t.Address);
+        var now = Near(nowAll, pos, 0.9f);
+        var rest = Near(restAll, pos, 0.9f);
+        bool nan = nowAll.Any(p => !float.IsFinite(p.X) || !float.IsFinite(p.Y) || !float.IsFinite(p.Z));
         var shape = new Shape(a, b, r);
         // penetration: how deep any surface point is inside the probe
         float pen = 0f;
@@ -441,8 +451,6 @@ public static unsafe class CollisionLab
         // now: the two lists line up), so a probe between the points still counts
         float tipS = Vector3.Dot(a - centre, outward) - r;
         float restUnder = t.RestFront, nowUnder = t.RestFront;
-        var restAll = body.GrabSurface;
-        var nowAll = body.DebugSurface;
         if(restAll.Length == nowAll.Length && restAll.Length >= 4)
         {
             var nearest = new List<(float D, int I)>();

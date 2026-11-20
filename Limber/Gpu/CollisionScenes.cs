@@ -118,7 +118,7 @@ public static unsafe class CollisionScenes
             return $"the {s.Part} soft body isn't simulating anyone right now (is Body physics on, and the part rigged?)";
         if(!Where(s, out var pos, out var right, out var fwd))
             return "the character went away";
-        var rest = body.GrabSurface.Where(p => float.IsFinite(p.X) && Flat(p - pos) < 0.9f).ToList();
+        var rest = CollisionLab.Surfaces(body, s.Address).Rest.Where(p => float.IsFinite(p.X) && Flat(p - pos) < 0.9f).ToList();
         if(rest.Count < 8)
             return $"too few surface points for {s.Part} near the character ({rest.Count})";
         s.Middle = rest.Average(p => Vector3.Dot(p - pos, right));
@@ -265,8 +265,7 @@ public static unsafe class CollisionScenes
             if(!Where(s, out var pos, out var right, out var fwd))
                 return;
             var body = s.Body;
-            var restAll = body.GrabSurface;
-            var nowAll = body.DebugSurface;
+            var (restAll, nowAll) = CollisionLab.Surfaces(body, s.Address);
             if(restAll.Length != nowAll.Length || restAll.Length < 8)
                 return;
             var props = _props;

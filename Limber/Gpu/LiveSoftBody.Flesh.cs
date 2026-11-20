@@ -117,6 +117,37 @@ public static unsafe partial class LiveSoftBody
         /// <summary>The breasts' middle and size where the body has them (model space), last step.</summary>
         public Vector3 Centre;
         public float Radius;
+        /// <summary>The breasts' skin in the world, last step (every third surface point): where the body puts each
+        /// point, and where it's drawn. For the collision tests, which measure the skin itself with it.</summary>
+        public sealed class SkinShot
+        {
+            public required Vector3[] Rest, Now;
+        }
+        public volatile SkinShot? Skin;
+        private const int SkinEvery = 3;
+
+        private void PublishSkin(Vector3[][] posedAll, Vector3[][]? offsets, Matrix4x4 world)
+        {
+            if (!ResearchConsole.Enabled)
+            {
+                Skin = null;
+                return;
+            }
+            int count = 0;
+            foreach (var posed in posedAll)
+                count += (posed.Length + SkinEvery - 1) / SkinEvery;
+            var rest = new Vector3[count];
+            var now = new Vector3[count];
+            int at = 0;
+            for (int mi = 0; mi < posedAll.Length; mi++)
+                for (int g = 0; g < posedAll[mi].Length; g += SkinEvery)
+                {
+                    rest[at] = Vector3.Transform(posedAll[mi][g], world);
+                    now[at] = offsets?[mi] is { } off && g < off.Length ? Vector3.Transform(posedAll[mi][g] + off[g], world) : rest[at];
+                    at++;
+                }
+            Skin = new SkinShot { Rest = rest, Now = now };
+        }
         private int _busy, _quiet = int.MaxValue / 2;
         private readonly int _slots;            // the highest bone slot used + 1
 
@@ -242,7 +273,7 @@ public static unsafe partial class LiveSoftBody
         }
 
         /// <summary>This frame's bones and colliders: a step is worked out on a worker thread (if the last is done).</summary>
-        public void Queue(Matrix4x4[] m, Shape[] colliders, Guid[] ids, float[] own, float[] cling, float[] share)
+        public void Queue(Matrix4x4[] m, Shape[] colliders, Guid[] ids, float[] own, float[] cling, float[] share, Matrix4x4 world)
         {
             if (m.Length < _slots || Interlocked.CompareExchange(ref _busy, 1, 0) != 0)
                 return;
@@ -252,7 +283,7 @@ public static unsafe partial class LiveSoftBody
             {
                 try
                 {
-                    Step(m, colliders, ids, own, cling, share, tuning, smoothing);
+                    Step(m, colliders, ids, own, cling, share, tuning, smoothing, world);
                     Error = "";
                 }
                 catch (Exception e)
@@ -275,7 +306,7 @@ public static unsafe partial class LiveSoftBody
             Active = false;
         }
 
-        private void Step(Matrix4x4[] m, Shape[] colliders, Guid[] ids, float[] own, float[] cling, float[] share, Physics.Tuning tuning, float smoothing)
+        private void Step(Matrix4x4[] m, Shape[] colliders, Guid[] ids, float[] own, float[] cling, float[] share, Physics.Tuning tuning, float smoothing, Matrix4x4 world)
         {
             // Where the body puts each surface point now, and which way it faces.
             var posedAll = new Vector3[_meshes.Length][];
@@ -336,6 +367,7 @@ public static unsafe partial class LiveSoftBody
                     Touched = 0;
                 }
                 _ticks = 0;
+                PublishSkin(posedAll, null, world);
                 return;
             }
 
@@ -348,6 +380,7 @@ public static unsafe partial class LiveSoftBody
             _physics.Step(m, colliders, ids, own, cling, share, dt, tuning);
 
             var result = new Vector3[]?[_meshes.Length];
+            var shownAll = new Vector3[_meshes.Length][];
             int touched = 0;
             bool moving = false;
             bool measure = FleshRecording;
@@ -386,6 +419,7 @@ public static unsafe partial class LiveSoftBody
                     offsets[g] = MathUtil.IsFinite(off) && off.LengthSquared() < 0.04f ? off : Vector3.Zero;
                 }
                 SolidNipples(groups, offsets, facing);
+                shownAll[mi] = offsets;
                 if (measure)
                 {
                     var previous = _previous![mi];
@@ -485,6 +519,7 @@ public static unsafe partial class LiveSoftBody
                         FleshLog.Add(new FleshStat(now, MathF.Max(statInside, 0f), statOffset, statMoved > 0 ? statJitter / statMoved : 0f, statJitterMax,
                             Math.Abs(volPosedL) > 1e-12 ? (float)(volNowL / volPosedL) : 1f, Math.Abs(volPosedR) > 1e-12 ? (float)(volNowR / volPosedR) : 1f,
                             statGap, statClose, statNipple, _physics.LastMilliseconds, statMoved, colliders.Length));
+            PublishSkin(posedAll, shownAll, world);
             Touched = touched;
             Milliseconds = _physics.LastMilliseconds;
             Active = true;

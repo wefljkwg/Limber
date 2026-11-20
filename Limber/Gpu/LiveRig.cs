@@ -254,6 +254,11 @@ public static unsafe class LiveRig
     /// them to it).</summary>
     public static bool FleshOn(nint address) => LiveSoftBody.UsePhysics && Limber.Koi.Safety.AdultAllowed(address) && People.TryGetValue(address, out var p) && p.Plan?.Flesh != null;
 
+    /// <summary>This character's breast skin in the world, as the soft body on it has it (null: none): where the body
+    /// puts each point, and where it's drawn.</summary>
+    public static LiveSoftBody.Flesh.SkinShot? FleshSkin(nint address)
+        => FleshOn(address) && People.TryGetValue(address, out var p) ? p.Plan?.Flesh?.Skin : null;
+
     /// <summary>Where the breasts with a soft body on their skin are in the world (the last character looked at), and when.</summary>
     public static (Vector3 Centre, float Radius, long Ticks) FleshWorld;
 
@@ -447,7 +452,7 @@ public static unsafe class LiveRig
                     cling.Add(grabbing ? MathF.Max(prop.Cling, LiveSoftBody.GrabCling) : prop.Cling);
                     share.Add(grabbing ? 0.5f : 1f);
                 }
-                flesh.Queue(skin, shapes.ToArray(), ids.ToArray(), own.ToArray(), cling.ToArray(), share.ToArray());
+                flesh.Queue(skin, shapes.ToArray(), ids.ToArray(), own.ToArray(), cling.ToArray(), share.ToArray(), sk.ModelToWorld);
                 LiveSoftBody.LastTouched = flesh.Touched;
                 if (flesh.Radius > 0f)
                     FleshWorld = (Vector3.Transform(flesh.Centre, sk.ModelToWorld), flesh.Radius * rootScale, Environment.TickCount64);
