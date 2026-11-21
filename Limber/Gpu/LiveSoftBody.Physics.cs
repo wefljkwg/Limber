@@ -25,7 +25,7 @@ public static unsafe partial class LiveSoftBody
         /// <summary>The settings one step uses (a copy, so the UI can change them while a step runs).</summary>
         public readonly record struct Tuning(float Strength, float Firm, float Home, float Damp, float ContactKeep, float BreastPush,
             int Iterations, float Steadiness, float ImprintDepth, float ClingRange, float SideFirm, float MaxBulge, float Carry,
-            int Substeps = 4, float Friction = 0.5f, float Paizuri = 0f, float Squish = 0.7f)
+            int Substeps = 4, float Friction = 0.5f, float Paizuri = 0f, float Squish = 0.7f, int PartsOn = -1, float ThighGive = 0.015f)
         {
             public static Tuning From(LiveMeshSettings s) => new(
                 Math.Clamp(s.Strength, 0f, 1f),
@@ -44,7 +44,9 @@ public static unsafe partial class LiveSoftBody
                 Math.Clamp(s.Substeps, 1, 8),
                 Math.Clamp(s.Friction, 0f, 1f),
                 Math.Clamp(s.Paizuri, 0f, 1f),
-                Math.Clamp(s.Squish, 0f, 1.5f));
+                Math.Clamp(s.Squish, 0f, 1.5f),
+                s.PartsOn(),
+                Math.Clamp(s.ThighGive, 0f, 6f) * 0.01f);
         }
         // A particle touching nothing moves at most this far a 60 fps frame (one coming free of a finger eases back);
         // per substep it's the same per second.
@@ -79,6 +81,12 @@ public static unsafe partial class LiveSoftBody
         // Per mesh, per surface point: how far the fine press-in has it pushed in (eased).
         public readonly float[][] Depth;
         private readonly Vector3[][] _shown; // per mesh, per surface point: the steadied offset
+        // Each side this step: its skin physics on (the part's own switch), and the box round where the body puts it.
+        private readonly bool[] _sideOn = new bool[Sides];
+        private readonly Vector3[] _sideLo = new Vector3[Sides], _sideHi = new Vector3[Sides];
+        private float _thighGive = 0.015f;
+        /// <summary>Which sides are which part: 0 / 1 breasts, 2 / 3 butt, 4 / 5 testicles, 6 belly, 8 / 9 thighs.</summary>
+        public const int BellySide = 6, ThighSide = 8;
         private readonly Dictionary<Guid, Vector3[]> _side0 = new(); // per collider: the side each particle was on
         private readonly List<(int A, int B)> _pairs = new();
         // Each side's middle (where the body puts it, this frame): a collider never pushes skin out away from it.
@@ -362,8 +370,12 @@ public static unsafe partial class LiveSoftBody
                 var key = ((int)MathF.Floor(g.Rest.X / ShellSpacing), (int)MathF.Floor(g.Rest.Y / ShellSpacing), (int)MathF.Floor(g.Rest.Z / ShellSpacing));
                 if (!taken.Add(key))
                     continue;
-                particles.Add(new Particle { Rest = g.Rest, Bone = g.Bone, Weight = g.Weight, Pin = Math.Clamp(1f - (g.Mask - 0.15f) / 0.45f, 0f, 1f), Side = side, Normal = g.RestNormal, OnSkin = true });
+                particles.Add(new Particle { Rest = g.Rest, Bone = g.Bone, Weight = g.Weight, Pin = MathF.Max(Math.Clamp(1f - (g.Mask - 0.15f) / 0.45f, 0f, 1f), side >= ThighSide ? FleshTune.ThighHold : 0f), Side = side, Normal = g.RestNormal, OnSkin = true });
             }
+
+            // (A thigh is its skin only, held firmly to the leg: no loose flesh under it to fill.)
+            if (side >= ThighSide)
+                return;
 
             // The base (where the breast meets the chest): a plane through the rim, facing out along the breast.
             var rim = skin.FindAll(g => g.Mask < 0.35f);
@@ -658,6 +670,19 @@ public static unsafe partial class LiveSoftBody
             for (int k = 0; k < Sides; k++)
                 if (_sideCount[k] > 0)
                     _sideCentre[k] /= _sideCount[k];
+            for (int k = 0; k < Sides; k++)
+            {
+                _sideOn[k] = (tuning.PartsOn >> (k >> 1) & 1) != 0;
+                _sideLo[k] = new Vector3(float.MaxValue);
+                _sideHi[k] = new Vector3(float.MinValue);
+            }
+            for (int i = 0; i < _n; i++)
+                if (_side[i] < Sides)
+                {
+                    _sideLo[_side[i]] = Vector3.Min(_sideLo[_side[i]], _target[i]);
+                    _sideHi[_side[i]] = Vector3.Max(_sideHi[_side[i]], _target[i]);
+                }
+            _thighGive = tuning.ThighGive;
             Array.Copy(_target, _body, _n);
             if (!_started)
             {
@@ -764,6 +789,12 @@ public static unsafe partial class LiveSoftBody
                     ShapeMatch(firm);
                     for (int i = 0; i < _n; i++)
                     {
+                        if (_side[i] < Sides && !_sideOn[_side[i]])
+                        {
+                            // (a part whose skin physics is off: where the body has it, nothing more)
+                            _x[i] = _target[i];
+                            continue;
+                        }
                         float hold = _pin[i] + (1f - _pin[i]) * home;
                         _x[i] += (_target[i] - _x[i]) * hold;
                     }
@@ -907,6 +938,13 @@ public static unsafe partial class LiveSoftBody
                 {
                     if (_sideCount[k] == 0)
                         continue;
+                    if (k >= BellySide || !_sideOn[k])
+                    {
+                        // (the belly and the thighs don't go anywhere whole; nor does a part that's off)
+                        _bulk[k] = Vector3.Zero;
+                        _bulkVelocity[k] = Vector3.Zero;
+                        continue;
+                    }
                     float heft = FleshTune.HeftOn ? _heft[k] : 1f;
                     Vector3 force;
                     if (touched[k] >= 3 && _objectLitres[k] > 0f)
@@ -1196,6 +1234,7 @@ public static unsafe partial class LiveSoftBody
             float margin = Skin * 0.5f;
             float litresLeft = 0f, litresRight = 0f;
             Span<int> touchesSide = stackalloc int[Sides];
+            Span<bool> nearSide = stackalloc bool[Sides];
             Span<float> litresSide = stackalloc float[Sides];
             litresSide.Clear();
             for (int k = 0; k < colliders.Length; k++)
@@ -1215,8 +1254,32 @@ public static unsafe partial class LiveSoftBody
                 bool moved = carry > 0f && _lastShape.TryGetValue(ids[k], out last) && last.Box == shape.Box;
                 int touchesLeft = 0, touchesRight = 0;
                 touchesSide.Clear();
+                // Which parts this collider is anywhere near (the box round each, grown by how far flesh is carried and
+                // how far its memory of a collider reaches): the others' particles aren't looked at at all. (Every
+                // collider was measured against every particle of every part in every pass: a hand at the breasts
+                // against the thighs, the arms hanging by the hips against the breasts.)
+                {
+                    float round = (shape.Box ? shape.Half.Length() : Vector3.Distance(shape.A, shape.B) * 0.5f) + r;
+                    var middle = (shape.A + shape.B) * 0.5f;
+                    for (int side = 0; side < Sides; side++)
+                    {
+                        nearSide[side] = false;
+                        if (!_sideOn[side] || _sideCount[side] == 0)
+                            continue;
+                        float grow = round + 0.12f + _bulk[side].Length();
+                        var lo = _sideLo[side] - new Vector3(grow);
+                        var hi = _sideHi[side] + new Vector3(grow);
+                        nearSide[side] = middle.X >= lo.X && middle.X <= hi.X && middle.Y >= lo.Y && middle.Y <= hi.Y && middle.Z >= lo.Z && middle.Z <= hi.Z;
+                    }
+                }
                 for (int i = 0; i < _n; i++)
                 {
+                    if (_side[i] < Sides && !nearSide[_side[i]])
+                    {
+                        if (remember && memory[i] != Vector3.Zero)
+                            memory[i] = Vector3.Zero;
+                        continue;
+                    }
                     var x = _x[i];
                     float t = shape.Along(x);
                     float d = shape.Gap(x, out var c, out var normal);
@@ -1329,10 +1392,13 @@ public static unsafe partial class LiveSoftBody
                         // bulk hardly moves, all the way up with it: a horn of skin 15 cm long. Only the root: the same
                         // limit on all the flesh let the hand through the lagging middle of the breast, and the part left
                         // under the hand was held down by it while the rest went up.)
-                        if (FleshTune.MaxDent > 0f && _lift[i] < FleshTune.RootShare)
+                        // (A thigh is muscle on a bone: it gives a centimetre or two all over, no more.)
+                        bool thigh = _side[i] >= ThighSide;
+                        if (thigh || (FleshTune.MaxDent > 0f && _lift[i] < FleshTune.RootShare))
                         {
                             var from = _x[i] - _target[i];
-                            float most = FleshTune.MaxDent * (FleshTune.RootDent + (1f - FleshTune.RootDent) * Math.Clamp(_lift[i] / MathF.Max(FleshTune.RootShare, 1e-3f), 0f, 1f));
+                            float most = thigh ? _thighGive
+                                : FleshTune.MaxDent * (FleshTune.RootDent + (1f - FleshTune.RootDent) * Math.Clamp(_lift[i] / MathF.Max(FleshTune.RootShare, 1e-3f), 0f, 1f));
                             float far2 = from.LengthSquared();
                             if (far2 > most * most)
                                 _x[i] = _target[i] + from * (most / MathF.Sqrt(far2));

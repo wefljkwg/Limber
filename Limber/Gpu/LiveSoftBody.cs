@@ -21,6 +21,15 @@ public sealed class LiveMeshSettings
     public float Friction { get; set; } = 0.5f;    // how much touching skin is held still against what touches it
     public float BreastPush { get; set; } = 1f;    // how hard the two breasts push on each other
     public float Squish { get; set; } = 0.7f;      // how much of the flesh pressed in comes out again elsewhere (0: just squashed; 1: all of it), and how much a breast settles onto what holds it
+    // The skin's own physics, part by part (each can be off by itself: the part is then moved by its bones alone).
+    public bool SkinBreasts { get; set; } = true;
+    public bool SkinButt { get; set; } = true;
+    public bool SkinTesticles { get; set; } = true;
+    public bool SkinBelly { get; set; } = true;
+    public bool SkinThighs { get; set; } = true;
+    public float ThighGive { get; set; } = 1.5f;   // cm: how far a thigh's skin gives under what presses it (it's firm: muscle on a bone)
+    /// <summary>Which parts' skin physics is on, a bit each: 1 breasts, 2 butt, 4 testicles, 8 belly, 16 thighs.</summary>
+    public int PartsOn() => (SkinBreasts ? 1 : 0) | (SkinButt ? 2 : 0) | (SkinTesticles ? 4 : 0) | (SkinBelly ? 8 : 0) | (SkinThighs ? 16 : 0);
     public float Paizuri { get; set; } = 0.5f;     // with something between the breasts: how tightly they close round it
     public int Accuracy { get; set; } = 5;         // solver passes a step (more: steadier, slower)
     public float Steadiness { get; set; } = 0.3f;  // smooths frame-to-frame jitter of the skin
@@ -99,7 +108,7 @@ public static unsafe partial class LiveSoftBody
     }
 
     // Breasts (sides 0, 1), butt cheeks (2, 3) and testicles (4, 5): each its own soft body; nipples only on the breasts.
-    private const int Sides = 6;
+    private const int Sides = 10;   // 0 / 1 breasts, 2 / 3 butt, 4 / 5 testicles, 6 belly (7 unused), 8 / 9 thighs
 
     private sealed class MeshState
     {

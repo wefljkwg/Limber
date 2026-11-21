@@ -1038,7 +1038,8 @@ public sealed unsafe class SoftBody
         _propsSeen = Math.Max(_propsSeen, _props.Length);
         // The soft body on the skin itself (the live rig's, LiveSoftBody.Flesh) takes colliders on the breasts: the bones
         // leave them to it (both at once, the bones moved the whole breast away before the skin was touched).
-        if ((_part == RigParts.Breasts && Limber.Gpu.LiveRig.FleshHas(self, 0)) || (_part == RigParts.Butt && Limber.Gpu.LiveRig.FleshHas(self, 2)))
+        if ((_part == RigParts.Breasts && Limber.Gpu.LiveRig.FleshHas(self, 0)) || (_part == RigParts.Butt && Limber.Gpu.LiveRig.FleshHas(self, 2))
+            || (_part == RigParts.Testicles && Limber.Gpu.LiveRig.FleshHas(self, 4)) || (_part == RigParts.Belly && Limber.Gpu.LiveRig.FleshHas(self, 6)))
             _props = Array.Empty<PropWorld>();
         _boneStrength = Math.Clamp(BoneStrength(), 0f, 1f);
         if (_boneStrength <= 0f)

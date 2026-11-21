@@ -266,28 +266,50 @@ public static unsafe class LiveRig
 
     /// <summary>The soft body on this character's own skin takes colliders on the breasts (the lattice's bones leave
     /// them to it).</summary>
-    // Which soft part with a soft body on its skin a lattice bone is on: 0 / 1 the left / right breast, 2 / 3 the
-    // left / right buttock (-1: none of them).
+    // Which soft part with a soft body on its skin a bone is on, and which side of it: 0 / 1 the left / right breast,
+    // 2 / 3 buttock, 4 / 5 testicle (the lattices' bones), 6 the belly (both halves of its lattice: one mound), 8 / 9
+    // the left / right thigh (the leg's own upper bone: the thighs have no lattice). -1: none of them.
+    private const int FleshParts = 10;
     private static sbyte FleshSideOf(string bone)
     {
-        if (bone.StartsWith(RigParts.Breasts.Prefix, StringComparison.Ordinal) && bone.Length > RigParts.Breasts.Prefix.Length)
-            return bone[RigParts.Breasts.Prefix.Length] == 'l' ? (sbyte)0 : bone[RigParts.Breasts.Prefix.Length] == 'r' ? (sbyte)1 : (sbyte)-1;
-        if (LiveSoftBody.FleshTune.Butt && bone.StartsWith(RigParts.Butt.Prefix, StringComparison.Ordinal) && bone.Length > RigParts.Butt.Prefix.Length)
-            return bone[RigParts.Butt.Prefix.Length] == 'l' ? (sbyte)2 : bone[RigParts.Butt.Prefix.Length] == 'r' ? (sbyte)3 : (sbyte)-1;
-        return -1;
+        static sbyte Sided(string name, string prefix, int first)
+            => name.Length > prefix.Length && name.StartsWith(prefix, StringComparison.Ordinal)
+                ? name[prefix.Length] == 'l' ? (sbyte)first : name[prefix.Length] == 'r' ? (sbyte)(first + 1) : (sbyte)-1 : (sbyte)-1;
+        sbyte side = Sided(bone, RigParts.Breasts.Prefix, 0);
+        if (side < 0)
+            side = Sided(bone, RigParts.Butt.Prefix, 2);
+        if (side < 0)
+            side = Sided(bone, RigParts.Testicles.Prefix, 4);
+        if (side >= 0)
+            return side;
+        if (bone.StartsWith(RigParts.Belly.Prefix, StringComparison.Ordinal))
+            return 6;
+        return bone == "j_asi_a_l" ? (sbyte)8 : bone == "j_asi_a_r" ? (sbyte)9 : (sbyte)-1;
     }
 
     // From how much of a vertex is each part's: the part and side it's most on, and how much it is that part's.
     private static (sbyte Side, float Mask) FleshSideFrom(ReadOnlySpan<float> on)
     {
-        float breasts = on[0] + on[1], butt = on[2] + on[3];
-        if (MathF.Max(breasts, butt) <= 0.02f)
+        int best = -1;
+        float most = 0.02f;
+        for (int part = 0; part < FleshParts; part += 2)
+        {
+            float sum = on[part] + on[part + 1];
+            if (sum > most)
+            {
+                most = sum;
+                best = part;
+            }
+        }
+        if (best < 0)
             return (-1, 0f);
-        return breasts >= butt ? (on[0] >= on[1] ? (sbyte)0 : (sbyte)1, MathF.Min(breasts, 1f)) : (on[2] >= on[3] ? (sbyte)2 : (sbyte)3, MathF.Min(butt, 1f));
+        return (on[best] >= on[best + 1] ? (sbyte)best : (sbyte)(best + 1), MathF.Min(most, 1f));
     }
 
-    /// <summary>The soft body on this character's skin has this part: 0 the breasts, 2 the butt (a side of it).</summary>
-    public static bool FleshHas(nint address, int side) => FleshOn(address) && People.TryGetValue(address, out var p) && p.Plan?.Flesh?.HasSide(side) == true;
+    /// <summary>The soft body on this character's skin has this part, and its skin physics is on: 0 the breasts, 2 the
+    /// butt, 4 the testicles, 6 the belly, 8 the thighs (a side of it).</summary>
+    public static bool FleshHas(nint address, int side)
+        => (LiveSoftBody.Settings().PartsOn() >> (side >> 1) & 1) != 0 && FleshOn(address) && People.TryGetValue(address, out var p) && p.Plan?.Flesh?.HasSide(side) == true;
 
     public static bool FleshOn(nint address) => LiveSoftBody.UsePhysics && Limber.Koi.Safety.AdultAllowed(address) && People.TryGetValue(address, out var p) && p.Plan?.Flesh != null;
 
@@ -1481,7 +1503,7 @@ public static unsafe class LiveRig
                 void BulgeOnly()
                 {
                     // (a body already on the lattice, the rig mod's: its breasts' skin goes on for the soft body on it)
-                    Span<float> onPart = stackalloc float[4];
+                    Span<float> onPart = stackalloc float[FleshParts];
                     onPart.Clear();
                     if (ownBreast != null)
                         for (int k = 0; k < skin.Slots; k++)
@@ -1650,7 +1672,7 @@ public static unsafe class LiveRig
                 sculptIndex.Add(sculptEntry);
                 shares.Add(lat);
                 {
-                    Span<float> onPart = stackalloc float[4];
+                    Span<float> onPart = stackalloc float[FleshParts];
                     onPart.Clear();
                     if (breastBone != null && rskin != null && near < 0)
                         for (int k = 0; k < rskin.Slots; k++)
@@ -1660,6 +1682,15 @@ public static unsafe class LiveRig
                             if (wk <= 0f || bone >= breastBone.Length || breastBone[bone] < 0)
                                 continue;
                             onPart[breastBone[bone]] += wk;
+                        }
+                    // (the thighs have no lattice: from the model's own weights, where the lattice hasn't taken the vertex)
+                    if (ownBreast != null)
+                        for (int k = 0; k < skin.Slots; k++)
+                        {
+                            int ob = skin.Indices[v * skin.Stride + k];
+                            float wk = skin.Weights[v * skin.Stride + k];
+                            if (wk > 0f && ob < ownBreast.Length && ownBreast[ob] >= 8)
+                                onPart[ownBreast[ob]] += wk * (1f - lat);
                         }
                     var (fleshOn, fleshShare) = FleshSideFrom(onPart);
                     fleshMask.Add(fleshShare);
