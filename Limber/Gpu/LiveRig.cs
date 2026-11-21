@@ -386,6 +386,8 @@ public static unsafe class LiveRig
     public static Func<PropWorld[]?> Props = () => null;
     /// <summary>The overall "Bone collision strength" (Devices > Collision strength), 0..1.</summary>
     public static Func<float> BoneStrength = () => 1f;
+    /// <summary>Which parts' skin physics a character may have (bits as LiveMeshSettings.PartsOn; -1 = all).</summary>
+    public static Func<nint, int> PartsFor = _ => -1;
 
     private static readonly ConcurrentDictionary<nint, Person> People = new();
 
@@ -575,7 +577,7 @@ public static unsafe class LiveRig
                     cling.Add(0f);
                     share.Add(1f);
                 }
-                flesh.Queue(skin, shapes.ToArray(), ids.ToArray(), own.ToArray(), cling.ToArray(), share.ToArray(), sk.ModelToWorld);
+                flesh.Queue(skin, shapes.ToArray(), ids.ToArray(), own.ToArray(), cling.ToArray(), share.ToArray(), sk.ModelToWorld, PartsFor(person.Address));
                 LiveSoftBody.LastTouched = flesh.Touched;
                 if (flesh.Radius > 0f)
                     FleshWorld = (Vector3.Transform(flesh.Centre, sk.ModelToWorld), flesh.Radius * rootScale, Environment.TickCount64);

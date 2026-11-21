@@ -410,12 +410,13 @@ public static unsafe partial class LiveSoftBody
         }
 
         /// <summary>This frame's bones and colliders: a step is worked out on a worker thread (if the last is done).</summary>
-        public void Queue(Matrix4x4[] m, Shape[] colliders, Guid[] ids, float[] own, float[] cling, float[] share, Matrix4x4 world)
+        public void Queue(Matrix4x4[] m, Shape[] colliders, Guid[] ids, float[] own, float[] cling, float[] share, Matrix4x4 world, int parts = -1)
         {
             if (m.Length < _slots || Interlocked.CompareExchange(ref _busy, 1, 0) != 0)
                 return;
             // (each collider's own strength already has the overall sliders in it: see LiveRig)
             var tuning = Physics.Tuning.From(Settings()) with { Strength = 1f };
+            tuning = tuning with { PartsOn = tuning.PartsOn & parts };
             float smoothing = Math.Clamp(Settings().Smoothing, 0f, 1f);
             ThreadPool.UnsafeQueueUserWorkItem(_ =>
             {

@@ -112,6 +112,8 @@ public sealed class RigSettings
     public bool HideMountsOnlyTicked { get; set; }
     public System.Collections.Generic.HashSet<string> HideMountsCharacters { get; set; } = new();
     public System.Collections.Generic.HashSet<string> PhysicsCharacters { get; set; } = new();
+    /// <summary>Characters (by name) with no belly physics at all (a slim character's belly stays still), whatever the Belly switches say.</summary>
+    public System.Collections.Generic.HashSet<string> NoBellyOn { get; set; } = new();
     public bool BodyShapeOnlyTicked { get; set; }
     public System.Collections.Generic.HashSet<string> BodyShapeCharacters { get; set; } = new();
     public bool BodyPhysicsOn { get; set; }

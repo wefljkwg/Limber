@@ -1,4 +1,4 @@
-using Dalamud.Bindings.ImGui;
+﻿using Dalamud.Bindings.ImGui;
 using Dalamud.Interface.Utility;
 using Dalamud.Interface.Utility.Raii;
 using Limber.Rig;
@@ -1746,6 +1746,22 @@ public sealed partial class LimberTab
         DrawSkinSwitch(part.Key, part.Label);
         ImGui.SameLine(250 * ImGuiHelpers.GlobalScale);
         DrawSoftStatus(part);
+        if(part == Limber.BodyRig.RigParts.Belly && _selection.Actor.IsSet && !string.IsNullOrEmpty(_selection.Actor.Name))
+        {
+            // (per character: a slim one's belly shouldn't wobble because someone else's does)
+            var none = _config.NoBellyOn ??= new();
+            string who = _selection.Actor.Name!;
+            bool off = none.Contains(who);
+            if(ImGui.Checkbox($"No belly physics on {who}###lmb_no_belly", ref off))
+            {
+                if(off)
+                    none.Add(who);
+                else
+                    none.Remove(who);
+                _config.Save();
+            }
+            Tooltip("This character's belly stays still (no soft belly, no skin physics on it), whatever the switches above say. For slim characters. Kept by name.");
+        }
         if(ImGui.TreeNode($"Settings###lmb_part_settings"))
         {
             DrawRigPart(part);

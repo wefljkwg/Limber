@@ -355,6 +355,17 @@ public sealed class Plugin : IDalamudPlugin
             // (the belly's box only while the soft belly or a grown belly wants it: else its vertices aren't moved at all)
             Limber.Gpu.LiveRig.PartWanted = key => key != Limber.BodyRig.RigParts.Belly.Key
                 || (_config.Ik.SoftBodyBelly?.Enabled ?? false) || _expansion.AnyBelly || Limber.Rig.Bulge.AnyOn;
+            Limber.Gpu.LiveMeshSettings.BellyWanted = () => (_config.Ik.SoftBodyBelly?.Enabled ?? false) || _expansion.AnyBelly;
+            Limber.Gpu.LiveRig.PartsFor = address =>
+            {
+                var none = _config.Ik.NoBellyOn;
+                if(none == null || none.Count == 0)
+                    return -1;
+                foreach(var o in ObjectTable)
+                    if(o != null && o.Address == address)
+                        return none.Contains(o.Name.TextValue) ? ~8 : -1;
+                return -1;
+            };
             _softBody.BoneStrength = () => _config.Ik.PropBoneStrength;
             _softBodyTesticles.BoneStrength = () => _config.Ik.PropBoneStrength;
             _softBodyButt.BoneStrength = () => _config.Ik.PropBoneStrength;
@@ -1647,7 +1658,10 @@ public sealed class Plugin : IDalamudPlugin
         _softBody.Candidates = candidates;
         _softBodyTesticles.Candidates = candidates;
         _softBodyButt.Candidates = candidates;
-        _softBodyBelly.Candidates = candidates;
+        // (no belly physics on the characters ticked for that)
+        var noBelly = _config.Ik.NoBellyOn;
+        _softBodyBelly.Candidates = noBelly == null || noBelly.Count == 0 ? candidates
+            : list.Where(c => ObjectTable[c.Item2] is not { } o || !noBelly.Contains(o.Name.TextValue)).Take(12).Select(c => (c.Item1, c.Item2)).ToArray();
     }
 
     // The chosen character for the ray tracing page's fog (where they stand) and breath (their mouth, which way they face).
