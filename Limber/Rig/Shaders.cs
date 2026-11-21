@@ -133,7 +133,16 @@ public sealed unsafe class Shaders : IDisposable
 
     private static volatile Dictionary<string, ShaderLook[]> _active = new(StringComparer.OrdinalIgnoreCase);
     // (character index, the material asked for, the look's key) -> the private copy's path
-    private static readonly ConcurrentDictionary<(ushort Index, string Path, string Key), string> Made = new();
+    private static readonly ConcurrentDictionary<(ushort Index, string Path, string Key), Copy> Made = new();
+
+    /// <summary>
+    /// A private copy: where it is, and what it was made from (the file its character really drew then, and that
+    /// file's stamp), so a copy from an appearance the character no longer has is found and made again.
+    /// </summary>
+    private sealed record Copy(string Game, string Name, string Real, long Stamp, ShaderLook Look, string Part);
+
+    private static int _copies;   // (each copy its own path: the game keeps a file it has loaded, by its path)
+    private long _checked;
     // Materials asked for that have no copy yet (made on the framework thread).
     private static readonly ConcurrentDictionary<(ushort Index, string Path, string Key, string Part), ShaderLook> Wanted = new();
     private static readonly List<string> Files = new();
@@ -147,6 +156,17 @@ public sealed unsafe class Shaders : IDisposable
     {
         _objects = objects;
         _looks = looks;
+        // (copies left by an earlier run: nothing draws them now)
+        try
+        {
+            var dir = System.IO.Path.Combine(Plugin.PluginInterface.GetPluginConfigDirectory(), "shaders");
+            if (System.IO.Directory.Exists(dir))
+                foreach (var f in System.IO.Directory.GetFiles(dir, "i*_*.mtrl"))
+                    try { System.IO.File.Delete(f); } catch { }
+        }
+        catch
+        {
+        }
     }
 
     // ---- Framework thread
@@ -220,6 +240,11 @@ public sealed unsafe class Shaders : IDisposable
             if (!chars.Contains(k))
                 Characters.TryRemove(k, out _);
 
+        if (now - _checked > 1000)
+        {
+            _checked = now;
+            CheckCopies(redraw);
+        }
         MakeCopies(redraw);
         foreach (var index in redraw)
             Appearance.RedrawNative(index);
@@ -230,52 +255,139 @@ public sealed unsafe class Shaders : IDisposable
     {
         if (Wanted.IsEmpty)
             return;
-        var dir = System.IO.Path.Combine(Plugin.PluginInterface.GetPluginConfigDirectory(), "shaders");
         bool any = false;
         foreach (var (want, look) in Wanted.ToList())
         {
             Wanted.TryRemove(want, out _);
-            var made = (want.Index, want.Path, want.Key);
-            if (Made.ContainsKey(made))
+            if (Made.ContainsKey((want.Index, want.Path, want.Key)))
                 continue;
-            try
+            if (Make(want.Index, want.Path, want.Key, want.Part, look))
             {
-                string real = want.Path;
-                try
-                {
-                    real = Plugin.PluginInterface.GetIpcSubscriber<string, int, string>("Penumbra.ResolveGameObjectPath.V5").InvokeFunc(want.Path, want.Index);
-                }
-                catch
-                {
-                }
-                byte[]? data = System.IO.Path.IsPathRooted(real) && System.IO.File.Exists(real)
-                    ? System.IO.File.ReadAllBytes(real)
-                    : Plugin.DataManager.GetFile(real)?.Data ?? Plugin.DataManager.GetFile(want.Path)?.Data;
-                if (data == null)
-                    continue;
-                var changed = Apply(data, look);
-                string tag = $"i{want.Index}_{(uint)HashCode.Combine(want.Key, want.Path):x8}";
-                string name = System.IO.Path.GetFileName(want.Path);
-                string game = $"chara/limber/shaders/{tag}/{name}";
-                System.IO.Directory.CreateDirectory(dir);
-                string disk = System.IO.Path.Combine(dir, $"{tag}_{name}");
-                System.IO.File.WriteAllBytes(disk, changed);
-                Limber.Koi.Props.KoiProps.Extra[game] = disk;
-                lock (Files)
-                    Files.Add(game);
-                Made[made] = game;
                 redraw.Add(want.Index);
                 any = true;
-                Status = $"Made {Made.Count} material cop{(Made.Count == 1 ? "y" : "ies")}.";
-            }
-            catch (Exception e)
-            {
-                Status = $"Couldn't change a material ({System.IO.Path.GetFileName(want.Path)}: {e.Message}).";
-                Plugin.Log.Warning(e, "Limber shaders: couldn't make a material copy");
             }
         }
         if (any)
             Limber.Koi.Props.KoiProps.Register();
+    }
+
+    /// <summary>The file a character really draws for a material path (its mods included), and that file's stamp.</summary>
+    private static (string Real, long Stamp) Source(string path, ushort index)
+    {
+        string real = path;
+        try
+        {
+            real = Plugin.PluginInterface.GetIpcSubscriber<string, int, string>("Penumbra.ResolveGameObjectPath.V5").InvokeFunc(path, index);
+        }
+        catch
+        {
+        }
+        long stamp = 0;
+        try
+        {
+            if (System.IO.Path.IsPathRooted(real))
+            {
+                var info = new System.IO.FileInfo(real);
+                if (info.Exists)
+                    stamp = info.LastWriteTimeUtc.Ticks ^ info.Length;
+            }
+        }
+        catch
+        {
+        }
+        return (real, stamp);
+    }
+
+    private bool Make(ushort index, string path, string key, string part, ShaderLook look)
+    {
+        try
+        {
+            var (real, stamp) = Source(path, index);
+            byte[]? data = System.IO.Path.IsPathRooted(real) && System.IO.File.Exists(real)
+                ? System.IO.File.ReadAllBytes(real)
+                : Plugin.DataManager.GetFile(real)?.Data ?? Plugin.DataManager.GetFile(path)?.Data;
+            if (data == null)
+                return false;
+            var changed = Apply(data, look);
+            string who = Characters.TryGetValue(AddressOf(index), out var c) ? c.Name : "";
+            string tag = $"i{index}_{System.Threading.Interlocked.Increment(ref _copies):x4}";
+            string name = System.IO.Path.GetFileName(path);
+            string game = $"chara/limber/shaders/{tag}/{name}";
+            var dir = System.IO.Path.Combine(Plugin.PluginInterface.GetPluginConfigDirectory(), "shaders");
+            System.IO.Directory.CreateDirectory(dir);
+            string disk = System.IO.Path.Combine(dir, $"{tag}_{name}");
+            System.IO.File.WriteAllBytes(disk, changed);
+            Limber.Koi.Props.KoiProps.Extra[game] = disk;
+            lock (Files)
+                Files.Add(game);
+            Made[(index, path, key)] = new Copy(game, who, real, stamp, look, part);
+            Status = $"Made {Made.Count} material cop{(Made.Count == 1 ? "y" : "ies")}.";
+            return true;
+        }
+        catch (Exception e)
+        {
+            Status = $"Couldn't change a material ({System.IO.Path.GetFileName(path)}: {e.Message}).";
+            Plugin.Log.Warning(e, "Limber shaders: couldn't make a material copy");
+            return false;
+        }
+    }
+
+    private nint AddressOf(ushort index)
+    {
+        foreach (var (address, who) in Characters)
+            if (who.Index == index)
+                return address;
+        return 0;
+    }
+
+    /// <summary>
+    /// The copies checked against what their characters draw now. A changed appearance (another outfit's mod, a mod
+    /// option, another body or skin, a mod collection) can put a different file behind the same material path: the
+    /// copy made from the old one kept being drawn until Limber was started again. Such a copy is made again from
+    /// the new file and the character drawn with it; one whose character left (or whose look is gone) is dropped.
+    /// </summary>
+    private void CheckCopies(HashSet<ushort> redraw)
+    {
+        if (Made.IsEmpty)
+            return;
+        var here = new Dictionary<ushort, string>();
+        foreach (var (_, who) in Characters)
+            here[who.Index] = who.Name;
+        var active = _active;
+        bool any = false;
+        foreach (var (at, copy) in Made.ToList())
+        {
+            bool present = here.TryGetValue(at.Index, out var name);
+            bool wanted = present && name!.Equals(copy.Name, StringComparison.OrdinalIgnoreCase)
+                          && active.TryGetValue(name, out var looks) && looks.Any(l => l.Key() == at.Key);
+            if (!wanted)
+            {
+                // (someone else in that place now, or the look changed or was taken off: nothing draws it)
+                if (!present || !name!.Equals(copy.Name, StringComparison.OrdinalIgnoreCase))
+                    Drop(at, copy);
+                continue;
+            }
+            var (real, stamp) = Source(at.Path, at.Index);
+            if (real.Equals(copy.Real, StringComparison.OrdinalIgnoreCase) && stamp == copy.Stamp)
+                continue;
+            Drop(at, copy);
+            if (Make(at.Index, at.Path, at.Key, copy.Part, copy.Look))
+            {
+                redraw.Add(at.Index);
+                any = true;
+                Status = $"{copy.Name}'s appearance changed: their material copies made again.";
+            }
+        }
+        if (any)
+            Limber.Koi.Props.KoiProps.Register();
+    }
+
+    private static void Drop((ushort Index, string Path, string Key) at, Copy copy)
+    {
+        Made.TryRemove(at, out _);
+        Limber.Koi.Props.KoiProps.Extra.Remove(copy.Game, out _);
+        lock (Files)
+            Files.Remove(copy.Game);
     }
 
     /// <summary>The material with the look on it: its settings changed.</summary>
@@ -416,7 +528,7 @@ public sealed unsafe class Shaders : IDisposable
             string key = look.Key();
             if (Made.TryGetValue((who.Index, got, key), out var mine))
             {
-                var bytes = System.Text.Encoding.UTF8.GetBytes(mine);
+                var bytes = System.Text.Encoding.UTF8.GetBytes(mine.Game);
                 if ((nuint)bytes.Length + 1 > size)
                     return path;
                 System.Runtime.InteropServices.Marshal.Copy(bytes, 0, buffer, bytes.Length);
