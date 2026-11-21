@@ -106,6 +106,8 @@ public static unsafe partial class LiveSoftBody
         public Vector3 Bulk(int side) => side >= 0 && side < Sides ? _bulk[side] : Vector3.Zero;
         public float BulkSpeed => MathF.Abs(_bulkVelocity[0].Y) > MathF.Abs(_bulkVelocity[1].Y) ? _bulkVelocity[0].Y : _bulkVelocity[1].Y;
         public float Touching => MathF.Max(_objectLitres[0], _objectLitres[1]);
+        /// <summary>(measuring) What decided each side's bulk last step.</summary>
+        public string BulkNote = "";
         public string Weights => $"left {_litres[0]:0.00} l (heft {_heft[0]:0.00}), right {_litres[1]:0.00} l (heft {_heft[1]:0.00})";
         private readonly Vector3[] _body;   // where the body itself puts each particle (before the bulk moves it)
         private readonly float[] _lift;     // how much of its side's bulk each particle takes (0 at the chest, 1 furthest from it)
@@ -854,6 +856,31 @@ public static unsafe partial class LiveSoftBody
                         if (MathF.Abs(n.Z) > 0.5f)
                             _asked[side * 6 + (n.Z > 0f ? 4 : 5)].Add(off.Z);
                     }
+                if (LiveSoftBody.FleshRecording)
+                {
+                    Span<int> all = stackalloc int[Sides], rooted = stackalloc int[Sides], blind = stackalloc int[Sides];
+                    all.Clear(); rooted.Clear(); blind.Clear();
+                    Span<float> liftSum = stackalloc float[Sides];
+                    liftSum.Clear();
+                    for (int i = 0; i < _n; i++)
+                        if (_side[i] < Sides)
+                        {
+                            liftSum[_side[i]] += _lift[i];
+                            if (!_touch[i])
+                                continue;
+                            all[_side[i]]++;
+                            if (_lift[i] < FleshTune.CarryRoot)
+                                rooted[_side[i]]++;
+                            else if (_hitNormal[i].LengthSquared() < 0.25f)
+                                blind[_side[i]]++;
+                        }
+                    var note = new System.Text.StringBuilder();
+                    for (int k = 0; k < Math.Min(Sides, 2); k++)
+                        note.Append($"side {k}: {_sideCount[k]} particles (mean share {liftSum[k] / Math.Max(_sideCount[k], 1):0.00}), {all[k]} touched, {rooted[k]} of them root, {blind[k]} without a way, "
+                            + $"{touched[k]} asking (x {_asked![k * 6].Count}/{_asked[k * 6 + 1].Count}, y {_asked[k * 6 + 2].Count}/{_asked[k * 6 + 3].Count}, z {_asked[k * 6 + 4].Count}/{_asked[k * 6 + 5].Count}), "
+                            + $"object {_objectLitres[k]:0.00} l, between {_between}; ");
+                    BulkNote = note.ToString();
+                }
                 for (int k = 0; k < Sides; k++)
                 {
                     if (_sideCount[k] == 0)

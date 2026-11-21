@@ -207,6 +207,7 @@ public static unsafe partial class LiveSoftBody
 
         public int Particles => _physics.Count;
         public string Weights => _physics.Weights;
+        public string BulkNote => _physics.BulkNote;
         public volatile int Touched;
         public volatile float Milliseconds;
         public volatile bool Active;
