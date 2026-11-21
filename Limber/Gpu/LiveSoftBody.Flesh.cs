@@ -58,6 +58,7 @@ public static unsafe partial class LiveSoftBody
         public static float PaizuriWrap = 2f;       // ...and how much more the flesh closes over it (times the usual, added)
         public static float MassShare = 0.12f;      // how much of a breast's own weight what touches it has to match to move half of it whole (0: size doesn't matter)
         public static float BetweenReach = 0.06f;   // m: how near the middle between the breasts a collider touching both must pass to count as between them
+        public static float ResetFar = 0.35f;       // m: flesh this far from where its bulk puts it is taken to have blown up, and everything starts over (at 15 cm, a breast lifted that far snapped back to rest: what lifted it went straight through)
         public static float OwnSideClear = 0.02f;   // m: how far past a collider's side a breast's middle must be to count as "its side"
 
         public static string Describe()
@@ -532,7 +533,7 @@ public static unsafe partial class LiveSoftBody
                         if (need > 0f)
                             touched++;
                     }
-                    offsets[g] = MathUtil.IsFinite(off) && off.LengthSquared() < 0.04f ? off : Vector3.Zero;
+                    offsets[g] = MathUtil.IsFinite(off) && off.LengthSquared() < 0.16f ? off : Vector3.Zero;
                 }
                 SolidNipples(groups, offsets, facing);
                 shownAll[mi] = offsets;

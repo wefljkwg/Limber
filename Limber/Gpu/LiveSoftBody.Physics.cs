@@ -678,7 +678,7 @@ public static unsafe partial class LiveSoftBody
             bool reset = !_started;
             if (!reset)
                 for (int i = 0; i < _n; i++)
-                    if (!MathUtil.IsFinite(_x[i]) || Vector3.DistanceSquared(_x[i], _target[i]) > 0.15f * 0.15f)
+                    if (!MathUtil.IsFinite(_x[i]) || Vector3.DistanceSquared(_x[i], _target[i]) > FleshTune.ResetFar * FleshTune.ResetFar)
                     {
                         reset = true;
                         break;
