@@ -101,6 +101,7 @@ public static unsafe partial class LiveSoftBody
         /// <summary>(for the tests) How far up the breasts' bulk is (m, the higher side), how fast it's going up, and how big
         /// what's touching them is (litres).</summary>
         public float BulkUp => MathF.Max(_bulk[0].Y, _bulk[1].Y);
+        public Vector3 Bulk(int side) => side >= 0 && side < Sides ? _bulk[side] : Vector3.Zero;
         public float BulkSpeed => MathF.Abs(_bulkVelocity[0].Y) > MathF.Abs(_bulkVelocity[1].Y) ? _bulkVelocity[0].Y : _bulkVelocity[1].Y;
         public float Touching => MathF.Max(_objectLitres[0], _objectLitres[1]);
         public string Weights => $"left {_litres[0]:0.00} l (heft {_heft[0]:0.00}), right {_litres[1]:0.00} l (heft {_heft[1]:0.00})";
@@ -850,9 +851,11 @@ public static unsafe partial class LiveSoftBody
                             : _objectLitres[k] / MathF.Max(_objectLitres[k] + _litres[k] * FleshTune.MassShare, 1e-4f);
                         float carry = MathF.Pow(Math.Clamp(against, 0f, 1f), MathF.Max(FleshTune.CarryPower, 0.1f));
                         // (the least whole move that gives every contact what it asks along its own direction)
-                        float ridge = weight[k] * 0.03f + 1e-9f;
-                        var asked = new Matrix4x4(sxx[k] + ridge, sxy[k], sxz[k], 0f, sxy[k], syy[k] + ridge, syz[k], 0f, sxz[k], syz[k], szz[k] + ridge, 0f, 0f, 0f, 0f, 1f);
-                        var want = Matrix4x4.Invert(asked, out var inverse) ? Vector3.Transform(held[k], inverse) * carry : held[k] / weight[k] * carry;
+                        // (each of the body's own directions by itself: across, up, forward. Solved together, a direction
+                        // hardly any contact asked about was made up from the slants of the others: the breast came
+                        // forward as it was lifted. And one only a few contacts ask about is given that much less.)
+                        float ridge = weight[k] * FleshTune.CarryFew + 1e-9f;
+                        var want = new Vector3(held[k].X / (sxx[k] + ridge), held[k].Y / (syy[k] + ridge), held[k].Z / (szz[k] + ridge)) * carry;
                         if (!MathUtil.IsFinite(want))
                             want = Vector3.Zero;
                         // Held up, it settles onto what holds it under its own weight (the heavier, the more): it

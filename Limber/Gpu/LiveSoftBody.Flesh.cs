@@ -62,13 +62,14 @@ public static unsafe partial class LiveSoftBody
         public static float MassShare = 0.12f;      // how much of a breast's own weight what touches it has to match to move half of it whole (0: size doesn't matter)
         public static float BetweenReach = 0.06f;   // m: how near the middle between the breasts a collider touching both must pass to count as between them
         public static float ResetFar = 0.35f;       // m: flesh this far from where its bulk puts it is taken to have blown up, and everything starts over (at 15 cm, a breast lifted that far snapped back to rest: what lifted it went straight through)
-        public static float BulkFollow = 250f;      // how fast the bulk goes to where the touched flesh is held (per s²)
-        public static float BulkFollowDamp = 24f;   // ...and its damping (per s)
+        public static float BulkFollow = 1500f;     // how fast the bulk goes to where the touched flesh is held (per s²)
+        public static float BulkFollowDamp = 70f;  // ...and its damping (per s)
         public static float CarryPower = 2f;        // how sharply being carried whole falls off for things lighter than the breast
         public static float PaizuriIn = 0.03f;      // m: at full Paizuri tightness, how far each breast is drawn toward the other round what's between them
         public static float CarryFocus = 1f;        // how much the flesh held furthest off its place counts for where the whole breast goes (0: all that is touched alike)
-        public static float Sag = 0.15f;            // how much of being held up a breast of heft 1 gives back by settling onto what holds it (flattening and spreading on it)
+        public static float Sag = 0.08f;            // how much of being held up a breast of heft 1 gives back by settling onto what holds it (flattening and spreading on it)
         public static float TowardMax = 0.012f;     // m: the furthest a breast held from outside goes whole toward the other one
+        public static float CarryFew = 0.05f;       // a direction asked about by less than this share of what touches hardly moves the whole breast
         public static float OwnSideClear = 0.02f;   // m: how far past a collider's side a breast's middle must be to count as "its side"
 
         public static string Describe()
@@ -94,7 +95,7 @@ public static unsafe partial class LiveSoftBody
 
     /// <summary>One step of the soft body on the skin, measured on the skin itself (m; research console: "fleshlog").</summary>
     public readonly record struct FleshStat(long Ticks, float Inside, float MaxOffset, float JitterAvg, float JitterMax, float VolumeL, float VolumeR,
-        float Gap, int Close, float Nipple, float Ms, int Moved, int Colliders, float Slide = 0f, float BulkUp = 0f, float BulkSpeed = 0f, float Touching = 0f);
+        float Gap, int Close, float Nipple, float Ms, int Moved, int Colliders, float Slide = 0f, float BulkUp = 0f, float BulkSpeed = 0f, float Touching = 0f, Vector3 BulkL = default, Vector3 BulkR = default);
 
     public static volatile bool FleshRecording;
     private static readonly List<FleshStat> FleshLog = new();
@@ -135,7 +136,7 @@ public static unsafe partial class LiveSoftBody
                 continue;
             sb.Append($"   {from,4:0.0} | {part.Max(a => a.Colliders)} | {part.Max(a => a.Inside) * 1000f,5:0.0} | {part.Max(a => a.MaxOffset) * 1000f,5:0.0} | {part.Average(a => a.Moved),5:0} | "
                 + $"{part.Average(a => a.JitterAvg) * 1000f,5:0.00} {part.Max(a => a.JitterMax) * 1000f,5:0.0} | {part.Average(a => a.VolumeL) * 100f,5:0.0} {part.Average(a => a.VolumeR) * 100f,5:0.0} | "
-                + $"{part.Min(a => a.Gap) * 1000f,5:0.0} | {part.Max(a => a.Close),4} | {part.Max(a => a.Nipple) * 1000f,5:0.0} | {part.Max(a => a.Slide) * 1000f,5:0.0} | {part[^1].BulkUp * 1000f,5:0.0} {part[^1].BulkSpeed * 100f,6:0.0} {part[^1].Touching,5:0.0}\n");
+                + $"{part.Min(a => a.Gap) * 1000f,5:0.0} | {part.Max(a => a.Close),4} | {part.Max(a => a.Nipple) * 1000f,5:0.0} | {part.Max(a => a.Slide) * 1000f,5:0.0} | {part[^1].BulkUp * 1000f,5:0.0} {part[^1].BulkSpeed * 100f,6:0.0} {part[^1].Touching,5:0.0} | L {part[^1].BulkL.X * 1000f,4:0} {part[^1].BulkL.Y * 1000f,4:0} {part[^1].BulkL.Z * 1000f,4:0}  R {part[^1].BulkR.X * 1000f,4:0} {part[^1].BulkR.Y * 1000f,4:0} {part[^1].BulkR.Z * 1000f,4:0}\n");
         }
         lock (FleshLog)
             foreach (var jump in FleshJumps)
@@ -684,7 +685,7 @@ public static unsafe partial class LiveSoftBody
                     if (FleshLog.Count < 20000)
                         FleshLog.Add(new FleshStat(now, MathF.Max(statInside, 0f), statOffset, statMoved > 0 ? statJitter / statMoved : 0f, statJitterMax,
                             Math.Abs(volPosedL) > 1e-12 ? (float)(volNowL / volPosedL) : 1f, Math.Abs(volPosedR) > 1e-12 ? (float)(volNowR / volPosedR) : 1f,
-                            statGap, statClose, statNipple, _physics.LastMilliseconds, statMoved, colliders.Length, statSlide, _physics.BulkUp, _physics.BulkSpeed, _physics.Touching));
+                            statGap, statClose, statNipple, _physics.LastMilliseconds, statMoved, colliders.Length, statSlide, _physics.BulkUp, _physics.BulkSpeed, _physics.Touching, _physics.Bulk(0), _physics.Bulk(1)));
             PublishSkin(posedAll, shownAll, world);
             Touched = touched;
             Milliseconds = _physics.LastMilliseconds;
