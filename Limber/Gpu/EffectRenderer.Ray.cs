@@ -1,0 +1,523 @@
+﻿using System;
+using System.Numerics;
+using System.Runtime.InteropServices;
+using FFXIVClientStructs.FFXIV.Client.Graphics.Render;
+
+namespace Limber.Gpu;
+
+/// <summary>
+/// Scene > Ray tracing: rays traced through what's on screen, the way ReShade's RTGI does it (a DirectX 11 game can't
+/// hand its scene to the graphics card's ray tracing hardware, and a plugin only sees the drawn picture and its depth).
+/// Each frame: bounce light and occlusion traced at half size (rays marched through the depth, the picture where they
+/// land taken as the light coming from there), blended with the last frames where they still match (reprojected by
+/// last frame's camera), smoothed along surfaces; reflections traced the same way; then put into the picture with
+/// contact shadows traced toward a light. It runs before the screen shaders, so their grading goes over it.
+/// </summary>
+public static unsafe partial class EffectRenderer
+{
+    public static Func<RayFxSettings?>? RaySettings;
+    public static string RayError { get; private set; } = "";
+    public static string RayNote { get; private set; } = "";
+
+    [StructLayout(LayoutKind.Sequential)]
+    private struct RayConstants
+    {
+        public Matrix4x4 VP, IVP, PrevVP;
+        public Vector4 Cam, PrevCam, Screen, Depth, Gi, Ao, Rf, Sd, Light, Pass;
+    }
+
+    private static nint _rVs, _rGi, _rTemporal, _rDenoise, _rRefl, _rComposite, _rCb;
+    private static bool _rFailed;
+    private static ScreenTarget? _rSrc, _rTrace, _rDen1, _rDen2, _rReflT;
+    private static readonly ScreenTarget?[] _rHist = new ScreenTarget?[2], _rHistD = new ScreenTarget?[2];
+    private static int _rFrame, _rPing;
+    private static Matrix4x4 _rPrevVP;
+    private static Vector3 _rPrevCam;
+    private static long _rLastTick;
+    private static uint _rLastW, _rLastH;
+
+    public static void RayRetry()
+    {
+        foreach(var o in new[] { _rVs, _rGi, _rTemporal, _rDenoise, _rRefl, _rComposite, _rCb })
+            Release(o);
+        _rVs = _rGi = _rTemporal = _rDenoise = _rRefl = _rComposite = _rCb = 0;
+        _rFailed = false;
+        RayError = "";
+    }
+
+    private static void SetupRay()
+    {
+        var device = Device();
+        if(device == 0)
+            throw new InvalidOperationException("no device");
+        _rVs = Compile("VsFull", "vs_5_0", RayHlsl);
+        _rGi = Compile("PsGi", "ps_5_0", RayHlsl);
+        _rTemporal = Compile("PsTemporal", "ps_5_0", RayHlsl);
+        _rDenoise = Compile("PsDenoise", "ps_5_0", RayHlsl);
+        _rRefl = Compile("PsRefl", "ps_5_0", RayHlsl);
+        _rComposite = Compile("PsComposite", "ps_5_0", RayHlsl);
+        var cbDesc = new BufferDesc { ByteWidth = (uint)((sizeof(RayConstants) + 15) / 16 * 16), Usage = UsageDynamic, BindFlags = BindConstant, CpuAccessFlags = CpuWrite };
+        nint o = 0;
+        _rCb = Check(((delegate* unmanaged[Stdcall]<nint, BufferDesc*, void*, nint*, int>)V(device, 3))(device, &cbDesc, null, &o), o, "ray constants");
+    }
+
+    /// <summary>Once a frame (render thread), after the effects on characters and before the screen shaders.</summary>
+    public static void DrawRay()
+    {
+        var s = RaySettings?.Invoke();
+        if(s == null || !s.On || _rFailed)
+        {
+            RayNote = "";
+            return;
+        }
+        if(s.OnlyInGPose && !Plugin.ClientState.IsGPosing)
+        {
+            RayNote = "waiting for GPose";
+            return;
+        }
+        var c = Context();
+        var device = Device();
+        var kernel = FFXIVClientStructs.FFXIV.Client.Graphics.Kernel.Device.Instance();
+        if(c == 0 || device == 0 || kernel == null || kernel->SwapChain == null || kernel->SwapChain->DXGISwapChain == null)
+            return;
+        nint backTex = 0, backRtv = 0, oldSampler = 0;
+        bool saved = false;
+        try
+        {
+            if(_vsFull == 0)
+                Setup();
+            if(_sSampler == 0)
+                SetupScreen();
+            if(_rVs == 0)
+                SetupRay();
+            var rtm = RenderTargetManager.Instance();
+            if(rtm == null || rtm->DepthStencil == null || rtm->DepthStencil->D3D11ShaderResourceView == null || rtm->DepthStencil->D3D11Texture2D == null)
+                return;
+            var ds = rtm->DepthStencil;
+            var depthSrv = (nint)ds->D3D11ShaderResourceView;
+            var swap = (nint)kernel->SwapChain->DXGISwapChain;
+            var iid = Texture2DId;
+            nint t = 0;
+            if(((delegate* unmanaged[Stdcall]<nint, uint, Guid*, nint*, int>)V(swap, 9))(swap, 0, &iid, &t) < 0 || t == 0)
+                return;
+            backTex = t;
+            Texture2DDesc bd;
+            ((delegate* unmanaged[Stdcall]<nint, Texture2DDesc*, void>)V(backTex, 10))(backTex, &bd);
+            if(bd.Width == 0 || bd.Height == 0 || bd.SampleCount != 1)
+                return;
+            nint r = 0;
+            if(((delegate* unmanaged[Stdcall]<nint, nint, void*, nint*, int>)V(device, 9))(device, backTex, null, &r) < 0 || r == 0)
+                return;
+            backRtv = r;
+            uint w = bd.Width, h = bd.Height;
+            uint tw = s.HalfSize ? Math.Max(1, w / 2) : w, th = s.HalfSize ? Math.Max(1, h / 2) : h;
+            EnsureTarget(ref _rSrc, w, h, bd.Format, false);
+            EnsureTarget(ref _rTrace, tw, th, 10, true);
+            EnsureTarget(ref _rDen1, tw, th, 10, true);
+            EnsureTarget(ref _rDen2, tw, th, 10, true);
+            for(int i = 0; i < 2; i++)
+            {
+                EnsureTarget(ref _rHist[i], tw, th, 10, true);
+                EnsureTarget(ref _rHistD[i], tw, th, 41 /* R32_FLOAT */, true);
+            }
+            bool refl = s.Reflections > 0.001f;
+            if(refl)
+                EnsureTarget(ref _rReflT, tw, th, 10, true);
+
+            var control = FFXIVClientStructs.FFXIV.Client.Game.Control.Control.Instance();
+            if(control == null)
+                return;
+            var vp = control->ViewProjectionMatrix;
+            if(!Matrix4x4.Invert(vp, out var ivp))
+                return;
+            var ch = Vector4.Transform(new Vector4(0, 0, 1, 0), ivp);
+            if(MathF.Abs(ch.W) < 1e-12f)
+                return;
+            var cam = new Vector3(ch.X, ch.Y, ch.Z) / ch.W;
+            _reversed = DepthRunsBackwards();
+            Texture2DDesc dd;
+            ((delegate* unmanaged[Stdcall]<nint, Texture2DDesc*, void>)V((nint)ds->D3D11Texture2D, 10))((nint)ds->D3D11Texture2D, &dd);
+            float dw = ds->ActualWidth > 0 ? ds->ActualWidth : dd.Width, dh = ds->ActualHeight > 0 ? ds->ActualHeight : dd.Height;
+            // (history only when last frame was drawn just before, at the same size: else it starts again)
+            long now = Environment.TickCount64;
+            bool fresh = !s.Settle || now - _rLastTick > 250 || _rLastW != tw || _rLastH != th || _rFrame == 0;
+            _rLastTick = now;
+            _rLastW = tw;
+            _rLastH = th;
+            _rFrame++;
+            // the light the contact shadows are cast from (toward it)
+            Vector3 toLight;
+            float yaw = s.LightYaw * MathF.PI / 180f, pitch = Math.Clamp(s.LightPitch, 5f, 89f) * MathF.PI / 180f;
+            if(s.LightFromCamera)
+            {
+                var fwd = CameraForward(ivp, cam);
+                var flat = Vector3.Normalize(new Vector3(fwd.X, 0f, fwd.Z));
+                var right = Vector3.Normalize(Vector3.Cross(Vector3.UnitY, flat));
+                // (from the camera's side: yaw round from straight behind the camera toward its left)
+                var back = -flat;
+                var dir = back * MathF.Cos(yaw) - right * MathF.Sin(yaw);
+                toLight = Vector3.Normalize(dir * MathF.Cos(pitch) + Vector3.UnitY * MathF.Sin(pitch));
+            }
+            else
+                toLight = Vector3.Normalize(new Vector3(MathF.Sin(yaw) * MathF.Cos(pitch), MathF.Sin(pitch), MathF.Cos(yaw) * MathF.Cos(pitch)));
+            var k = new RayConstants
+            {
+                VP = vp, IVP = ivp, PrevVP = fresh ? vp : _rPrevVP,
+                Cam = new Vector4(cam, (float)(now % 3_600_000) / 1000f),
+                PrevCam = new Vector4(fresh ? cam : _rPrevCam, _rFrame % 1024),
+                Screen = new Vector4(w, h, 1f / w, 1f / h),
+                Depth = new Vector4(dw, dh, _reversed ? 1f : 0f, 0f),
+                Gi = new Vector4(Math.Clamp(s.Gi, 0f, 4f), Math.Clamp(s.GiRadius, 0.1f, 6f), Math.Clamp(s.GiRays, 1, 6), Math.Clamp(s.GiSaturation, 0f, 2f)),
+                Ao = new Vector4(Math.Clamp(s.Ao, 0f, 2f), s.Settle ? 1f : 0f, fresh ? 1f : 0f, 0f),
+                Rf = new Vector4(Math.Clamp(s.Reflections, 0f, 2f), s.ReflectFloorsOnly ? 1f : 0f, Math.Clamp(s.Roughness, 0f, 1f), 0f),
+                Sd = new Vector4(Math.Clamp(s.Shadows, 0f, 1f), Math.Clamp(s.ShadowLength, 0.02f, 2f), 0f, 0f),
+                Light = new Vector4(toLight, 0f),
+            };
+            _rPrevVP = vp;
+            _rPrevCam = cam;
+
+            Save(c);
+            saved = true;
+            ((delegate* unmanaged[Stdcall]<nint, uint, uint, nint*, void>)V(c, 75))(c, 0, 1, &oldSampler);
+            ((delegate* unmanaged[Stdcall]<nint, uint, nint*, nint, void>)V(c, 33))(c, 0, null, 0);
+            ((delegate* unmanaged[Stdcall]<nint, nint, nint, void>)V(c, 47))(c, _rSrc!.Tex, backTex);
+            ((delegate* unmanaged[Stdcall]<nint, nint, void>)V(c, 17))(c, 0);
+            ((delegate* unmanaged[Stdcall]<nint, uint, void>)V(c, 24))(c, 4);
+            ((delegate* unmanaged[Stdcall]<nint, nint, void>)V(c, 43))(c, _rasterNone);
+            ((delegate* unmanaged[Stdcall]<nint, nint, uint, void>)V(c, 36))(c, _depthOff, 0);
+            float* zero = stackalloc float[4];
+            ((delegate* unmanaged[Stdcall]<nint, nint, float*, uint, void>)V(c, 35))(c, _blendWrite, zero, 0xFFFFFFFF);
+            ((delegate* unmanaged[Stdcall]<nint, nint, nint*, uint, void>)V(c, 11))(c, _rVs, null, 0);
+            nint sampler = _sSampler;
+            ((delegate* unmanaged[Stdcall]<nint, uint, uint, nint*, void>)V(c, 10))(c, 0, 1, &sampler);
+            nint cb = _rCb;
+            ((delegate* unmanaged[Stdcall]<nint, uint, uint, nint*, void>)V(c, 16))(c, 0, 1, &cb);
+
+            // t0 the picture, t1 the depth, t2..t5 the pass's own inputs
+            void Pass(nint rt0, nint rt1, uint pw, uint ph, nint ps, nint t2, nint t3, nint t4, nint t5, float step = 0f)
+            {
+                nint* none = stackalloc nint[6];
+                ((delegate* unmanaged[Stdcall]<nint, uint, uint, nint*, void>)V(c, 8))(c, 0, 6, none);
+                k.Pass = new Vector4(pw, ph, 1f / pw, 1f / ph);
+                k.Depth.W = step;
+                Mapped m;
+                if(((delegate* unmanaged[Stdcall]<nint, nint, uint, uint, uint, Mapped*, int>)V(c, 14))(c, _rCb, 0, 4, 0, &m) < 0)
+                    return;
+                *(RayConstants*)m.Data = k;
+                ((delegate* unmanaged[Stdcall]<nint, nint, uint, void>)V(c, 15))(c, _rCb, 0);
+                nint* rtvs = stackalloc nint[2] { rt0, rt1 };
+                ((delegate* unmanaged[Stdcall]<nint, uint, nint*, nint, void>)V(c, 33))(c, rt1 != 0 ? 2u : 1u, rtvs, 0);
+                var view = new Viewport { Width = pw, Height = ph, MinDepth = 0, MaxDepth = 1 };
+                ((delegate* unmanaged[Stdcall]<nint, uint, Viewport*, void>)V(c, 44))(c, 1, &view);
+                nint* inputs = stackalloc nint[6] { _rSrc!.Srv, depthSrv, t2, t3, t4, t5 };
+                ((delegate* unmanaged[Stdcall]<nint, uint, uint, nint*, void>)V(c, 8))(c, 0, 6, inputs);
+                ((delegate* unmanaged[Stdcall]<nint, nint, nint*, uint, void>)V(c, 9))(c, ps, null, 0);
+                ((delegate* unmanaged[Stdcall]<nint, uint, uint, void>)V(c, 13))(c, 3, 0);
+            }
+
+            int cur = _rPing, prev = 1 - _rPing;
+            // 1. bounce light and occlusion traced
+            Pass(_rTrace!.Rtv, 0, tw, th, _rGi, 0, 0, 0, 0);
+            // 2. blended with the last frames (where they still match), and the distances kept for the next
+            Pass(_rHist[cur]!.Rtv, _rHistD[cur]!.Rtv, tw, th, _rTemporal, _rTrace.Srv, _rHist[prev]!.Srv, _rHistD[prev]!.Srv, 0);
+            // 3. smoothed along surfaces (twice, wider the second time)
+            Pass(_rDen1!.Rtv, 0, tw, th, _rDenoise, _rHist[cur]!.Srv, 0, 0, 0, 1f);
+            Pass(_rDen2!.Rtv, 0, tw, th, _rDenoise, _rDen1.Srv, 0, 0, 0, 2.5f);
+            // 4. reflections
+            nint reflSrv = 0;
+            if(refl)
+            {
+                Pass(_rReflT!.Rtv, 0, tw, th, _rRefl, 0, 0, 0, 0);
+                reflSrv = _rReflT.Srv;
+            }
+            // 5. into the picture, with the contact shadows
+            Pass(backRtv, 0, w, h, _rComposite, _rDen2.Srv, reflSrv, 0, 0);
+            nint* clear = stackalloc nint[6];
+            ((delegate* unmanaged[Stdcall]<nint, uint, uint, nint*, void>)V(c, 8))(c, 0, 6, clear);
+            _rPing = prev;
+
+            ((delegate* unmanaged[Stdcall]<nint, uint, uint, nint*, void>)V(c, 10))(c, 0, 1, &oldSampler);
+            Restore(c);
+            saved = false;
+            RayNote = $"traced at {tw} x {th}, {Math.Clamp(s.GiRays, 1, 6)} ray(s) a pixel{(s.Settle ? ", settling over frames" : "")}{(refl ? ", reflections" : "")}{(s.Shadows > 0 ? ", contact shadows" : "")}";
+            RayError = "";
+        }
+        catch(Exception e)
+        {
+            _rFailed = true;
+            RayError = e.Message;
+            Plugin.Log.Warning(e, "Limber: the ray tracing can't be drawn");
+        }
+        finally
+        {
+            if(saved)
+            {
+                ((delegate* unmanaged[Stdcall]<nint, uint, uint, nint*, void>)V(c, 10))(c, 0, 1, &oldSampler);
+                Restore(c);
+            }
+            Release(oldSampler);
+            Release(backRtv);
+            Release(backTex);
+        }
+    }
+
+    // Where the camera looks (from the inverse view-projection).
+    private static Vector3 CameraForward(Matrix4x4 ivp, Vector3 cam)
+    {
+        var q = Vector4.Transform(new Vector4(0, 0, 0.5f, 1), ivp);
+        if(MathF.Abs(q.W) < 1e-12f)
+            return Vector3.UnitZ;
+        var f = new Vector3(q.X, q.Y, q.Z) / q.W - cam;
+        return f.LengthSquared() > 1e-12f ? Vector3.Normalize(f) : Vector3.UnitZ;
+    }
+
+    private const string RayHlsl = @"
+cbuffer R : register(b0)
+{
+    row_major float4x4 VP; row_major float4x4 IVP; row_major float4x4 PrevVP;
+    float4 Cam; float4 PrevCam; float4 Screen; float4 Depth;
+    float4 Gi; float4 Ao; float4 Rf; float4 Sd; float4 Light; float4 Pass;
+};
+Texture2D<float4> Src : register(t0);
+Texture2D<float> SceneDepth : register(t1);
+Texture2D<float4> In2 : register(t2);
+Texture2D<float4> In3 : register(t3);
+Texture2D<float> In4 : register(t4);
+Texture2D<float4> In5 : register(t5);
+SamplerState Lin : register(s0);
+
+float4 VsFull(uint vid : SV_VertexID) : SV_Position
+{
+    float2 uv = float2((vid << 1) & 2, vid & 2);
+    return float4(uv * float2(2, -2) + float2(-1, 1), 0, 1);
+}
+
+float Hash(float3 p)
+{
+    p = frac(p * 0.1031);
+    p += dot(p, p.zyx + 31.32);
+    return frac((p.x + p.y) * p.z);
+}
+float Lum(float3 c) { return dot(c, float3(0.2126, 0.7152, 0.0722)); }
+
+float RawDepth(float2 uv)
+{
+    int2 p = int2(clamp(uv * Depth.xy, float2(0, 0), Depth.xy - 1));
+    return SceneDepth.Load(int3(p, 0));
+}
+bool IsSky(float d) { return Depth.z > 0.5 ? d <= 0.0000001 : d >= 0.9999999; }
+float3 WorldAt(float2 uv, float d)
+{
+    float4 w = mul(float4(uv.x * 2 - 1, 1 - uv.y * 2, d, 1), IVP);
+    return w.xyz / w.w;
+}
+float DistAt(float2 uv)
+{
+    float d = RawDepth(uv);
+    if (IsSky(d)) return 100000;
+    return length(WorldAt(uv, d) - Cam.xyz);
+}
+// the surface's direction there (the smaller step each way, so edges don't smear)
+float3 NormalAt(float2 uv, float3 P)
+{
+    float2 px = Screen.zw;
+    float3 Pr = WorldAt(uv + float2(px.x, 0), RawDepth(uv + float2(px.x, 0)));
+    float3 Pl = WorldAt(uv - float2(px.x, 0), RawDepth(uv - float2(px.x, 0)));
+    float3 Pd = WorldAt(uv + float2(0, px.y), RawDepth(uv + float2(0, px.y)));
+    float3 Pu = WorldAt(uv - float2(0, px.y), RawDepth(uv - float2(0, px.y)));
+    float3 dx = length(Pr - P) < length(P - Pl) ? Pr - P : P - Pl;
+    float3 dy = length(Pd - P) < length(P - Pu) ? Pd - P : P - Pu;
+    float3 N = normalize(cross(dx, dy));
+    if (dot(N, Cam.xyz - P) < 0) N = -N;
+    return N;
+}
+bool Project(float3 P, out float2 uv)
+{
+    float4 c = mul(float4(P, 1), VP);
+    uv = float2(0, 0);
+    if (c.w <= 0.001) return false;
+    uv = float2(c.x / c.w * 0.5 + 0.5, 0.5 - c.y / c.w * 0.5);
+    return uv.x > 0 && uv.y > 0 && uv.x < 1 && uv.y < 1;
+}
+// A ray marched through the depth: where it first goes behind something (within a thickness), and how far it went.
+bool Trace(float3 P, float3 dir, float range, int steps, float jitter, out float2 hitUv, out float hitT)
+{
+    hitUv = float2(0, 0);
+    hitT = range;
+    [loop] for (int i = 1; i <= steps; i++)
+    {
+        float s = (i - 1 + jitter) / steps;
+        float t = range * s * s + 0.02;
+        float3 Q = P + dir * t;
+        float2 uv;
+        if (!Project(Q, uv)) return false;
+        float scene = DistAt(uv);
+        float q = length(Q - Cam.xyz);
+        float thick = max(0.08, t * 0.4);
+        if (q > scene + 0.01 && q < scene + thick)
+        {
+            hitUv = uv;
+            hitT = t;
+            return true;
+        }
+    }
+    return false;
+}
+// a direction round N, more of them toward it (cosine-weighted)
+float3 Around(float3 N, float u, float v)
+{
+    float a = u * 6.2831853;
+    float r = sqrt(v);
+    float3 T = normalize(abs(N.y) < 0.99 ? cross(N, float3(0, 1, 0)) : cross(N, float3(1, 0, 0)));
+    float3 B = cross(N, T);
+    return normalize(T * (cos(a) * r) + B * (sin(a) * r) + N * sqrt(max(0, 1 - v)));
+}
+
+// ---- 1. Bounce light and occlusion: rgb the light coming from what the rays hit, a how open it is
+float4 PsGi(float4 pos : SV_Position) : SV_Target0
+{
+    float2 uv = pos.xy * Pass.zw;
+    float d = RawDepth(uv);
+    if (IsSky(d)) return float4(0, 0, 0, 1);
+    float3 P = WorldAt(uv, d);
+    float3 N = NormalAt(uv, P);
+    float3 light = 0;
+    float occ = 0;
+    int rays = (int)Gi.z;
+    float frame = PrevCam.w;
+    [loop] for (int i = 0; i < rays; i++)
+    {
+        float u = Hash(float3(pos.xy, frame * 7 + i * 13));
+        float v = Hash(float3(pos.yx + 17.3, frame * 3 + i * 29));
+        float j = Hash(float3(pos.xy * 1.7, frame + i));
+        float3 dir = Around(N, u, v);
+        float2 h;
+        float t;
+        if (Trace(P + N * 0.02, dir, Gi.y, 12, j, h, t))
+        {
+            float3 c = Src.SampleLevel(Lin, h, 0).rgb;
+            float l = Lum(c);
+            c = lerp(float3(l, l, l), c, Gi.w);
+            float fall = saturate(1 - t / Gi.y);
+            light += c * fall;
+            occ += fall;
+        }
+    }
+    return float4(light / rays, saturate(1 - occ / rays));
+}
+
+// ---- 2. Over time: blended with last frame's result where that point was then (two outputs: result, distance)
+struct TemporalOut { float4 Result : SV_Target0; float Dist : SV_Target1; };
+TemporalOut PsTemporal(float4 pos : SV_Position)
+{
+    TemporalOut o;
+    float2 uv = pos.xy * Pass.zw;
+    float4 now = In2.SampleLevel(Lin, uv, 0);
+    float d = RawDepth(uv);
+    o.Result = now;
+    o.Dist = 100000;
+    if (IsSky(d)) return o;
+    float3 P = WorldAt(uv, d);
+    o.Dist = length(P - Cam.xyz);
+    if (Ao.y < 0.5 || Ao.z > 0.5) return o;
+    float4 c = mul(float4(P, 1), PrevVP);
+    if (c.w <= 0.001) return o;
+    float2 puv = float2(c.x / c.w * 0.5 + 0.5, 0.5 - c.y / c.w * 0.5);
+    if (puv.x <= 0 || puv.y <= 0 || puv.x >= 1 || puv.y >= 1) return o;
+    float then = In4.SampleLevel(Lin, puv, 0);
+    float expect = length(P - PrevCam.xyz);
+    if (abs(then - expect) > expect * 0.04 + 0.03) return o;
+    float4 old = In3.SampleLevel(Lin, puv, 0);
+    o.Result = lerp(old, now, 0.12);
+    return o;
+}
+
+// ---- 3. Smoothed along surfaces: only from neighbours at the same distance and facing the same way
+float4 PsDenoise(float4 pos : SV_Position) : SV_Target0
+{
+    float2 uv = pos.xy * Pass.zw;
+    float d = RawDepth(uv);
+    float4 here = In2.SampleLevel(Lin, uv, 0);
+    if (IsSky(d)) return here;
+    float3 P = WorldAt(uv, d);
+    float3 N = NormalAt(uv, P);
+    float d0 = length(P - Cam.xyz);
+    float4 sum = 0;
+    float w = 0;
+    [unroll] for (int y = -2; y <= 2; y++)
+        [unroll] for (int x = -2; x <= 2; x++)
+        {
+            float2 q = uv + float2(x, y) * Pass.zw * Depth.w;
+            float dq = RawDepth(q);
+            if (IsSky(dq)) continue;
+            float3 Q = WorldAt(q, dq);
+            float k = exp(-abs(length(Q - Cam.xyz) - d0) / max(d0 * 0.02, 0.02)) * pow(saturate(dot(NormalAt(q, Q), N)), 8) * exp(-(x * x + y * y) / 6.0);
+            sum += In2.SampleLevel(Lin, q, 0) * k;
+            w += k;
+        }
+    return w > 0.0001 ? sum / w : here;
+}
+
+// ---- 4. Reflections: rgb what the mirrored ray sees, a how much of it shows
+float4 PsRefl(float4 pos : SV_Position) : SV_Target0
+{
+    float2 uv = pos.xy * Pass.zw;
+    float d = RawDepth(uv);
+    if (IsSky(d)) return 0;
+    float3 P = WorldAt(uv, d);
+    float3 N = NormalAt(uv, P);
+    float weight = Rf.y > 0.5 ? saturate((N.y - 0.75) / 0.15) : 1;
+    if (weight <= 0) return 0;
+    float3 V = normalize(P - Cam.xyz);
+    float frame = PrevCam.w;
+    float3 rough = (float3(Hash(float3(pos.xy, frame)), Hash(float3(pos.yx, frame + 5)), Hash(float3(pos.xy + 3, frame + 9))) - 0.5) * Rf.z * 0.5;
+    float3 R = normalize(reflect(V, N) + rough);
+    float2 h;
+    float t;
+    if (!Trace(P + N * 0.02, R, 30, 24, Hash(float3(pos.xy, frame + 2)), h, t)) return 0;
+    float fresnel = 0.04 + 0.96 * pow(1 - saturate(dot(-V, N)), 5);
+    // (faded toward the picture's edges, where the ray runs out of picture)
+    float2 e = min(h, 1 - h);
+    float edge = saturate(min(e.x, e.y) * 10);
+    return float4(Src.SampleLevel(Lin, h, 0).rgb, weight * edge * saturate(fresnel * 2 + 0.15));
+}
+
+// ---- 5. Into the picture: lit by the bounce, shaded by the occlusion and the contact shadows, the reflections over
+float4 PsComposite(float4 pos : SV_Position) : SV_Target0
+{
+    float2 uv = pos.xy * Screen.zw;
+    float3 c = Src.SampleLevel(Lin, uv, 0).rgb;
+    float d = RawDepth(uv);
+    if (IsSky(d)) return float4(c, 1);
+    float4 g = In2.SampleLevel(Lin, uv, 0);
+    float ao = lerp(1, g.a, saturate(Ao.x));
+    // the surface's own colour (the picture with its light taken out, roughly) lit by what bounces onto it
+    float l = Lum(c);
+    float3 albedo = c / max(l + 0.15, 0.25);
+    c = c * ao + albedo * g.rgb * Gi.x * 0.6;
+    if (Rf.x > 0)
+    {
+        float4 r = In3.SampleLevel(Lin, uv, 0);
+        c = lerp(c, r.rgb, saturate(r.a * Rf.x));
+    }
+    if (Sd.x > 0)
+    {
+        float3 P = WorldAt(uv, d);
+        float3 N = NormalAt(uv, P);
+        float facing = dot(N, Light.xyz);
+        float shadow = 0;
+        if (facing > 0)
+        {
+            float2 h;
+            float t;
+            float j = Hash(float3(pos.xy, PrevCam.w));
+            if (Trace(P + N * 0.01, Light.xyz, Sd.y, 16, j, h, t)) shadow = 1 - t / Sd.y * 0.5;
+        }
+        else
+            shadow = saturate(-facing * 2) * 0.5;
+        c *= 1 - Sd.x * shadow * 0.6;
+    }
+    return float4(saturate(c), 1);
+}
+";
+}

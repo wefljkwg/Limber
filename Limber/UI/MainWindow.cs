@@ -47,6 +47,7 @@ public sealed class MainWindow : Window
     public SkinEffectsTab? SkinEffectsTab { get; set; }
     public ShadersTab? ShadersTab { get; set; }
     public ScreenShadersTab? ScreenShadersTab { get; set; }
+    public RayTracingTab? RayTracingTab { get; set; }
     public EngineLayerTab? EngineLayerTab { get; set; }
     public LimberPosesTab? LimberPosesTab { get; set; }
     public EntitiesTab? EntitiesTab { get; set; }
@@ -149,6 +150,7 @@ public sealed class MainWindow : Window
         new("skin", "Scene", "Skin effects", "A wet, sweaty sheen (or wet up to a water line), a flush and wet eyes on a character, fading in and out (adult characters).", () => SkinEffectsTab?.Draw(), () => SkinEffectsTab != null),
         new("shaders", "Scene", "Shaders", "Change a character's materials (colour, brightness, glow) and draw effects on them (light, rim, outline, see through walls): that character only, with presets.", () => ShadersTab?.Draw(), () => ShadersTab != null),
         new("screen", "Scene", "Screen shaders", "The whole picture's look, like GPosers' ReShade presets: colour grading, bloom, depth of field, ambient occlusion, vignette, grain, letterbox, with ready-made looks.", () => ScreenShadersTab?.Draw(), () => ScreenShadersTab != null),
+        new("ray", "Scene", "Ray tracing", "Light traced through what's on screen (like ReShade's RTGI): bounce light and colour bleeding, occlusion, reflections and contact shadows.", () => RayTracingTab?.Draw(), () => RayTracingTab != null),
         new("renderer", "Scene", "Renderer", "Extra models and bones drawn on the character.", () => _rendererTab.Draw()),
 
         new("link", "Koikatsu", "Koikatsu link", "Pose FFXIV characters live from Koikatsu / KoiPose.", DrawKoikatsuPage),

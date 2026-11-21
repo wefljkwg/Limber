@@ -1,4 +1,4 @@
-using System.Collections.Generic;
+﻿using System.Collections.Generic;
 using System;
 
 namespace Limber;
@@ -217,6 +217,8 @@ public sealed class RigSettings
     /// <summary>Scene > Screen shaders: the whole picture's look, and the looks saved.</summary>
     public Limber.Gpu.ScreenFxSettings ScreenFx { get; set; } = new();
     public List<Limber.Gpu.ScreenFxSettings> ScreenFxPresets { get; set; } = new();
+    /// <summary>Scene > Ray tracing: light traced through what's on screen.</summary>
+    public Limber.Gpu.RayFxSettings RayFx { get; set; } = new();
     /// <summary>Favourites: list (housing, world, animations) -> the items' keys.</summary>
     public Dictionary<string, HashSet<string>> Favorites { get; set; } = new();
     /// <summary>The camera moved off its place: sideways (+ right), up, forward (metres, the way it looks).</summary>

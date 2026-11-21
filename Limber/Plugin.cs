@@ -440,6 +440,8 @@ public sealed class Plugin : IDalamudPlugin
             _mainWindow.SkinEffectsTab = new SkinEffectsTab(_selection, _config.Ik, _skinEffects);
             _mainWindow.ShadersTab = new ShadersTab(_selection, _config.Ik, _shaders);
             _mainWindow.ScreenShadersTab = new ScreenShadersTab(_config.Ik);
+            _mainWindow.RayTracingTab = new RayTracingTab(_config.Ik);
+            Limber.Gpu.EffectRenderer.RaySettings = () => _config.Ik.RayFx;
             Limber.Gpu.EffectRenderer.ScreenSettings = () => _config.Ik.ScreenFx;
             Limber.Gpu.EffectRenderer.ScreenFocus = ScreenFocusPoint;
             _mainWindow.EngineLayerTab = new EngineLayerTab(_selection, _config.Ik, _engineLayer);
@@ -478,7 +480,17 @@ public sealed class Plugin : IDalamudPlugin
                     if(what is "on" or "off")
                         fx.On = what == "on";
                     if(what == "retry")
+                    {
                         Limber.Gpu.EffectRenderer.ScreenRetry();
+                        Limber.Gpu.EffectRenderer.RayRetry();
+                    }
+                    if(what is "ray" or "rayon" or "rayoff")
+                    {
+                        var rt = _config.Ik.RayFx ??= new();
+                        if(what != "ray")
+                            rt.On = what == "rayon";
+                        return $"  ray tracing {(rt.On ? "on" : "off")}; {Limber.Gpu.EffectRenderer.RayNote}{(Limber.Gpu.EffectRenderer.RayError.Length > 0 ? "; ERROR: " + Limber.Gpu.EffectRenderer.RayError : "")}";
+                    }
                     return $"  {(fx.On ? "on" : "off")}{(fx.OnlyInGPose ? ", only in GPose" : "")}; drew: {Limber.Gpu.EffectRenderer.ScreenNote}{(Limber.Gpu.EffectRenderer.ScreenError.Length > 0 ? "; ERROR: " + Limber.Gpu.EffectRenderer.ScreenError : "")}";
                 };
                 Limber.Gpu.ResearchConsole.Minion = args => _followers?.Probe(args) ?? "  no followers";
@@ -1244,6 +1256,7 @@ public sealed class Plugin : IDalamudPlugin
                 Limber.Gpu.GameLiquid.Render(_climax);
                 Limber.Gpu.SteamRenderer.Draw(_steam, _config.Ik.SteamHideBehind);
                 Limber.Gpu.EffectRenderer.Draw(Limber.Rig.Shaders.EffectTargets);
+                Limber.Gpu.EffectRenderer.DrawRay();
                 Limber.Gpu.EffectRenderer.DrawScreen();
                 Limber.Gpu.MonitorRenderer.Draw(_config.Ik.MonitorDelay);
                 Limber.Gpu.ResearchConsole.Frame();
