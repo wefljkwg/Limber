@@ -715,7 +715,7 @@ float4 WindLayer(float3 W, float3 dir, float dist, float layer)
     float fall = kind > 2.5 ? 1.0 : kind > 0.5 ? 0.45 : 0.05;
     float3 p = W - float3(wv.x, -fall, wv.y) * travel * (kind < 0.5 ? 1 : 0.8);
     float size = (kind < 0.5 ? 0.004 : kind < 1.5 ? 0.025 : kind < 2.5 ? 0.015 : 0.008) * Wd2.y;
-    float cs = (kind < 0.5 ? 0.18 : 0.3) + dist * 0.05;
+    float cs = (kind < 0.5 ? 0.14 : 0.3) + dist * 0.05;
     float3 cell = floor(p / cs);
     float3 h = Hash3(cell + layer * 7.13);
     if (h.x > Wd.y * 0.8 + 0.02) return 0;
@@ -730,20 +730,39 @@ float4 WindLayer(float3 W, float3 dir, float dist, float layer)
     float3 wdir = normalize(float3(wv.x, 0, wv.y) + 0.0001);
     float3 wp = normalize(wdir - dir * dot(wdir, dir) + 0.0001);
     float along = dot(perp, wp), across = length(perp - wp * along);
-    float stretch = kind < 0.5 ? 1 + wl * 0.8 : 1.6 + 0.6 * sin(t * 6 + h.z * 6.28);
-    float e = sqrt(pow(along / (r * stretch), 2) + pow(across / r, 2));
-    float a = saturate((1 - e) * 2.5);
+    float a, vein = 0;
+    if (kind > 0.5 && kind < 1.5)
+    {
+        // a leaf: pointed at both ends, turning (its width seen edge-on to flat), a darker vein down the middle
+        float turn = abs(sin(t * (3 + h.x * 4) + h.z * 6.28)) * 0.75 + 0.25;
+        float len = r * 2.2, u = along / len;
+        if (abs(u) >= 1) return 0;
+        float half = r * turn * (1 - u * u);
+        a = saturate((half - across) / px);
+        vein = saturate(1 - across / max(px * 0.8, half * 0.15)) * 0.35;
+    }
+    else
+    {
+        float stretch = kind < 0.5 ? 1 + wl * 0.8 : 1.3 + 0.3 * sin(t * 6 + h.z * 6.28);
+        float e = sqrt(pow(along / (r * stretch), 2) + pow(across / r, 2));
+        // (a crisp edge a pixel wide; dust and snow a little softer)
+        a = saturate((1 - e) * r / px * (kind < 0.5 || kind > 2.5 ? 0.6 : 1));
+    }
     if (a <= 0) return 0;
     float3 col = kind < 0.5 ? float3(0.75, 0.67, 0.52) :
                  kind < 1.5 ? lerp(lerp(float3(0.35, 0.5, 0.15), float3(0.75, 0.45, 0.12), h.z), float3(0.55, 0.3, 0.1), h.y * 0.5) :
                  kind < 2.5 ? lerp(float3(1, 0.75, 0.85), float3(1, 0.95, 0.97), h.z) : float3(0.95, 0.97, 1);
-    return float4(col, a * (kind < 0.5 ? 0.5 : 1));
+    col *= (0.7 + h.y * 0.5) * (1 - vein);
+    return float4(col, a * (kind < 0.5 ? 0.7 : 1));
 }
 float3 WindOver(float3 c, float2 uv, float sceneDist, float3 dir, float sky)
 {
     if (Wd.x < 0.5) return c;
-    float layers[7] = { 0.8, 1.5, 2.5, 4.0, 6.5, 10.0, 16.0 };
-    float3 light = 0.45 + sky * 0.8;
+    float layers[7] = { 1.3, 2.0, 3.0, 4.5, 6.5, 10.0, 16.0 };
+    // lit like what's round them (dark at night, bright in the sun)
+    float around = (Lum(Src.SampleLevel(Lin, uv + float2(0.06, 0), 0).rgb) + Lum(Src.SampleLevel(Lin, uv - float2(0.06, 0), 0).rgb)
+                  + Lum(Src.SampleLevel(Lin, uv + float2(0, 0.06), 0).rgb) + Lum(Src.SampleLevel(Lin, uv - float2(0, 0.06), 0).rgb)) * 0.25;
+    float3 light = 0.12 + around * 1.4 + sky * 0.15;
     [loop] for (int i = 6; i >= 0; i--)
     {
         float dl = layers[i];
