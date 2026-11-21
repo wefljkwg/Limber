@@ -279,6 +279,14 @@ public static unsafe class LiveRig
     private static readonly object FleshCheckLock = new();
     private static int _checkCount, _checkBones, _checkNew, _checkSeen;
     private static string _checkDeform = "";
+    // Whether a model not found yet keeps its character's other models as the game has them. Not one with nothing of
+    // its own to move (hidden headgear, earrings, a necklace, bracelets: nothing tears open beside them), and no model
+    // for more than a few tries. (Every model was waited for through eight tries, a minute and a half: after every
+    // reload, redraw or outfit change the skin wasn't drawn from the live rig at all for that long whenever anything
+    // worn couldn't be found, which with accessories on is always. "The collisions aren't loading.")
+    private static bool Holds(ModelPlan model, int failed)
+        => failed < 3 && (model.Meshes.Any(m => m.Vertex.Length >= 64) || model.Wraps.Length > 0);
+
     /// <summary>(measuring) Whether the live rig's vertices are being drawn, and what it's waiting for.</summary>
     public static string DrawnNote = "";
     private static int _checkCalls;
@@ -2342,11 +2350,11 @@ public static unsafe class LiveRig
         {
             // (for the research console: is the skin being drawn from the live rig yet, and what is it waiting for)
             var missing = claims.Keys.Where(f => !Targets.ContainsKey(f)).Select(f => $"{ShortName(f)} (tried {Fails.GetValueOrDefault(f)})").ToList();
-            bool held = claims.Any(c => !Targets.ContainsKey(c.Key) && Fails.GetValueOrDefault(c.Key) < 8);
+            bool held = claims.Any(c => !Targets.ContainsKey(c.Key) && Holds(c.Value.Item3, Fails.GetValueOrDefault(c.Key)));
             DrawnNote = $"{claims.Count - missing.Count} of {claims.Count} models found; " + (held ? "NOT DRAWN YET, waiting for: " : missing.Count > 0 ? "drawn; given up on: " : "drawn") + string.Join(", ", missing);
         }
-        foreach (var (file, (person, _, _)) in claims)
-            if (!Targets.ContainsKey(file) && Fails.GetValueOrDefault(file) < 8)
+        foreach (var (file, (person, _, waited)) in claims)
+            if (!Targets.ContainsKey(file) && Holds(waited, Fails.GetValueOrDefault(file)))
             {
                 waiting.Add(person.Address);
                 waitingModels++;
