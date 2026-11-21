@@ -1529,7 +1529,11 @@ public sealed class Plugin : IDalamudPlugin
                     if(ui == null)
                         return "  no UI module";
                     bool on = !(a.Length > 1 && a[1] == "off");
-                    bool ok = on ? ui->EnterGPose() : ui->ExitGPose();
+                    bool ok = true;
+                    if(on)
+                        ok = ui->EnterGPose();
+                    else
+                        ui->ExitGPose();
                     return $"  {(on ? "entering" : "leaving")} GPose: {ok}";
                 }
         }
