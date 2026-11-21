@@ -183,7 +183,7 @@ public static unsafe partial class LiveSoftBody
             public required sbyte[] Side;
 
             /// <summary>The points of one part (its first side: 0 the breasts, 2 the butt).</summary>
-            public (Vector3[] Rest, Vector3[] Now) Of(int part)
+            public (Vector3[] AtRest, Vector3[] Now) Of(int part)
             {
                 var rest = new List<Vector3>();
                 var now = new List<Vector3>();
