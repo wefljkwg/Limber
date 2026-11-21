@@ -1,4 +1,4 @@
-using System;
+﻿using System;
 using System.Linq;
 using System.Numerics;
 using Dalamud.Bindings.ImGui;
@@ -257,8 +257,8 @@ public sealed class CameraTab
         ImGui.TextWrapped("Makes the world around your characters bigger or smaller (they stay as they are): buildings, furniture, the ground, lights and effects, about the spot where you stand when you first move the slider. Only on your screen.");
         float k = Limber.Gpu.WorldScale.Wanted;
         ImGui.SetNextItemWidth(Limber.UI.Fit.Label(220f * ImGuiHelpers.GlobalScale));
-        if(ImGui.SliderFloat("World scale###world_scale", ref k, 0.1f, 10f, "%.2fx", ImGuiSliderFlags.Logarithmic))
-            Limber.Gpu.WorldScale.Wanted = Math.Clamp(k, 0.1f, 10f);
+        if(ImGui.SliderFloat("World scale###world_scale", ref k, 0.01f, 100f, "%.2fx", ImGuiSliderFlags.Logarithmic))
+            Limber.Gpu.WorldScale.Wanted = Math.Clamp(k, 0.01f, 100f);
         Tooltip("1x: the world as it is. Higher: a bigger world (your characters look small in it). Lower: a smaller world (they look like giants). Ctrl+click to type. Right-click: back to 1x.");
         if(ImGui.IsItemClicked(ImGuiMouseButton.Right))
             Limber.Gpu.WorldScale.Wanted = 1f;

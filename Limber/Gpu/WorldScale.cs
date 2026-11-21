@@ -1,4 +1,4 @@
-using System;
+﻿using System;
 using System.Collections.Generic;
 using System.Globalization;
 using System.Linq;
@@ -161,7 +161,7 @@ public static unsafe class WorldScale
                 _tileWidth = 0f;
                 return;
             }
-            float k = Math.Clamp(Wanted, 0.05f, 20f);
+            float k = Math.Clamp(Wanted, 0.01f, 100f);
             bool on = MathF.Abs(k - 1f) > 1e-3f;
             if(!on && Originals.Count == 0)
             {
@@ -484,8 +484,8 @@ public static unsafe class WorldScale
     /// <summary>Console: "wscale K [types=bg,terrain,...]".</summary>
     public static string Apply(string[] args)
     {
-        if(args.Length < 1 || !float.TryParse(args[0], NumberStyles.Float, CultureInfo.InvariantCulture, out float k) || k < 0.05f || k > 20f)
-            return "  wscale needs a scale (0.05..20)";
+        if(args.Length < 1 || !float.TryParse(args[0], NumberStyles.Float, CultureInfo.InvariantCulture, out float k) || k < 0.01f || k > 100f)
+            return "  wscale needs a scale (0.01..100)";
         foreach(var a in args.Skip(1))
             if(a.StartsWith("types=", StringComparison.OrdinalIgnoreCase))
             {
