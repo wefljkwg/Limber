@@ -39,8 +39,6 @@ public static unsafe class ResearchConsole
     public static string Last = "";
 
     private static string Dir => Path.Combine(Plugin.PluginInterface.GetPluginConfigDirectory(), "research");
-    /// <summary>The console's folder (clips to load are read from it).</summary>
-    public static string Folder => Dir;
     /// <summary>"clip ...": Timeline clips loaded from a file and played, and where bones are (set by the plugin).</summary>
     public static Func<string[], string>? Clip;
     public static string Folder => Dir;
