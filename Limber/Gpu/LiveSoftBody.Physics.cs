@@ -792,7 +792,8 @@ public static unsafe partial class LiveSoftBody
                     var force = held[k] / weight[k] * (FleshTune.BulkDrive * against) - _bulk[k] * (FleshTune.BulkReturn / heft) - _bulkVelocity[k] * (FleshTune.BulkDamp / MathF.Sqrt(heft));
                     // Lifted above where it hangs, it isn't sprung back down: it falls, under its own weight (and
                     // arrives with the speed of the fall: it goes on a little past, or flattens on what's under it).
-                    if (_bulk[k].Y > 0f && FleshTune.Fall > 0f)
+                    // (only with nothing holding it up: what lifts it is still under it while it's being lifted)
+                    if (_bulk[k].Y > 0f && FleshTune.Fall > 0f && _objectLitres[k] <= 0f)
                     {
                         force.Y += _bulk[k].Y * (FleshTune.BulkReturn / heft);
                         force.Y -= FleshTune.Fall * Math.Clamp(_bulk[k].Y / 0.004f, 0f, 1f);
@@ -1130,7 +1131,7 @@ public static unsafe partial class LiveSoftBody
                             memory[i] = d < reach * 3f + 0.03f ? normal : Vector3.Zero;
                     }
                 }
-                NoteBetween(touchesLeft, touchesRight);
+                NoteBetween(touchesLeft, touchesRight, shape);
                 if (touchesLeft >= 3)
                     litresLeft += Litres(shape);
                 if (touchesRight >= 3)
@@ -1149,9 +1150,15 @@ public static unsafe partial class LiveSoftBody
             return MathF.PI * r * r * (length + r * 4f / 3f) * 1000f;
         }
 
-        private void NoteBetween(int left, int right)
+        // Between the two breasts: touching both, and passing near the middle of the line from one's middle to the
+        // other's (something lying across under both, or on top of both, touches both too, but isn't between them).
+        private void NoteBetween(int left, int right, in Shape shape)
         {
-            if (left >= 3 && right >= 3)
+            if (left < 3 || right < 3 || _sideCount[0] == 0 || _sideCount[1] == 0)
+                return;
+            var middle = (_sideCentre[0] + _sideCentre[1]) * 0.5f;
+            var nearest = shape.Box ? shape.A : Shape.Closest(shape.A, shape.B, middle);
+            if (Vector3.Distance(nearest, middle) < FleshTune.BetweenReach + shape.R)
                 _betweenNow = true;
         }
 
