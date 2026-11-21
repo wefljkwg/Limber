@@ -1506,6 +1506,8 @@ public sealed class Plugin : IDalamudPlugin
                 var o = ObjectTable[index];
                 if(o == null || _mainWindow.AppearanceTab == null)
                     return "  not there";
+                if(!_spawner.Made.Contains(index))
+                    return "  not an actor Limber added (tests only change those)";
                 Guid? id = null;
                 if(!name.Equals("default", StringComparison.OrdinalIgnoreCase))
                 {
