@@ -47,9 +47,9 @@ public static unsafe partial class LiveSoftBody
         public static float Dive = 4f;              // how much of a sideways way out of a collider is turned into the body (0: none)
         public static float CarryScale = 0.3f;      // the Carry slider's strength (skin carried along by a moving collider)
         public static float SkinRadius = 0.001f;    // m: how far a particle on the skin keeps off a collider (the flesh under it: half the particles' spacing)
-        public static float Envelop = 0.35f;        // how much of the flesh pressed in comes out again round what presses it (1: all of it)
-        public static float EnvelopRange = 0.035f;  // m: how far round the contact it comes out (times the breast's heft)
-        public static float EnvelopMax = 0.008f;    // m: the furthest it swells there (times the heft)
+        public static float Envelop = 0.7f;         // how much of the flesh pressed in comes out again round what presses it (1: all of it)
+        public static float EnvelopRange = 0.05f;   // m: how far round the contact it comes out (times the breast's heft)
+        public static float EnvelopMax = 0.02f;     // m: the furthest it swells there (times the heft)
         public static float HeftLitres = 0.5f;      // the volume of a breast of heft 1
         public static float HeftMin = 0.7f, HeftMax = 2f;
         public static bool HeftOn = true;
