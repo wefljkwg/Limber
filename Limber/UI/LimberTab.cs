@@ -1562,6 +1562,8 @@ public sealed partial class LimberTab
                 _config.Save();
             Tooltip("Small physics steps each frame (at 60 fps; the same number per second at any frame rate), with "
                 + "collisions in every one: it behaves the same at 60 and 144 fps, and fast hands don't slip through.");
+            LiveSlider("Paizuri tightness###lmb_live_paizuri", live.Paizuri, v => live.Paizuri = v, 0f, 1f,
+                "With something between the two breasts: how tightly they close round it (each breast drawn in toward the other, and the flesh closing over it). 0 = only as far as their own weight takes them.");
             LiveSlider("Breasts push each other###lmb_live_breastpush", live.BreastPush, v => live.BreastPush = v, 0f, 1f,
                 "How hard the two breasts push on each other where they meet (0: they pass through each other).");
             LiveSlider("Skin margin (mm)###lmb_live_margin", live.SkinMargin, v => live.SkinMargin = v, 0f, 10f,
@@ -1574,7 +1576,7 @@ public sealed partial class LimberTab
             {
                 var d = new Limber.Gpu.LiveMeshSettings();
                 live.PullBack = d.PullBack; live.Friction = d.Friction; live.Steadiness = d.Steadiness; live.Accuracy = d.Accuracy; live.Substeps = d.Substeps;
-                live.BreastPush = d.BreastPush; live.SkinMargin = d.SkinMargin; live.ImprintDepth = d.ImprintDepth; live.ClingRange = d.ClingRange;
+                live.BreastPush = d.BreastPush; live.Paizuri = d.Paizuri; live.SkinMargin = d.SkinMargin; live.ImprintDepth = d.ImprintDepth; live.ClingRange = d.ClingRange;
                 live.Firmness = d.Firmness; live.Bounce = d.Bounce; live.Strength = d.Strength;
                 live.SideFirmness = d.SideFirmness; live.MaxBulge = d.MaxBulge; live.Carry = d.Carry; live.Smoothing = d.Smoothing;
                 _config.Save();

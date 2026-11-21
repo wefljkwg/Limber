@@ -38,8 +38,8 @@ public static unsafe partial class LiveSoftBody
         public static float SteadyMin = 0.12f;      // the least of a (tiny) change followed in a step
         public static float BulkDrive = 900f;       // how hard the whole breast is driven toward where its flesh is held (per s²)
         public static float BulkReturn = 57f;       // its spring back to the body (per s²)
-        public static float BulkDamp = 16f;         // and how fast its swing dies (per s)
-        public static float BulkMax = 0.08f;        // m: the furthest the whole breast gives way
+        public static float BulkDamp = 10f;         // and how fast its swing dies (per s)
+        public static float BulkMax = 0.12f;        // m: the furthest the whole breast gives way
         public static float TipPart = 0f;           // how much skin ahead of a capsule's tip is parted to its own side (0: pushed straight ahead)
         public static float MaxPush = 0.012f;       // m a substep: the furthest a collider pushes a particle at once
         public static float CrossStep = 0.004f;     // m a substep: ...when it has to go back across the collider to its own side
@@ -53,6 +53,10 @@ public static unsafe partial class LiveSoftBody
         public static float HeftLitres = 0.5f;      // the volume of a breast of heft 1
         public static float HeftMin = 0.7f, HeftMax = 2f;
         public static bool HeftOn = true;
+        public static float Fall = 7f;              // m/s²: how fast a breast lifted above where it hangs falls back when let go
+        public static float PaizuriPull = 2.5f;     // m/s²: at full Paizuri tightness, how hard each breast is drawn toward the other round what's between them
+        public static float PaizuriWrap = 2f;       // ...and how much more the flesh closes over it (times the usual, added)
+        public static float MassShare = 0.12f;      // how much of a breast's own weight what touches it has to match to move half of it whole (0: size doesn't matter)
         public static float OwnSideClear = 0.02f;   // m: how far past a collider's side a breast's middle must be to count as "its side"
 
         public static string Describe()

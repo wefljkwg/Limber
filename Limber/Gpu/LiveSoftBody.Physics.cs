@@ -25,7 +25,7 @@ public static unsafe partial class LiveSoftBody
         /// <summary>The settings one step uses (a copy, so the UI can change them while a step runs).</summary>
         public readonly record struct Tuning(float Strength, float Firm, float Home, float Damp, float ContactKeep, float BreastPush,
             int Iterations, float Steadiness, float ImprintDepth, float ClingRange, float SideFirm, float MaxBulge, float Carry,
-            int Substeps = 4, float Friction = 0.5f)
+            int Substeps = 4, float Friction = 0.5f, float Paizuri = 0f)
         {
             public static Tuning From(LiveMeshSettings s) => new(
                 Math.Clamp(s.Strength, 0f, 1f),
@@ -42,7 +42,8 @@ public static unsafe partial class LiveSoftBody
                 Math.Clamp(s.MaxBulge, 0.2f, 10f) * 0.01f,
                 Math.Clamp(s.Carry, 0f, 1f) * Math.Clamp(s.Friction, 0.2f, 1f) * FleshTune.CarryScale,
                 Math.Clamp(s.Substeps, 1, 8),
-                Math.Clamp(s.Friction, 0f, 1f));
+                Math.Clamp(s.Friction, 0f, 1f),
+                Math.Clamp(s.Paizuri, 0f, 1f));
         }
         // A particle touching nothing moves at most this far a 60 fps frame (one coming free of a finger eases back);
         // per substep it's the same per second.
@@ -91,6 +92,11 @@ public static unsafe partial class LiveSoftBody
         private readonly float[] _heft = new float[Sides];
         private readonly float[] _litres = new float[Sides];
         private readonly bool[] _wasTouch;  // touching a collider at the end of the last substep
+        // How big what touches each side is this step (litres, all of it together): something small and light dents a
+        // heavy breast without moving it; something as big as the breast lifts or shoves it whole.
+        private readonly float[] _objectLitres = new float[Sides];
+        private bool _between, _betweenNow; // a collider is touching both breasts at once (last step / this one)
+        private float _paizuri;             // (this step's Paizuri tightness)
         public string Weights => $"left {_litres[0]:0.00} l (heft {_heft[0]:0.00}), right {_litres[1]:0.00} l (heft {_heft[1]:0.00})";
         private readonly Vector3[] _body;   // where the body itself puts each particle (before the bulk moves it)
         private readonly float[] _lift;     // how much of its side's bulk each particle takes (0 at the chest, 1 furthest from it)
@@ -606,6 +612,9 @@ public static unsafe partial class LiveSoftBody
         public void Step(Matrix4x4[] m, Shape[] colliders, Guid[] ids, float[] own, float[] cling, float[] share, float dt, Tuning tuning)
         {
             float strength = tuning.Strength;
+            _paizuri = tuning.Paizuri;
+            _betweenNow = false;
+            Array.Clear(_objectLitres);
             var clock = System.Diagnostics.Stopwatch.StartNew();
             for (int i = 0; i < _n; i++)
             {
@@ -759,6 +768,7 @@ public static unsafe partial class LiveSoftBody
                 }
             }
             Array.Copy(_touch, _wasTouch, _n);
+            _between = _betweenNow;
             // Each side's bulk: toward where its flesh is held, on a spring back to the body.
             {
                 Span<Vector3> held = stackalloc Vector3[Sides];
@@ -776,7 +786,24 @@ public static unsafe partial class LiveSoftBody
                     if (weight[k] <= 0f)
                         continue;
                     float heft = FleshTune.HeftOn ? _heft[k] : 1f;
-                    var force = held[k] / weight[k] * FleshTune.BulkDrive - _bulk[k] * (FleshTune.BulkReturn / heft) - _bulkVelocity[k] * (FleshTune.BulkDamp / MathF.Sqrt(heft));
+                    // (by what touches it against its own weight: a fingertip hardly moves the whole of a heavy breast)
+                    float against = FleshTune.MassShare <= 0f ? 1f
+                        : _objectLitres[k] / MathF.Max(_objectLitres[k] + _litres[k] * FleshTune.MassShare, 1e-4f);
+                    var force = held[k] / weight[k] * (FleshTune.BulkDrive * against) - _bulk[k] * (FleshTune.BulkReturn / heft) - _bulkVelocity[k] * (FleshTune.BulkDamp / MathF.Sqrt(heft));
+                    // Lifted above where it hangs, it isn't sprung back down: it falls, under its own weight (and
+                    // arrives with the speed of the fall: it goes on a little past, or flattens on what's under it).
+                    if (_bulk[k].Y > 0f && FleshTune.Fall > 0f)
+                    {
+                        force.Y += _bulk[k].Y * (FleshTune.BulkReturn / heft);
+                        force.Y -= FleshTune.Fall * Math.Clamp(_bulk[k].Y / 0.004f, 0f, 1f);
+                    }
+                    // Paizuri: with something between the two breasts, each is drawn in toward the other round it.
+                    if (_between && _paizuri > 0f && k < 2 && _sideCount[0] > 0 && _sideCount[1] > 0)
+                    {
+                        var toOther = _sideCentre[1 - k] - _sideCentre[k];
+                        if (toOther.LengthSquared() > 1e-8f)
+                            force += Vector3.Normalize(toOther) * (_paizuri * FleshTune.PaizuriPull);
+                    }
                     _bulkVelocity[k] += force * dt;
                     _bulk[k] += _bulkVelocity[k] * dt;
                     float size = _bulk[k].Length();
@@ -804,7 +831,7 @@ public static unsafe partial class LiveSoftBody
         // A floor on how far out each of those points is, not a push added every pass (that would pile up).
         private void Envelop(float maxBulge)
         {
-            float gain = FleshTune.Envelop;
+            float gain = FleshTune.Envelop * (_between ? 1f + _paizuri * FleshTune.PaizuriWrap : 1f);
             if (gain <= 0f)
                 return;
             Span<float> deficit = stackalloc float[Sides];
@@ -967,6 +994,7 @@ public static unsafe partial class LiveSoftBody
         private void Collide(Shape[] colliders, Guid[] ids, float[] own, float[] cling, float[] share, float strength, float clingRange, bool remember, float carry)
         {
             float margin = Skin * 0.5f;
+            float litresLeft = 0f, litresRight = 0f;
             for (int k = 0; k < colliders.Length; k++)
             {
                 var shape = colliders[k];
@@ -982,6 +1010,7 @@ public static unsafe partial class LiveSoftBody
                 // (times the grip), so it's dragged with it instead of the collider slipping past or through.
                 Shape last = default;
                 bool moved = carry > 0f && _lastShape.TryGetValue(ids[k], out last) && last.Box == shape.Box;
+                int touchesLeft = 0, touchesRight = 0;
                 for (int i = 0; i < _n; i++)
                 {
                     var x = _x[i];
@@ -1063,6 +1092,10 @@ public static unsafe partial class LiveSoftBody
                                 _x[i] = x;
                         }
                         _touch[i] = true;
+                        if (_side[i] == 0)
+                            touchesLeft++;
+                        else if (_side[i] == 1)
+                            touchesRight++;
                         float pushed = Vector3.Distance(_x[i], x);
                         if (pushed > _hitDepth[i] && float.IsFinite(pushed))
                         {
@@ -1097,7 +1130,29 @@ public static unsafe partial class LiveSoftBody
                             memory[i] = d < reach * 3f + 0.03f ? normal : Vector3.Zero;
                     }
                 }
+                NoteBetween(touchesLeft, touchesRight);
+                if (touchesLeft >= 3)
+                    litresLeft += Litres(shape);
+                if (touchesRight >= 3)
+                    litresRight += Litres(shape);
             }
+            _objectLitres[0] = MathF.Max(_objectLitres[0], litresLeft);
+            _objectLitres[1] = MathF.Max(_objectLitres[1], litresRight);
+        }
+
+        // How big what's touching is (litres): a capsule's own volume; a box's (a board, a table: as good as immovable).
+        private static float Litres(in Shape shape)
+        {
+            if (shape.Box)
+                return MathF.Max(8f * (shape.Half.X + shape.R) * (shape.Half.Y + shape.R) * (shape.Half.Z + shape.R) * 1000f, 20f);
+            float r = shape.R, length = Vector3.Distance(shape.A, shape.B);
+            return MathF.PI * r * r * (length + r * 4f / 3f) * 1000f;
+        }
+
+        private void NoteBetween(int left, int right)
+        {
+            if (left >= 3 && right >= 3)
+                _betweenNow = true;
         }
 
         private static Vector3 OwnWay(Vector3 home, in Shape shape, Vector3 normal)

@@ -20,6 +20,7 @@ public sealed class LiveMeshSettings
     public float PullBack { get; set; } = 0.25f;   // how strongly it's pulled back to where the body puts it
     public float Friction { get; set; } = 0.5f;    // how much touching skin is held still against what touches it
     public float BreastPush { get; set; } = 1f;    // how hard the two breasts push on each other
+    public float Paizuri { get; set; } = 0.5f;     // with something between the breasts: how tightly they close round it
     public int Accuracy { get; set; } = 5;         // solver passes a step (more: steadier, slower)
     public float Steadiness { get; set; } = 0.3f;  // smooths frame-to-frame jitter of the skin
     public float SkinMargin { get; set; } = 2f;    // mm kept between the skin and colliders

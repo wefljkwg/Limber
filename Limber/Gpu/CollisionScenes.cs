@@ -29,7 +29,7 @@ public static unsafe class CollisionScenes
     private sealed class Scene
     {
         public string Kind = "shelf", Name = "", Part = "breasts";
-        public float Depth = 0.04f, Step = 0.01f, Hold = 1.2f, Radius = 0.02f, Length = 0.16f, Stroke = 0.05f, Frequency = 1f, Squeeze;
+        public float Depth = 0.04f, Step = 0.01f, Hold = 1.2f, Radius = 0.02f, Length = 0.16f, Stroke = 0.05f, Frequency = 1f, Squeeze, Table = -1f;
         public bool Shots = true;
         public SoftBody? Body;
         public nint Address;
@@ -53,7 +53,7 @@ public static unsafe class CollisionScenes
     private static readonly HashSet<int> Shot = new();
     private static readonly Guid[] Ids = [new("6c1b0b5e-9f3a-4c41-9b1e-1ab0c011ab01"), new("6c1b0b5e-9f3a-4c41-9b1e-1ab0c011ab02"), new("6c1b0b5e-9f3a-4c41-9b1e-1ab0c011ab03")];
 
-    public static bool Is(string kind) => kind is "shelf" or "weight" or "squeeze" or "between";
+    public static bool Is(string kind) => kind is "shelf" or "weight" or "squeeze" or "between" or "drop";
     public static PropWorld[] Props => _props;
     public static string Running => _scene is { } s ? $"{s.Name}: {s.Kind}, step {s.StepNow + 1} of {s.Steps} ({s.Phase})" : "";
 
@@ -96,6 +96,7 @@ public static unsafe class CollisionScenes
                 case "stroke": s.Stroke = F() * 0.01f; break;
                 case "freq": s.Frequency = MathF.Max(F(), 0.05f); break;
                 case "squeeze": s.Squeeze = F() * 0.01f; break;
+                case "table": s.Table = F() * 0.01f; break;
                 case "shots": s.Shots = v != "0"; break;
                 default: return $"unknown setting {k}";
             }
@@ -191,13 +192,19 @@ public static unsafe class CollisionScenes
             s.StepNow = step;
             s.Phase = within < Move ? "move" : "hold";
         }
-        else if(t < total + 0.6)
+        else if(s.Kind == "drop" && t < total + 2.6)
+        {
+            // (let go all at once: what lifted them is gone, and they fall, onto the table if there is one)
+            amount = Target(s, s.Steps - 1);
+            s.Phase = "fall";
+        }
+        else if(s.Kind != "drop" && t < total + 0.6)
         {
             float f = (float)((t - total) / 0.6);
             amount = Target(s, s.Steps - 1) + (-Approach - Target(s, s.Steps - 1)) * f;
             s.Phase = "out";
         }
-        else if(t < total + 1.6)
+        else if(t < total + (s.Kind == "drop" ? 3.0 : 1.6))
         {
             s.Phase = "settle";
             _props = [];
@@ -234,6 +241,20 @@ public static unsafe class CollisionScenes
             case "squeeze":
                 Sides(amount);
                 break;
+            case "drop":
+            {
+                // something big lying across under both sides, lifting them; then gone at once. A table under them if asked.
+                if(s.Phase != "fall")
+                {
+                    float dropR = MathF.Max(s.Radius, 0.01f);
+                    var dropC = At((s.OuterLeft + s.OuterRight) * 0.5f, s.Bottom + amount - dropR, midDepth + 0.02f);
+                    var dropHalf = right * (width * 0.5f + 0.04f);
+                    list.Add(new PropWorld(Ids[0], dropC - dropHalf, dropC + dropHalf, dropR, new Limber.Core.Frame(dropC, Quaternion.Identity), Limber.Core.Frame.Identity, 1f, true, bones: true, mesh: true));
+                }
+                if(s.Table >= 0f)
+                    list.Add(Board(1, At(s.Middle, s.Bottom - s.Table - 0.01f, midDepth + 0.02f), new Vector3(width + 0.2f, 0.02f, (s.Front - s.Back) + 0.2f)));
+                break;
+            }
             default: // between
             {
                 // a rod standing in the cleft (a little in front of where the two sides meet the chest), sliding up
