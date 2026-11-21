@@ -1774,6 +1774,20 @@ public sealed class Plugin : IDalamudPlugin
             }
             case "list":
                 return string.Join("\n", _spawner.Made.Select(i => Info(i)).DefaultIfEmpty("  none"));
+            case "board":
+            {
+                // actor board X Y Z WIDTH HEIGHT DEPTH [YAW°]: a box collider standing in the world (cm for the size),
+                // added to the colliders list like one made on the page (moved, resized or removed there)
+                float F(int i) => float.Parse(a[i], System.Globalization.CultureInfo.InvariantCulture);
+                var board = new Limber.BodyRig.PropCollider
+                {
+                    Name = "Board", Box = true, X = F(1), Y = F(2), Z = F(3), Width = F(4) / 100f, Height = F(5) / 100f, Depth = F(6) / 100f,
+                    Yaw = a.Length > 7 ? F(7) : 0f, ScaleWithCharacter = false, BoneCollision = true, MeshCollision = true,
+                };
+                (_config.Ik.Props ??= new()).Add(board);
+                SaveConfig();
+                return System.FormattableString.Invariant($"  added \"Board\" {F(4):0} x {F(5):0} x {F(6):0} cm at {board.X:0.00} {board.Y:0.00} {board.Z:0.00}");
+            }
             case "at":
             {
                 // actor at INDEX X Y Z [FACING°]
