@@ -1,4 +1,4 @@
-using Dalamud.Bindings.ImGui;
+﻿using Dalamud.Bindings.ImGui;
 using Dalamud.Bindings.ImGuizmo;
 using Dalamud.Interface.Utility;
 using Dalamud.Plugin.Services;
@@ -182,6 +182,84 @@ public sealed class PropOverlay
     // Two rings round the ends of the straight part, four lines along it, and two half-circles over each end.
     private void DrawCapsule(ImDrawListPtr drawList, in PropWorld prop, uint color, float thickness)
     {
+        if (prop.IsBox && prop.Shape.Kind != 0)
+        {
+            // The other solids: rings round the up axis and lines along it.
+            var sh = prop.Shape;
+            float R = sh.R;
+            var c = sh.A;
+            void Ring(float y, float rad)
+            {
+                if (rad > 1e-4f)
+                    DrawArc(drawList, c + sh.V * y, sh.U * rad, sh.W * rad, 0f, MathF.Tau, RingSegments, color, thickness);
+            }
+            void Sides(float y0, float r0, float y1, float r1)
+            {
+                foreach (var side in new[] { sh.U, -sh.U, sh.W, -sh.W })
+                    Line(drawList, c + sh.V * y0 + side * r0, c + sh.V * y1 + side * r1, color, thickness);
+            }
+            switch (sh.Kind)
+            {
+                case 1:
+                {
+                    float rad = sh.Half.X + R, h = sh.Half.Y + R;
+                    Ring(-h, rad); Ring(h, rad); Sides(-h, rad, h, rad);
+                    break;
+                }
+                case 2:
+                {
+                    float rad = sh.Half.X + R, h = sh.Half.Y + R, inner = MathF.Max(sh.Half.X - 2f * sh.Half.Z - R, 0f);
+                    Ring(-h, rad); Ring(h, rad); Sides(-h, rad, h, rad);
+                    Ring(-h, inner); Ring(h, inner); Sides(-h, inner, h, inner);
+                    break;
+                }
+                case 3:
+                {
+                    float m = sh.Half.X;
+                    Ring(0f, m + R); Ring(0f, MathF.Max(m - R, 0f)); Ring(R, m); Ring(-R, m);
+                    foreach (var side in new[] { sh.U, -sh.U, sh.W, -sh.W })
+                        DrawArc(drawList, c + side * m, side * R, sh.V * R, 0f, MathF.Tau, RingSegments / 2, color, thickness);
+                    break;
+                }
+                case 4:
+                {
+                    float r1 = sh.Half.X + R, r2 = sh.Half.Z + (sh.Half.Z > 1e-4f ? R : 0f), h = sh.Half.Y + R;
+                    Ring(-h, r1); Ring(h, r2); Sides(-h, r1, h, r2);
+                    break;
+                }
+                case 5:
+                {
+                    var u = sh.U * (sh.Half.X + R); var v = sh.V * (sh.Half.Y + R); var w = sh.W * (sh.Half.Z + R);
+                    DrawArc(drawList, c, u, w, 0f, MathF.Tau, RingSegments, color, thickness);
+                    DrawArc(drawList, c, u, v, 0f, MathF.Tau, RingSegments, color, thickness);
+                    DrawArc(drawList, c, w, v, 0f, MathF.Tau, RingSegments, color, thickness);
+                    break;
+                }
+                case 6:
+                {
+                    float rad = sh.Half.X + R;
+                    Ring(-R, rad - R); Ring(0f, rad);
+                    DrawArc(drawList, c, sh.U * rad, sh.V * rad, 0f, MathF.PI, RingSegments / 2, color, thickness);
+                    DrawArc(drawList, c, sh.W * rad, sh.V * rad, 0f, MathF.PI, RingSegments / 2, color, thickness);
+                    break;
+                }
+                default:
+                {
+                    // a ramp: the bottom, the upright side and the slope (the top of the +x side is cut away)
+                    var u = sh.U * (sh.Half.X + R); var v = sh.V * (sh.Half.Y + R); var w = sh.W * (sh.Half.Z + R);
+                    foreach (var s in new[] { 1f, -1f })
+                    {
+                        var a0 = c - u - v + w * s; var a1 = c + u - v + w * s; var a2 = c - u + v + w * s;
+                        Line(drawList, a0, a1, color, thickness); Line(drawList, a0, a2, color, thickness); Line(drawList, a1, a2, color, thickness);
+                    }
+                    Line(drawList, c - u - v + w, c - u - v - w, color, thickness);
+                    Line(drawList, c + u - v + w, c + u - v - w, color, thickness);
+                    Line(drawList, c - u + v + w, c - u + v - w, color, thickness);
+                    break;
+                }
+            }
+            return;
+        }
         if (prop.IsBox)
         {
             // A box: its twelve edges.

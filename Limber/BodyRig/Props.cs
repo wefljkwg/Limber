@@ -1,4 +1,4 @@
-using System;
+﻿using System;
 using System.Collections.Concurrent;
 using System.Collections.Generic;
 using System.Numerics;
@@ -44,6 +44,10 @@ public sealed class PropCollider
     public float Width { get; set; } = 0.30f;
     public float Height { get; set; } = 0.10f;
     public float Depth { get; set; } = 0.30f;
+    /// <summary>Another solid instead of a capsule or a box (0 = neither): 1 cylinder, 2 tube, 3 ring, 4 cone, 5 egg,
+    /// 6 dome, 7 wedge. Sized by <see cref="Width"/> (across), <see cref="Height"/> (along its up axis) and
+    /// <see cref="Depth"/> (tube: wall thickness; cone: the top's width; egg, wedge: depth).</summary>
+    public int Form { get; set; }
 
     /// <summary>Character it is parented to (by name), or empty for a prop that stays in the world.</summary>
     public string ParentCharacter { get; set; } = "";
@@ -131,11 +135,11 @@ public readonly struct PropWorld
     public readonly sbyte HandSide;                     // a hand collider: 0 left, 1 right; -1 = not a hand collider
 
     public PropWorld(Guid id, Vector3 a, Vector3 b, float radius, Frame frame, Frame parent, float scale, bool visible, bool bones = true, bool mesh = true,
-        float boneStrength = 1f, float meshStrength = 1f, float cling = 0f, nint owner = 0, sbyte handSide = -1, Vector3? box = null)
+        float boneStrength = 1f, float meshStrength = 1f, float cling = 0f, nint owner = 0, sbyte handSide = -1, Vector3? box = null, int form = 0)
     {
         if (box is { } size)
         {
-            Shape = Shape.BoxOf(frame.Position, frame.Rotation, size, BoxRound * scale);
+            Shape = Shape.Of(form, frame.Position, frame.Rotation, size, BoxRound * scale);
             Size = size;
             a = b = frame.Position;
             radius = Shape.R;
@@ -361,11 +365,11 @@ public sealed unsafe class PropService
             float half = Math.Clamp(prop.Length, 0f, 10f) * 0.5f * scale;
             var axis = Vector3.Transform(Vector3.UnitY, frame.Rotation) * half;
             float radius = Math.Clamp(prop.Radius, 0.001f, 5f) * scale * (prop.Hand ? Math.Clamp(HandSize(), 0.1f, 10f) : 1f);
-            Vector3? box = prop.Box
+            Vector3? box = prop.Box || prop.Form > 0
                 ? new Vector3(Math.Clamp(prop.Width, 0.002f, 20f), Math.Clamp(prop.Height, 0.002f, 20f), Math.Clamp(prop.Depth, 0.002f, 20f)) * scale
                 : null;
             result.Add(new PropWorld(prop.Id, frame.Position - axis, frame.Position + axis, radius, frame, parent, scale, prop.Visible, prop.BoneCollision, prop.MeshCollision, prop.BoneStrength, prop.MeshStrength, prop.Cling,
-                entry.Address, HandSideOf(prop), box));
+                entry.Address, HandSideOf(prop), box, prop.Form));
         }
         _world = result.ToArray();
     }

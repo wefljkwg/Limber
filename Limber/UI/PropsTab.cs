@@ -1,4 +1,4 @@
-using Dalamud.Bindings.ImGui;
+﻿using Dalamud.Bindings.ImGui;
 using Dalamud.Interface.Utility;
 using Dalamud.Interface.Utility.Raii;
 using Limber.BodyRig;
@@ -761,6 +761,22 @@ public sealed unsafe class PropsTab
         Tooltip("How hard colliders dent the live mesh. Lower lets the skin seep in.");
     }
 
+    private static readonly (string Name, string Tip)[] ShapeNames =
+    [
+        ("Capsule", "Pill-shaped: a line with a radius, round at both ends."),
+        ("Ball", "A ball (a capsule with no length)."),
+        ("Box", "A box with flat sides (slightly rounded corners)."),
+        ("Board", "A wide, thin box: a shelf or table. Flattens a breast resting on it instead of pushing it into the body."),
+        ("Cylinder", "Round with flat ends: a post, a can, a roller."),
+        ("Disc", "A wide, flat cylinder: a plate or round tabletop."),
+        ("Tube", "A hollow cylinder, open at both ends: things can go through it."),
+        ("Ring", "A doughnut: a hoop to go round something."),
+        ("Cone", "Wide at the bottom, narrow (or pointed) at the top."),
+        ("Egg", "A ball stretched to any width, height and depth."),
+        ("Dome", "Half a ball, flat side down."),
+        ("Wedge", "A ramp: a box cut from one top edge to the opposite bottom edge."),
+    ];
+
     private void DrawEditor(PropCollider prop)
     {
         bool found = _props.World.Any(p => p.Id == prop.Id);
@@ -857,22 +873,97 @@ public sealed unsafe class PropsTab
         Tooltip("Scales with the character.");
 
         // Shape: a capsule (round) or a box (flat sides).
-        if (ImGui.RadioButton("Capsule###prop_shape_capsule", !prop.Box))
+        // (the list: plain shapes and a few ready-sized ones; what's shown is what it is now)
+        int now = prop.Form > 0 ? (prop.Form == 1 && prop.Height <= 0.05f && prop.Width >= prop.Height * 4f ? 5 : prop.Form + 3)
+            : prop.Box ? (prop.Height <= 0.05f && prop.Width >= 0.2f && prop.Depth >= 0.2f ? 3 : 2)
+            : prop.Length <= 0f ? 1 : 0;
+        ImGui.SetNextItemWidth(ImGui.GetContentRegionAvail().X * 0.6f);
+        if (ImGui.BeginCombo("Shape###prop_shape", ShapeNames[now].Name))
         {
-            prop.Box = false;
-            Changed(true);
+            for (int i = 0; i < ShapeNames.Length; i++)
+            {
+                if (ImGui.Selectable(ShapeNames[i].Name + "###prop_shape_" + i, i == now) && i != now)
+                {
+                    switch (i)
+                    {
+                        case 0: prop.Form = 0; prop.Box = false; if (prop.Length <= 0f) prop.Length = 0.10f; break;
+                        case 1: prop.Form = 0; prop.Box = false; prop.Length = 0f; break;
+                        case 2: prop.Form = 0; prop.Box = true; if (prop.Height <= 0.05f) prop.Height = 0.10f; break;
+                        case 3: prop.Form = 0; prop.Box = true; prop.Width = 0.45f; prop.Height = 0.03f; prop.Depth = 0.35f; break;
+                        case 4: prop.Form = 1; prop.Width = 0.10f; prop.Height = 0.20f; break;
+                        case 5: prop.Form = 1; prop.Width = 0.30f; prop.Height = 0.03f; break;
+                        case 6: prop.Form = 2; prop.Width = 0.12f; prop.Height = 0.20f; prop.Depth = 0.015f; break;
+                        case 7: prop.Form = 3; prop.Width = 0.12f; prop.Height = 0.025f; break;
+                        case 8: prop.Form = 4; prop.Width = 0.12f; prop.Height = 0.20f; prop.Depth = 0f; break;
+                        case 9: prop.Form = 5; prop.Width = 0.12f; prop.Height = 0.18f; prop.Depth = 0.12f; break;
+                        case 10: prop.Form = 6; prop.Width = 0.20f; break;
+                        default: prop.Form = 7; prop.Width = 0.30f; prop.Height = 0.15f; prop.Depth = 0.30f; break;
+                    }
+                    Changed(true);
+                }
+                if (ImGui.IsItemHovered())
+                    ImGui.SetTooltip(ShapeNames[i].Tip);
+            }
+            ImGui.EndCombo();
         }
-        Tooltip("Pill-shaped: a line with a radius, round at both ends.");
-        ImGui.SameLine();
-        if (ImGui.RadioButton("Box###prop_shape_box", prop.Box))
-        {
-            prop.Box = true;
-            Changed(true);
-        }
-        Tooltip("A box with flat sides (slightly rounded corners). Big flat ones flatten a breast pressed onto them instead of pushing it into the body.");
+        Tooltip(ShapeNames[now].Tip);
 
         // Size, in centimetres.
-        if (prop.Box)
+        if (prop.Form > 0)
+        {
+            void One(string label, string id, Func<float> get, Action<float> set, float min, string tip)
+            {
+                float v = get() * 100f;
+                ImGui.SetNextItemWidth(ImGui.GetContentRegionAvail().X * 0.6f);
+                if (ImGui.DragFloat(label + "###prop_form_" + id, ref v, 0.1f, min, 2000f, "%.1f"))
+                {
+                    set(Math.Clamp(v, min, 2000f) / 100f);
+                    Changed(false);
+                }
+                SaveWhenDone();
+                Tooltip(tip);
+            }
+            switch (prop.Form)
+            {
+                case 1:
+                    One("Width (cm)", "w", () => prop.Width, v => prop.Width = v, 0.2f, "Across (its diameter).");
+                    One("Length (cm)", "h", () => prop.Height, v => prop.Height = v, 0.2f, "Along its own up axis. Flat ends.");
+                    break;
+                case 2:
+                    One("Width (cm)", "w", () => prop.Width, v => prop.Width = v, 0.4f, "Across the outside.");
+                    One("Length (cm)", "h", () => prop.Height, v => prop.Height = v, 0.2f, "Along its own up axis. Open at both ends.");
+                    One("Wall (cm)", "d", () => prop.Depth, v => prop.Depth = v, 0.2f, "How thick its wall is (at most a quarter of the width: the rest is the hole).");
+                    break;
+                case 3:
+                    One("Width (cm)", "w", () => prop.Width, v => prop.Width = v, 0.4f, "Across the outside.");
+                    One("Thickness (cm)", "h", () => prop.Height, v => prop.Height = v, 0.2f, "How thick the ring itself is (at most half the width).");
+                    break;
+                case 4:
+                    One("Bottom width (cm)", "w", () => prop.Width, v => prop.Width = v, 0.2f, "Across its bottom.");
+                    One("Height (cm)", "h", () => prop.Height, v => prop.Height = v, 0.2f, "Along its own up axis.");
+                    One("Top width (cm)", "d", () => prop.Depth, v => prop.Depth = v, 0f, "Across its top (0 = a point).");
+                    break;
+                case 6:
+                    One("Width (cm)", "w", () => prop.Width, v => prop.Width = v, 0.2f, "Across its flat side (it's half as high).");
+                    break;
+                default:
+                {
+                    var box3 = new Vector3(prop.Width, prop.Height, prop.Depth) * 100f;
+                    ImGui.SetNextItemWidth(ImGui.GetContentRegionAvail().X * 0.6f);
+                    if (ImGui.DragFloat3("Size (cm)###prop_form_size", ref box3, 0.2f, 0.2f, 2000f, "%.1f"))
+                    {
+                        prop.Width = Math.Clamp(box3.X, 0.2f, 2000f) / 100f;
+                        prop.Height = Math.Clamp(box3.Y, 0.2f, 2000f) / 100f;
+                        prop.Depth = Math.Clamp(box3.Z, 0.2f, 2000f) / 100f;
+                        Changed(false);
+                    }
+                    SaveWhenDone();
+                    Tooltip(prop.Form == 5 ? "Width, height and depth (its own x, up and z)." : "Width, height and depth: it slopes down from the top of one side to the bottom of the other.");
+                    break;
+                }
+            }
+        }
+        else if (prop.Box)
         {
             var box = new Vector3(prop.Width, prop.Height, prop.Depth) * 100f;
             ImGui.SetNextItemWidth(ImGui.GetContentRegionAvail().X * 0.6f);
