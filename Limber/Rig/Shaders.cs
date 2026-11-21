@@ -295,6 +295,8 @@ public sealed unsafe class Shaders : IDisposable
             sb.AppendLine($"    {at.Index} {copy.Name} {copy.Part,-4} {at.Path} <- {from} [{copy.Real}]{(same ? "" : "  STALE: now " + (System.IO.Path.IsPathRooted(real) ? Short(real) : "game " + real))}");
         }
         sb.Append($"  {stale} stale; {old} for looks no longer on");
+        foreach (var line in Appearance.RedrawLog.ToArray())
+            sb.Append("\n  redraw " + line);
         return sb.ToString();
     }
 

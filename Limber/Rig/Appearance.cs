@@ -1,4 +1,4 @@
-using System;
+﻿using System;
 using System.Collections.Generic;
 using System.Linq;
 using Limber.Core;
@@ -477,6 +477,9 @@ public static unsafe class Appearance
 
     // Characters taken out of the scene to be drawn again, and how many frames they've waited.
     private static readonly Dictionary<ushort, (nint Address, int Frames)> Redrawing = new();
+    private static readonly Dictionary<ushort, long> RedrawStart = new();
+    /// <summary>The last redraws done the game's way: how long each took out of sight (for the research console).</summary>
+    public static readonly List<string> RedrawLog = new();
 
     /// <summary>
     /// Drawn again the game's way: taken out, then back in once it's ready (as Brio does). After a mod collection
@@ -491,6 +494,7 @@ public static unsafe class Appearance
             return;
         obj->DisableDraw();
         Redrawing[index] = ((nint)obj, 0);
+        RedrawStart[index] = Environment.TickCount64;
     }
 
     /// <summary>Framework update: the characters taken out by a redraw drawn again once they're ready.</summary>
@@ -510,6 +514,9 @@ public static unsafe class Appearance
             // (a couple of frames out first, then in as soon as it's ready; after five seconds, in anyway)
             if(frames >= 2 && (obj->IsReadyToDraw() || frames > 300))
             {
+                RedrawLog.Add($"#{index}: {Environment.TickCount64 - (RedrawStart.TryGetValue(index, out var t0) ? t0 : 0)} ms, {frames} frames{(obj->IsReadyToDraw() ? "" : ", NOT READY (waited out)")}");
+                if(RedrawLog.Count > 12)
+                    RedrawLog.RemoveAt(0);
                 obj->EnableDraw();
                 Redrawing.Remove(index);
             }
