@@ -733,12 +733,35 @@ float4 PsComposite(float4 pos : SV_Position) : SV_Target0
         // (only a shadow where something else is in the way: turned away from the light, the game shades it already)
         float3 P = WorldAt(uv, d);
         float3 N = SmoothNormalAt(uv, P);
+        // soft: four rays toward a light with some size, thin things casting thin shadows, nothing within a few
+        // centimetres counted (a nose doesn't shadow its own cheek)
         float shadow = 0;
         if (dot(N, Light.xyz) > -0.2)
         {
-            float2 h;
-            float t;
-            if (Trace(P + N * 0.03 + Light.xyz * 0.03, Light.xyz, Sd.y, 16, 0.5, h, t) && t > 0.05) shadow = 1 - t / Sd.y * 0.5;
+            float3 T = normalize(cross(Light.xyz, abs(Light.y) < 0.99 ? float3(0, 1, 0) : float3(1, 0, 0)));
+            float3 B = cross(Light.xyz, T);
+            float spin = Hash(float3(pos.xy, 1.7)) * 6.2831853;
+            [loop] for (int r = 0; r < 4; r++)
+            {
+                float a = spin + r * 1.5707963;
+                float3 L = normalize(Light.xyz + (T * cos(a) + B * sin(a)) * 0.06);
+                float3 S = P + N * 0.03 + L * 0.04;
+                [loop] for (int i = 1; i <= 12; i++)
+                {
+                    float t = Sd.y * ((i - 0.5 + Hash(float3(pos.xy, r * 3 + i)) * 0.5) / 12);
+                    float3 Q = S + L * t;
+                    float2 q;
+                    if (!Project(Q, q)) break;
+                    float scene = DistAt(q);
+                    float qd = length(Q - Cam.xyz);
+                    if (qd > scene + 0.005 && qd < scene + 0.04 + t * 0.08)
+                    {
+                        shadow += 1 - t / Sd.y * 0.6;
+                        break;
+                    }
+                }
+            }
+            shadow /= 4;
         }
         c *= 1 - Sd.x * shadow * 0.5;
     }
