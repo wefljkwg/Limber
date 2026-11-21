@@ -679,9 +679,13 @@ public static unsafe partial class LiveSoftBody
                     // (and, held or not, the flesh that nothing is touching: a breast let go by the hands under it while a
                     // palm still lay against its side hung in the air where it had been lifted and sank at the few
                     // millimetres a frame loose flesh may move, a fifth of a second late and at half the speed)
+                    // (only as it falls. Whichever way the bulk went, every twitch of it sideways went straight into all
+                    // the free flesh, and a breast wedged itself 10 cm back into the chest.)
                     if (_loose[_side[i]] || !_wasTouch[i])
                     {
                         var carried = (_bulk[_side[i]] - _bulkApplied[_side[i]]) * _lift[i];
+                        if (!_loose[_side[i]])
+                            carried = new Vector3(0f, MathF.Min(carried.Y, 0f), 0f);
                         _x[i] += carried;
                         _targetStart[i] += carried;
                     }
