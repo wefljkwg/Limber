@@ -51,9 +51,10 @@ public static unsafe class CollisionScenes
     private static Dictionary<string, Vector3>? _lastShifts;
     private static volatile PropWorld[] _props = [];
     private static readonly HashSet<int> Shot = new();
-    private static readonly Guid[] Ids = [new("6c1b0b5e-9f3a-4c41-9b1e-1ab0c011ab01"), new("6c1b0b5e-9f3a-4c41-9b1e-1ab0c011ab02"), new("6c1b0b5e-9f3a-4c41-9b1e-1ab0c011ab03")];
+    private static readonly Guid[] Ids = [new("6c1b0b5e-9f3a-4c41-9b1e-1ab0c011ab01"), new("6c1b0b5e-9f3a-4c41-9b1e-1ab0c011ab02"), new("6c1b0b5e-9f3a-4c41-9b1e-1ab0c011ab03"),
+        new("6c1b0b5e-9f3a-4c41-9b1e-1ab0c011ab04"), new("6c1b0b5e-9f3a-4c41-9b1e-1ab0c011ab05"), new("6c1b0b5e-9f3a-4c41-9b1e-1ab0c011ab06"), new("6c1b0b5e-9f3a-4c41-9b1e-1ab0c011ab07")];
 
-    public static bool Is(string kind) => kind is "shelf" or "weight" or "squeeze" or "between" or "drop";
+    public static bool Is(string kind) => kind is "shelf" or "weight" or "squeeze" or "between" or "drop" or "assisted";
     public static PropWorld[] Props => _props;
     public static string Running => _scene is { } s ? $"{s.Name}: {s.Kind}, step {s.StepNow + 1} of {s.Steps} ({s.Phase})" : "";
 
@@ -134,7 +135,7 @@ public static unsafe class CollisionScenes
         s.OuterLeft = rest.Min(p => Vector3.Dot(p - pos, right));
         s.OuterRight = rest.Max(p => Vector3.Dot(p - pos, right));
         s.RestGap = Gap(left, rightSide);
-        s.Steps = s.Kind == "between" ? 1 : Math.Clamp((int)MathF.Ceiling(s.Depth / s.Step), 1, 12);
+        s.Steps = s.Kind is "between" or "assisted" ? 1 : Math.Clamp((int)MathF.Ceiling(s.Depth / s.Step), 1, 12);
         s.T0 = Now();
         Samples.Clear();
         Shot.Clear();
@@ -241,6 +242,40 @@ public static unsafe class CollisionScenes
             case "squeeze":
                 Sides(amount);
                 break;
+            case "assisted":
+            {
+                // The reference clip "Assisted Drop", marked by hand from its frames (one cycle 1.67 s): two cupped
+                // hands (a board at the side, one under) hold the breasts from the outside and below; for the first
+                // half they rest; then they lift (0.4 s) by Depth, squeezing in 3 cm; then they're pulled out and down
+                // (0.2 s) and the breasts fall onto the lap (a board 4 cm under where they hang) with the shaft
+                // (Radius) standing between them.
+                float cycle = 1f / MathF.Max(s.Frequency, 0.05f);
+                float p = (float)(t % cycle) / cycle;
+                static float Ease(float x) { x = Math.Clamp(x, 0f, 1f); return x * x * (3f - 2f * x); }
+                float lift = p < 0.51f ? 0f : p < 0.76f ? Ease((p - 0.51f) / 0.25f) : p < 0.80f ? 1f : p < 0.92f ? 1f - Ease((p - 0.80f) / 0.12f) : 0f;
+                float away = p < 0.79f ? 0f : p < 0.86f ? Ease((p - 0.79f) / 0.07f) : p < 0.92f ? 1f : 1f - Ease((p - 0.92f) / 0.08f);
+                float inBy = 0.02f + 0.03f * lift - 0.06f * away;
+                float raise = s.Depth * lift;
+                float depthAt = midDepth + 0.04f;
+                for(int hand = 0; hand < 2; hand++)
+                {
+                    float sign = hand == 0 ? 1f : -1f;
+                    float outer = hand == 0 ? s.OuterLeft : s.OuterRight;
+                    // (the palm against the side, the fingers under)
+                    list.Add(Board(hand * 2, At(outer + sign * (inBy - 0.015f), s.Bottom + 0.07f + raise, depthAt), new Vector3(0.03f, 0.14f, 0.16f)));
+                    if(away < 0.5f)
+                        list.Add(Board(hand * 2 + 1, At(outer + sign * (inBy + 0.05f), s.Bottom - 0.012f + raise, depthAt), new Vector3(0.11f, 0.025f, 0.16f)));
+                }
+                list.Add(Board(4, At(s.Middle, s.Bottom - 0.05f, midDepth + 0.02f), new Vector3(width + 0.3f, 0.02f, (s.Front - s.Back) + 0.3f)));
+                if(s.Radius > 0.001f)
+                {
+                    float f2 = s.Back + (s.Front - s.Back) * 0.45f;
+                    var foot = At((s.OuterLeft + s.OuterRight) * 0.5f, s.Bottom - 0.05f, f2);
+                    var tip = foot + up * (s.Length > 0.02f ? s.Length : 0.22f);
+                    list.Add(new PropWorld(Ids[5], foot, tip, s.Radius, new Limber.Core.Frame((foot + tip) * 0.5f, Quaternion.Identity), Limber.Core.Frame.Identity, 1f, true, bones: true, mesh: true));
+                }
+                break;
+            }
             case "drop":
             {
                 // something big lying across under both sides, lifting them; then gone at once. A table under them if asked.
