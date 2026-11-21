@@ -119,6 +119,8 @@ public sealed unsafe class Shaders : IDisposable
 
     private readonly Dalamud.Plugin.Services.IObjectTable _objects;
     private readonly Func<List<ShaderLook>> _looks;
+    /// <summary>The saved looks (the research console's tests change and put them back).</summary>
+    public List<ShaderLook> Looks => _looks() ?? new();
 
     // Draw object -> the character it's for (index, name): kept up to date on the framework thread, read by the hook.
     private static readonly ConcurrentDictionary<nint, (ushort Index, string Name)> Draws = new();

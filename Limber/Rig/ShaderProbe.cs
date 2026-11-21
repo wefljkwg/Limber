@@ -14,6 +14,7 @@ public static class ShaderProbe
 {
     private static AppearanceData? _kept;
     private static string? _glamKept;
+    private static List<ShaderLook>? _saved;
 
     private static T Ipc<T>(Func<T> call) => call();
 
@@ -36,6 +37,93 @@ public static class ShaderProbe
                 case "check":
                     Shaders.CheckOn = !rest.Equals("off", StringComparison.OrdinalIgnoreCase);
                     return $"  check {(Shaders.CheckOn ? "on" : "OFF (as before the fix)")}";
+                case "save":
+                    _saved = shaders.Looks.Select(l => l.Clone()).ToList();
+                    return $"  {_saved.Count} looks saved";
+                case "restore":
+                {
+                    if (_saved == null)
+                        return "  nothing saved";
+                    var list = shaders.Looks;
+                    list.Clear();
+                    list.AddRange(_saved.Select(l => l.Clone()));
+                    return $"  {list.Count} looks put back";
+                }
+                case "reset":
+                {
+                    // Look 0 (made for this character if there's none): everything at its default, on, Part All.
+                    var list = shaders.Looks;
+                    while (list.Count > 1)
+                        list.RemoveAt(list.Count - 1);
+                    if (list.Count == 0)
+                        list.Add(new ShaderLook());
+                    list[0] = new ShaderLook { Character = me.Name.TextValue, Enabled = true, Part = "All" };
+                    return "  look 0 reset (defaults, on, All)";
+                }
+                case "add":
+                {
+                    // A second look for this character for one part: shaders add PART
+                    var list = shaders.Looks;
+                    list.Add(new ShaderLook { Character = me.Name.TextValue, Enabled = true, Part = rest.Length > 0 ? rest : "Skin" });
+                    return $"  look {list.Count - 1} added for {list[^1].Part}";
+                }
+                case "set":
+                {
+                    // shaders set [N:]FIELD VALUE [VALUE...]  (colours: 3 or 4 numbers)
+                    if (a.Length < 3)
+                        return "  shaders set [N:]FIELD VALUE...";
+                    var list = shaders.Looks;
+                    int n = 0;
+                    string field = a[1];
+                    int colon = field.IndexOf(':');
+                    if (colon > 0)
+                    {
+                        n = int.Parse(field[..colon]);
+                        field = field[(colon + 1)..];
+                    }
+                    if (n >= list.Count)
+                        return $"  no look {n}";
+                    var prop = typeof(ShaderLook).GetProperty(field, System.Reflection.BindingFlags.Public | System.Reflection.BindingFlags.Instance | System.Reflection.BindingFlags.IgnoreCase);
+                    if (prop == null)
+                        return "  fields: " + string.Join(", ", typeof(ShaderLook).GetProperties().Select(x => x.Name));
+                    var inv = System.Globalization.CultureInfo.InvariantCulture;
+                    object value = prop.PropertyType == typeof(float[]) ? a.Skip(2).Select(x => float.Parse(x, inv)).ToArray()
+                        : prop.PropertyType == typeof(float) ? float.Parse(a[2], inv)
+                        : prop.PropertyType == typeof(bool) ? bool.Parse(a[2])
+                        : prop.PropertyType == typeof(string) ? (a[2] == "-" ? "" : string.Join(' ', a.Skip(2)))
+                        : throw new InvalidOperationException("can't set a " + prop.PropertyType.Name);
+                    prop.SetValue(list[n], value);
+                    return $"  look {n}: {prop.Name} = {(value is float[] f ? string.Join(",", f) : value)}";
+                }
+                case "fx":
+                {
+                    // shaders fx [N:]add NAME | [N:]clear | list
+                    var list = shaders.Looks;
+                    string sub = a.Length > 1 ? a[1] : "list";
+                    int n = 0;
+                    int colon = sub.IndexOf(':');
+                    if (colon > 0)
+                    {
+                        n = int.Parse(sub[..colon]);
+                        sub = sub[(colon + 1)..];
+                    }
+                    if (sub == "list")
+                        return "  " + string.Join(", ", MaterialFx.Defs.Select(d => d.Name));
+                    if (n >= list.Count)
+                        return $"  no look {n}";
+                    if (sub == "clear")
+                    {
+                        list[n].Fx = new();
+                        return $"  look {n}: material effects cleared";
+                    }
+                    string name = a.Length > 2 ? string.Join(' ', a.Skip(2)) : "";
+                    var def = MaterialFx.Defs.FirstOrDefault(d => d.Name.Equals(name, StringComparison.OrdinalIgnoreCase))
+                              ?? MaterialFx.Defs.FirstOrDefault(d => d.Name.StartsWith(name, StringComparison.OrdinalIgnoreCase));
+                    if (def == null)
+                        return $"  no material effect \"{name}\"";
+                    (list[n].Fx ??= new()).Add(MaterialFx.New(def));
+                    return $"  look {n}: {def.Name} added ({list[n].Fx.Count} on it)";
+                }
                 case "views":
                     Limber.Gpu.EffectRenderer.CheckViews = !rest.Equals("off", StringComparison.OrdinalIgnoreCase);
                     return $"  effects' view check {(Limber.Gpu.EffectRenderer.CheckViews ? "on" : "OFF (as before the fix)")}";
