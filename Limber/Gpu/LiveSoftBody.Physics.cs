@@ -1059,7 +1059,10 @@ public static unsafe partial class LiveSoftBody
                         // breast rides over the skin, which dips under it and comes back up behind. (Pushed out
                         // sideways, on the side it was first met, the skin was ploughed along in front of it: the
                         // nipple went 4 cm with a fingertip 1.5 cm deep.)
-                        if (FleshTune.Dive > 0f)
+                        // (not for a box: a board, a table, a cupped hand's flat is something the flesh lies on or is carried
+                        // by; turned aside into the body, flesh at the edge of the breast slid off a board lifting it and the
+                        // board came up through it)
+                        if (FleshTune.Dive > 0f && !shape.Box)
                         {
                             var f = _facing[i];
                             float outward = Vector3.Dot(way, f);
