@@ -684,6 +684,9 @@ float3 ApplyFx(Fx f, float3 c, float2 px, int2 mp, float3 wp, float3 rel, float3
         o += Ba * edge * 3; break; }
     case 50: { // Outline glow inside (fresnel colour)
         o = c + Aa * pow(rim, max(P.x, 0.5)) * P.y * 2; break; }
+    case 99: { // (test, research console only) the surface's direction as a colour, against the camera's axes
+        float3 fw = normalize(cross(Right.xyz, Up.xyz));
+        o = float3(dot(n, Right.xyz), dot(n, Up.xyz), abs(dot(n, fw))) * 0.5 + 0.5; break; }
     }
     return lerp(c, o, saturate(f.Head.y));
 }

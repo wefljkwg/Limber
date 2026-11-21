@@ -163,7 +163,7 @@ public sealed class MaterialFx
 
     public static Def? DefOf(string name) => ByName.TryGetValue(name ?? "", out var d) ? d : null;
 
-    public static int IdOf(string name) => DefOf(name)?.Id ?? 0;
+    public static int IdOf(string name) => name.StartsWith('#') && int.TryParse(name[1..], out int id) ? id : DefOf(name)?.Id ?? 0; // ("#99": a test effect the page doesn't list)
 
     /// <summary>A new effect of this kind with its starting colours and settings.</summary>
     public static MaterialFx New(Def d) => new()

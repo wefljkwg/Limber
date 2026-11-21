@@ -118,6 +118,11 @@ public static class ShaderProbe
                         return $"  look {n}: material effects cleared";
                     }
                     string name = a.Length > 2 ? string.Join(' ', a.Skip(2)) : "";
+                    if (name.StartsWith('#'))
+                    {
+                        (list[n].Fx ??= new()).Add(new MaterialFx { Kind = name });
+                        return $"  look {n}: test effect {name} added";
+                    }
                     var def = MaterialFx.Defs.FirstOrDefault(d => d.Name.Equals(name, StringComparison.OrdinalIgnoreCase))
                               ?? MaterialFx.Defs.FirstOrDefault(d => d.Name.StartsWith(name, StringComparison.OrdinalIgnoreCase));
                     if (def == null)
