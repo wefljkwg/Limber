@@ -181,7 +181,10 @@ public static unsafe partial class LiveSoftBody
                 for (int i = 0; i < _n; i++)
                 {
                     float most = _side[i] < Sides ? far[_side[i]] : 0f;
-                    float t = _lift[i] < 0f || most <= 1e-5f ? 0f : Math.Clamp(_lift[i] / most, 0f, 1f);
+                    // (all of it by a third of the way out from the chest: only the root shears. Rising evenly all the way
+                    // to the tip, a breast lifted on a hand was stretched instead: its tip went up with the hand, its
+                    // middle half as far, and its lower half hung where it was, twice as tall as before.)
+                    float t = _lift[i] < 0f || most <= 1e-5f ? 0f : Math.Clamp(_lift[i] / (most * Math.Clamp(FleshTune.RootDepth, 0.05f, 1f)), 0f, 1f);
                     _lift[i] = t * t * (3f - 2f * t) * (1f - _pin[i]);
                 }
             }
