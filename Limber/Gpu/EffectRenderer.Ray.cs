@@ -214,7 +214,7 @@ public static unsafe partial class EffectRenderer
             float groundY = actor?.Feet.Y ?? cam.Y - 1.6f;
             k.Sn = new Vector4(s.Snow ? 1f : 0f, Math.Clamp(s.SnowAmount, 0f, 1f), s.Snow ? Math.Clamp(s.SnowSettle, 0f, 1f) : 0f, Math.Clamp(s.SnowSize, 0.3f, 3f));
             bool breath = actor != null && s.Breath && (s.Snow || s.BreathAlways);
-            k.Br = actor is { } ac ? new Vector4(ac.Mouth, breath ? Math.Clamp(s.BreathAmount, 0f, 2f) : 0f) : Vector4.Zero;
+            k.Br = actor is { } ac ? new Vector4(ac.Mouth, breath ? Math.Clamp(s.BreathAmount, 0f, 1f) : 0f) : Vector4.Zero;
             k.Bf = actor is { } af ? new Vector4(af.Forward, breath ? 1f : 0f) : Vector4.Zero;
             Vector4 C(float[]? v, Vector3 f) => v is { Length: >= 3 } ? new Vector4(v[0], v[1], v[2], 0f) : new Vector4(f, 0f);
             k.Gr = new Vector4(Math.Clamp(s.GodRays, 0f, 3f), Math.Clamp(s.GodRayLength, 0.1f, 1f), 0f, 0f);
@@ -1018,26 +1018,20 @@ float3 UnderwaterOver(float3 c, float sceneDist, float3 dir, float sky)
 float3 BreathOver(float3 c, float sceneDist, float3 dir, float sky)
 {
     if (Bf.w < 0.5 || Br.w <= 0) return c;
-    if (Br.w > 1.5)
-    {
-        // (test: a red disc where the mouth is)
-        float tm = dot(Br.xyz - Cam.xyz, dir);
-        if (tm > 0 && length(Cam.xyz + dir * tm - Br.xyz) < 0.02) return float3(1, 0, 0);
-    }
     float period = 3.4;
     float age = fmod(Cam.w, period);
     if (age > 1.8) return c;
     float k = age / 1.8;
     float3 up = float3(0, 1, 0);
     float3 centre = Br.xyz + Bf.xyz * (0.03 + k * 0.28) + up * (k * 0.08) - up * 0.02;
-    float radius = 0.025 + k * 0.1;
+    float radius = 0.03 + k * 0.12;
     float tc = dot(centre - Cam.xyz, dir);
     if (tc <= 0 || tc > sceneDist + radius) return c;
     float3 near = Cam.xyz + dir * tc;
     float d = length(near - centre) / radius;
     float wisp = Noise2(near.xy * 40 + Cam.w) * 0.5 + Noise2(near.zy * 70 - Cam.w) * 0.5;
     float a = exp(-d * d * 2) * (1 - k) * saturate(k * 6) * Br.w * (0.5 + wisp * 0.7);
-    return lerp(c, float3(0.92, 0.95, 1) * (0.35 + sky * 0.6 + Lum(c) * 0.4), saturate(a * 0.7));
+    return lerp(c, float3(0.92, 0.95, 1) * (0.35 + sky * 0.6 + Lum(c) * 0.4), saturate(a * 1.1));
 }
 
 // low fog drifting along the ground (thicker low down), marched through
