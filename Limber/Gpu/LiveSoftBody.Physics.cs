@@ -801,16 +801,24 @@ public static unsafe partial class LiveSoftBody
             {
                 Span<Vector3> held = stackalloc Vector3[Sides];
                 Span<float> weight = stackalloc float[Sides];
+                Span<int> touched = stackalloc int[Sides];
                 held.Clear();
                 weight.Clear();
+                touched.Clear();
                 for (int i = 0; i < _n; i++)
                     if (_side[i] < Sides && _lift[i] > 0.05f && _touch[i])
                     {
                         // (how far what's touched is from where the body itself puts it: the whole breast goes that far,
                         // on average. Not "the bulk so far plus what's left": each particle takes only its share of the
                         // bulk, so that overshot to twice the push.)
-                        held[_side[i]] += _x[i] - _body[i];
-                        weight[_side[i]] += 1f;
+                        // (the flesh held furthest counts most: a hand under a breast that also leans on an arm or lies
+                        // on a lap lifts it as far as the hand goes, not the average of the three; and what's lifted
+                        // is carried, not squashed between the hand and where the body would have it)
+                        var off = _x[i] - _body[i];
+                        float w = FleshTune.CarryFocus > 0f ? MathF.Pow(MathF.Max(off.Length(), 1e-4f), FleshTune.CarryFocus) : 1f;
+                        held[_side[i]] += off * w;
+                        weight[_side[i]] += w;
+                        touched[_side[i]]++;
                     }
                 for (int k = 0; k < Sides; k++)
                 {
@@ -818,12 +826,16 @@ public static unsafe partial class LiveSoftBody
                         continue;
                     float heft = FleshTune.HeftOn ? _heft[k] : 1f;
                     Vector3 force;
-                    if (weight[k] >= 3f && _objectLitres[k] > 0f)
+                    if (touched[k] >= 3 && weight[k] > 0f && _objectLitres[k] > 0f)
                     {
                         float against = FleshTune.MassShare <= 0f ? 1f
                             : _objectLitres[k] / MathF.Max(_objectLitres[k] + _litres[k] * FleshTune.MassShare, 1e-4f);
                         float carry = MathF.Pow(Math.Clamp(against, 0f, 1f), MathF.Max(FleshTune.CarryPower, 0.1f));
                         var want = held[k] / weight[k] * carry;
+                        // Held up, it settles onto what holds it under its own weight (the heavier, the more): it
+                        // doesn't sit on a hand or a table like a ball, it flattens on it and spreads.
+                        if (want.Y > 0f && FleshTune.Sag > 0f)
+                            want.Y *= 1f - Math.Clamp(FleshTune.Sag * heft, 0f, 0.6f);
                         // Paizuri: with something between the two breasts, each is drawn in toward the other round it.
                         if (_between && _paizuri > 0f && k < 2 && _sideCount[0] > 0 && _sideCount[1] > 0)
                         {

@@ -225,7 +225,7 @@ public static unsafe class ResearchConsole
     {
         if(_filmLeft <= 0)
             return;
-        if(_filmTick++ % _filmEvery != 0)
+        if(_filmTick++ < 0 || (_filmTick - 1) % _filmEvery != 0)
             return;
         var rgba = FrameGrab.Grab(out int w, out int h, out _);
         if(rgba == null || w == 0)
@@ -630,7 +630,7 @@ public static unsafe class ResearchConsole
                 _filmName = Arg(1);
                 _filmLeft = Math.Clamp((int)Number(Arg(2)), 1, 16);
                 _filmEvery = Math.Clamp(parts.Length > 3 ? (int)Number(parts[3]) : 10, 1, 600);
-                _filmTick = 0;
+                _filmTick = parts.Length > 4 ? -Math.Clamp((int)Number(parts[4]), 0, 6000) : 0; // (film NAME COUNT EVERY [frames to wait first])
                 FilmFrames.Clear();
                 Out($"  filming {_filmLeft} pictures, one every {_filmEvery} frames");
                 return false;
