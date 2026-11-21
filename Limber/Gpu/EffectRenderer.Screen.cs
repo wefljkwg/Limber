@@ -319,7 +319,7 @@ cbuffer S : register(b0)
     row_major float4x4 VP; row_major float4x4 IVP;
     float4 Cam; float4 Screen; float4 Depth;
     float4 G1; float4 G2; float4 Sh; float4 Hi; float4 Mono; float4 Bl; float4 Df; float4 Df2; float4 Fp;
-    float4 Vg; float4 VgC; float4 Ln; float4 Bx; float4 BxC; float4 Pass;
+    float4 Vg; float4 VgC; float4 Ln; float4 Bx; float4 BxC; float4 PassSize;
 };
 Texture2D<float4> Src : register(t0);
 Texture2D<float> SceneDepth : register(t1);
@@ -358,7 +358,7 @@ float DistAt(float2 uv)
 // ---- Ambient occlusion (half size): how much of the open half-space round each point the nearby surface fills
 float PsAo(float4 pos : SV_Position) : SV_Target0
 {
-    float2 uv = pos.xy * Pass.zw;
+    float2 uv = pos.xy * PassSize.zw;
     float d = RawDepth(uv);
     if (IsSky(d)) return 1;
     float3 P = WorldAt(uv, d);
@@ -394,13 +394,13 @@ float PsAo(float4 pos : SV_Position) : SV_Target0
 // (blurred, keeping to surfaces at the same distance)
 float PsAoBlur(float4 pos : SV_Position) : SV_Target0
 {
-    float2 uv = pos.xy * Pass.zw;
+    float2 uv = pos.xy * PassSize.zw;
     float d0 = DistAt(uv);
     float sum = 0, w = 0;
     [unroll] for (int y = -2; y <= 2; y++)
         [unroll] for (int x = -2; x <= 2; x++)
         {
-            float2 q = uv + float2(x, y) * Pass.zw;
+            float2 q = uv + float2(x, y) * PassSize.zw;
             float k = exp(-abs(DistAt(q) - d0) / max(d0 * 0.03, 0.02));
             sum += AoTex.SampleLevel(Lin, q, 0) * k;
             w += k;
@@ -486,8 +486,8 @@ float4 PsPrep(float4 pos : SV_Position) : SV_Target0
 // ---- Bloom (quarter size): the bright parts, spread
 float4 PsBloomDown(float4 pos : SV_Position) : SV_Target0
 {
-    float2 uv = pos.xy * Pass.zw;
-    float2 h = Pass.zw * 0.5;
+    float2 uv = pos.xy * PassSize.zw;
+    float2 h = PassSize.zw * 0.5;
     float3 c = (Work.SampleLevel(Lin, uv + float2(-h.x, -h.y), 0).rgb + Work.SampleLevel(Lin, uv + float2(h.x, -h.y), 0).rgb
               + Work.SampleLevel(Lin, uv + float2(-h.x, h.y), 0).rgb + Work.SampleLevel(Lin, uv + float2(h.x, h.y), 0).rgb) * 0.25;
     float l = max(c.r, max(c.g, c.b));
@@ -505,8 +505,8 @@ float4 Blur9(float2 uv, float2 dir)
     }
     return float4(s, 1);
 }
-float4 PsBlurH(float4 pos : SV_Position) : SV_Target0 { return Blur9(pos.xy * Pass.zw, float2(Pass.z * Bl.z * 1.5, 0)); }
-float4 PsBlurV(float4 pos : SV_Position) : SV_Target0 { return Blur9(pos.xy * Pass.zw, float2(0, Pass.w * Bl.z * 1.5)); }
+float4 PsBlurH(float4 pos : SV_Position) : SV_Target0 { return Blur9(pos.xy * PassSize.zw, float2(PassSize.z * Bl.z * 1.5, 0)); }
+float4 PsBlurV(float4 pos : SV_Position) : SV_Target0 { return Blur9(pos.xy * PassSize.zw, float2(0, PassSize.w * Bl.z * 1.5)); }
 
 // ---- The grade and the finish, into the picture
 float4 PsFinal(float4 pos : SV_Position) : SV_Target0

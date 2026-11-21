@@ -276,7 +276,7 @@ cbuffer R : register(b0)
 {
     row_major float4x4 VP; row_major float4x4 IVP; row_major float4x4 PrevVP;
     float4 Cam; float4 PrevCam; float4 Screen; float4 Depth;
-    float4 Gi; float4 Ao; float4 Rf; float4 Sd; float4 Light; float4 Pass;
+    float4 Gi; float4 Ao; float4 Rf; float4 Sd; float4 Light; float4 PassSize;
 };
 Texture2D<float4> Src : register(t0);
 Texture2D<float> SceneDepth : register(t1);
@@ -376,7 +376,7 @@ float3 Around(float3 N, float u, float v)
 // ---- 1. Bounce light and occlusion: rgb the light coming from what the rays hit, a how open it is
 float4 PsGi(float4 pos : SV_Position) : SV_Target0
 {
-    float2 uv = pos.xy * Pass.zw;
+    float2 uv = pos.xy * PassSize.zw;
     float d = RawDepth(uv);
     if (IsSky(d)) return float4(0, 0, 0, 1);
     float3 P = WorldAt(uv, d);
@@ -411,7 +411,7 @@ struct TemporalOut { float4 Result : SV_Target0; float Dist : SV_Target1; };
 TemporalOut PsTemporal(float4 pos : SV_Position)
 {
     TemporalOut o;
-    float2 uv = pos.xy * Pass.zw;
+    float2 uv = pos.xy * PassSize.zw;
     float4 now = In2.SampleLevel(Lin, uv, 0);
     float d = RawDepth(uv);
     o.Result = now;
@@ -435,7 +435,7 @@ TemporalOut PsTemporal(float4 pos : SV_Position)
 // ---- 3. Smoothed along surfaces: only from neighbours at the same distance and facing the same way
 float4 PsDenoise(float4 pos : SV_Position) : SV_Target0
 {
-    float2 uv = pos.xy * Pass.zw;
+    float2 uv = pos.xy * PassSize.zw;
     float d = RawDepth(uv);
     float4 here = In2.SampleLevel(Lin, uv, 0);
     if (IsSky(d)) return here;
@@ -447,7 +447,7 @@ float4 PsDenoise(float4 pos : SV_Position) : SV_Target0
     [unroll] for (int y = -2; y <= 2; y++)
         [unroll] for (int x = -2; x <= 2; x++)
         {
-            float2 q = uv + float2(x, y) * Pass.zw * Depth.w;
+            float2 q = uv + float2(x, y) * PassSize.zw * Depth.w;
             float dq = RawDepth(q);
             if (IsSky(dq)) continue;
             float3 Q = WorldAt(q, dq);
@@ -461,7 +461,7 @@ float4 PsDenoise(float4 pos : SV_Position) : SV_Target0
 // ---- 4. Reflections: rgb what the mirrored ray sees, a how much of it shows
 float4 PsRefl(float4 pos : SV_Position) : SV_Target0
 {
-    float2 uv = pos.xy * Pass.zw;
+    float2 uv = pos.xy * PassSize.zw;
     float d = RawDepth(uv);
     if (IsSky(d)) return 0;
     float3 P = WorldAt(uv, d);
