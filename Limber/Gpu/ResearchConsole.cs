@@ -614,8 +614,20 @@ public static unsafe class ResearchConsole
                     Out("  no camera");
                     return false;
                 }
-                if(what == "save" || (_camHome == null && what == "view"))
+                if(what == "save" || (_camHome == null && (what == "view" || what == "at")))
                     _camHome = nowShot;
+                if(what == "at")
+                {
+                    // cam at YAW PITCH [DISTANCE]: the camera's own angles (degrees), whatever view is saved; aimed at the breasts
+                    var (aim, _, aimTicks) = LiveRig.FleshWorld;
+                    if(Environment.TickCount64 - aimTicks < 5000)
+                        Limber.Rig.CameraControl.SetAim(aim);
+                    Limber.Rig.CameraControl.Write(new Limber.Rig.CameraShot
+                    {
+                        Distance = parts.Length > 4 ? float.Parse(parts[4], CultureInfo.InvariantCulture) : nowShot.Distance, FoV = nowShot.FoV,
+                        Yaw = float.Parse(Arg(2), CultureInfo.InvariantCulture) * Deg, Pitch = float.Parse(Arg(3), CultureInfo.InvariantCulture) * Deg, Tilt = nowShot.Tilt,
+                    });
+                }
                 if(what == "home" && _camHome != null)
                 {
                     Limber.Rig.CameraControl.SetAim(null);

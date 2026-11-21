@@ -100,7 +100,7 @@ public static unsafe partial class LiveSoftBody
 
     /// <summary>One step of the soft body on the skin, measured on the skin itself (m; research console: "fleshlog").</summary>
     public readonly record struct FleshStat(long Ticks, float Inside, float MaxOffset, float JitterAvg, float JitterMax, float VolumeL, float VolumeR,
-        float Gap, int Close, float Nipple, float Ms, int Moved, int Colliders, float Slide = 0f, float BulkUp = 0f, float BulkSpeed = 0f, float Touching = 0f, Vector3 BulkL = default, Vector3 BulkR = default);
+        float Gap, int Close, float Nipple, float Ms, int Moved, int Colliders, float Slide = 0f, float BulkUp = 0f, float BulkSpeed = 0f, float Touching = 0f, Vector3 BulkL = default, Vector3 BulkR = default, Vector3 ShownL = default, Vector3 ShownR = default);
 
     public static volatile bool FleshRecording;
     private static readonly List<FleshStat> FleshLog = new();
@@ -141,7 +141,7 @@ public static unsafe partial class LiveSoftBody
                 continue;
             sb.Append($"   {from,4:0.0} | {part.Max(a => a.Colliders)} | {part.Max(a => a.Inside) * 1000f,5:0.0} | {part.Max(a => a.MaxOffset) * 1000f,5:0.0} | {part.Average(a => a.Moved),5:0} | "
                 + $"{part.Average(a => a.JitterAvg) * 1000f,5:0.00} {part.Max(a => a.JitterMax) * 1000f,5:0.0} | {part.Average(a => a.VolumeL) * 100f,5:0.0} {part.Average(a => a.VolumeR) * 100f,5:0.0} | "
-                + $"{part.Min(a => a.Gap) * 1000f,5:0.0} | {part.Max(a => a.Close),4} | {part.Max(a => a.Nipple) * 1000f,5:0.0} | {part.Max(a => a.Slide) * 1000f,5:0.0} | {part[^1].BulkUp * 1000f,5:0.0} {part[^1].BulkSpeed * 100f,6:0.0} {part[^1].Touching,5:0.0} | L {part[^1].BulkL.X * 1000f,4:0} {part[^1].BulkL.Y * 1000f,4:0} {part[^1].BulkL.Z * 1000f,4:0}  R {part[^1].BulkR.X * 1000f,4:0} {part[^1].BulkR.Y * 1000f,4:0} {part[^1].BulkR.Z * 1000f,4:0}\n");
+                + $"{part.Min(a => a.Gap) * 1000f,5:0.0} | {part.Max(a => a.Close),4} | {part.Max(a => a.Nipple) * 1000f,5:0.0} | {part.Max(a => a.Slide) * 1000f,5:0.0} | {part[^1].BulkUp * 1000f,5:0.0} {part[^1].BulkSpeed * 100f,6:0.0} {part[^1].Touching,5:0.0} | L {part[^1].BulkL.X * 1000f,4:0} {part[^1].BulkL.Y * 1000f,4:0} {part[^1].BulkL.Z * 1000f,4:0}  R {part[^1].BulkR.X * 1000f,4:0} {part[^1].BulkR.Y * 1000f,4:0} {part[^1].BulkR.Z * 1000f,4:0} | shown L {part[^1].ShownL.X * 1000f,4:0} {part[^1].ShownL.Y * 1000f,4:0} {part[^1].ShownL.Z * 1000f,4:0}  R {part[^1].ShownR.X * 1000f,4:0} {part[^1].ShownR.Y * 1000f,4:0} {part[^1].ShownR.Z * 1000f,4:0}\n");
         }
         lock (FleshLog)
             foreach (var jump in FleshJumps)
@@ -501,6 +501,8 @@ public static unsafe partial class LiveSoftBody
             float statInside = 0f, statOffset = 0f, statJitter = 0f, statJitterMax = 0f, statNipple = 0f, statGap = 0.05f;
             int statMoved = 0, statClose = 0;
             float statSlide = 0f;
+            Vector3 shownL = Vector3.Zero, shownR = Vector3.Zero;
+            int shownCountL = 0, shownCountR = 0;
             double volPosedL = 0, volPosedR = 0, volNowL = 0, volNowR = 0;
             if (measure && (_previous == null || _previous.Length != _meshes.Length))
                 _previous = new Vector3[_meshes.Length][];
@@ -582,6 +584,17 @@ public static unsafe partial class LiveSoftBody
                             statMoved++;
                             statJitter += change;
                             statJitterMax = MathF.Max(statJitterMax, change);
+                        }
+                        // (where the skin that's drawn has gone, each side's own average: is what's shown what was worked out?)
+                        if (grp.Mask > 0.8f && grp.Side == 0)
+                        {
+                            shownL += offsets[g];
+                            shownCountL++;
+                        }
+                        else if (grp.Mask > 0.8f && grp.Side == 1)
+                        {
+                            shownR += offsets[g];
+                            shownCountR++;
                         }
                         if (grp.Nipple >= 1f)
                             statNipple = MathF.Max(statNipple, len);
@@ -691,7 +704,7 @@ public static unsafe partial class LiveSoftBody
                     if (FleshLog.Count < 20000)
                         FleshLog.Add(new FleshStat(now, MathF.Max(statInside, 0f), statOffset, statMoved > 0 ? statJitter / statMoved : 0f, statJitterMax,
                             Math.Abs(volPosedL) > 1e-12 ? (float)(volNowL / volPosedL) : 1f, Math.Abs(volPosedR) > 1e-12 ? (float)(volNowR / volPosedR) : 1f,
-                            statGap, statClose, statNipple, _physics.LastMilliseconds, statMoved, colliders.Length, statSlide, _physics.BulkUp, _physics.BulkSpeed, _physics.Touching, _physics.Bulk(0), _physics.Bulk(1)));
+                            statGap, statClose, statNipple, _physics.LastMilliseconds, statMoved, colliders.Length, statSlide, _physics.BulkUp, _physics.BulkSpeed, _physics.Touching, _physics.Bulk(0), _physics.Bulk(1), shownL / Math.Max(shownCountL, 1), shownR / Math.Max(shownCountR, 1)));
             PublishSkin(posedAll, shownAll, world);
             Touched = touched;
             Milliseconds = _physics.LastMilliseconds;
