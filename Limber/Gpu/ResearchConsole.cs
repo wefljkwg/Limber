@@ -48,6 +48,8 @@ public static unsafe class ResearchConsole
     public static Func<string[], string>? Minion;
     /// <summary>"actor ...": actors added, and their mod collection set as the Appearance page does; set by the plugin.</summary>
     public static Func<string[], string>? Actor;
+    /// <summary>"prop ...": housing props placed (place NAME, list, clear) for tests; set by the plugin.</summary>
+    public static Func<string[], string>? Prop;
     /// <summary>"page ID": the window opened on that page ("page" alone: closed), set by the plugin.</summary>
     public static Action<string>? Page;
     public static string Folder => Dir;
@@ -612,6 +614,16 @@ public static unsafe class ResearchConsole
             case "page":
                 Page?.Invoke(parts.Length > 1 ? parts[1] : "");
                 Out(parts.Length > 1 ? $"  the window, on \"{parts[1]}\"" : "  the window closed");
+                return false;
+            case "prop":
+                try
+                {
+                    Out(Prop?.Invoke(parts.Skip(1).ToArray()) ?? "  not ready");
+                }
+                catch(Exception e)
+                {
+                    Out("  " + e.Message);
+                }
                 return false;
             case "actor":
                 try

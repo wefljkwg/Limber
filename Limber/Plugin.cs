@@ -456,6 +456,7 @@ public sealed class Plugin : IDalamudPlugin
                         _mainWindow.CurrentPage = page;
                 };
                 Limber.Gpu.ResearchConsole.Actor = args => ActorProbe(args);
+                Limber.Gpu.ResearchConsole.Prop = args => PropProbe(args);
                 Limber.Gpu.ResearchConsole.Minion = args => _followers?.Probe(args) ?? "  no followers";
                 Limber.Gpu.ResearchConsole.Shaders = args => Limber.Rig.ShaderProbe.Run(args, ObjectTable, _shaders);
                 Limber.Gpu.ResearchConsole.Clip = args =>
@@ -1454,6 +1455,42 @@ public sealed class Plugin : IDalamudPlugin
         _softBodyTesticles.Candidates = candidates;
         _softBodyButt.Candidates = candidates;
         _softBodyBelly.Candidates = candidates;
+    }
+
+    // The research console's "prop" command: housing props placed and removed, for tests (Shaders on props).
+    private unsafe string PropProbe(string[] a)
+    {
+        var housing = Limber.Koi.Props.KoiPropRuntime.Housing;
+        if(housing == null)
+            return "  no props";
+        string what = a.Length > 0 ? a[0].ToLowerInvariant() : "list";
+        string rest = string.Join(' ', a.Skip(1));
+        switch(what)
+        {
+            case "place":
+            {
+                var me = ObjectTable.LocalPlayer;
+                var catalog = housing.Catalog;
+                if(me == null || catalog == null)
+                    return "  the catalogue is still loading: try again";
+                var item = catalog.FirstOrDefault(i => i.Name.Equals(rest, StringComparison.OrdinalIgnoreCase))
+                           ?? catalog.FirstOrDefault(i => i.Name.Contains(rest, StringComparison.OrdinalIgnoreCase));
+                if(item == null)
+                    return $"  no item \"{rest}\"";
+                float yaw = me.Rotation;
+                var at = me.Position + new System.Numerics.Vector3(MathF.Sin(yaw), 0f, MathF.Cos(yaw)) * 1.5f;
+                housing.Spawn(item, at, yaw * 180f / MathF.PI);
+                return $"  {item.Name} placed 1.5 m in front of you ({at.X:0.00} {at.Y:0.00} {at.Z:0.00})";
+            }
+            case "clear":
+            {
+                int n = housing.Spawned.Count;
+                housing.RemoveAll();
+                return $"  {n} removed";
+            }
+        }
+        return string.Join("\n", housing.Spawned.Select(p => $"  {Limber.Rig.Shaders.PropName(p)} at {p.Position.X:0.00} {p.Position.Y:0.00} {p.Position.Z:0.00}, {p.Objects.Length} part(s)").DefaultIfEmpty("  none placed"))
+               + "\n  " + Limber.Gpu.EffectRenderer.PropStatus;
     }
 
     // The research console's "actor" command: actors added as the Actors page does, and their collection set as the
