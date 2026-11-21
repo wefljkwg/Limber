@@ -279,6 +279,8 @@ public static unsafe class LiveRig
     private static readonly object FleshCheckLock = new();
     private static int _checkCount, _checkBones, _checkNew, _checkSeen;
     private static string _checkDeform = "";
+    /// <summary>(measuring) Whether the live rig's vertices are being drawn, and what it's waiting for.</summary>
+    public static string DrawnNote = "";
     private static int _checkCalls;
     private static Vector3 _checkAsked, _checkDrawn;
     private static float _checkWeights, _checkError;
@@ -316,6 +318,7 @@ public static unsafe class LiveRig
             sb.Append("    ").Append(p.Report).Append('\n');
             if (f != null && f.BulkNote.Length > 0)
                 sb.Append("    bulk: ").Append(f.BulkNote).Append('\n');
+            sb.Append("    live rig: ").Append(DrawnNote).Append('\n');
             sb.Append("    drawn: ").Append(FleshCheck()).Append("; ").Append(_checkDeform).Append($" (now {Environment.TickCount64 % 100000}; {_checkCalls} mesh deforms in all; recording {LiveSoftBody.FleshRecording})").Append('\n');
             if (p.Plan is { } plan)
                 foreach (var model in plan.Models)
@@ -2336,6 +2339,12 @@ public static unsafe class LiveRig
         // never found isn't waited for for ever).
         var waiting = new HashSet<nint>();
         int waitingModels = 0;
+        {
+            // (for the research console: is the skin being drawn from the live rig yet, and what is it waiting for)
+            var missing = claims.Keys.Where(f => !Targets.ContainsKey(f)).Select(f => $"{ShortName(f)} (tried {Fails.GetValueOrDefault(f)})").ToList();
+            bool held = claims.Any(c => !Targets.ContainsKey(c.Key) && Fails.GetValueOrDefault(c.Key) < 8);
+            DrawnNote = $"{claims.Count - missing.Count} of {claims.Count} models found; " + (held ? "NOT DRAWN YET, waiting for: " : missing.Count > 0 ? "drawn; given up on: " : "drawn") + string.Join(", ", missing);
+        }
         foreach (var (file, (person, _, _)) in claims)
             if (!Targets.ContainsKey(file) && Fails.GetValueOrDefault(file) < 8)
             {
