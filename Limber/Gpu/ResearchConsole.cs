@@ -681,6 +681,16 @@ public static unsafe class ResearchConsole
                         Yaw = float.Parse(Arg(2), CultureInfo.InvariantCulture) * Deg, Pitch = float.Parse(Arg(3), CultureInfo.InvariantCulture) * Deg, Tilt = nowShot.Tilt,
                     });
                 }
+                if(what == "on")
+                {
+                    // cam on X Y Z YAW PITCH DISTANCE: aimed at that world point (something other than the breasts)
+                    float F(int i) => float.Parse(parts[i], CultureInfo.InvariantCulture);
+                    Limber.Rig.CameraControl.SetAim(new System.Numerics.Vector3(F(2), F(3), F(4)));
+                    Limber.Rig.CameraControl.Write(new Limber.Rig.CameraShot
+                    {
+                        Distance = parts.Length > 7 ? F(7) : nowShot.Distance, FoV = nowShot.FoV, Yaw = F(5) * Deg, Pitch = F(6) * Deg, Tilt = nowShot.Tilt,
+                    });
+                }
                 if(what == "home" && _camHome != null)
                 {
                     Limber.Rig.CameraControl.SetAim(null);
