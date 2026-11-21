@@ -513,6 +513,22 @@ public sealed class Plugin : IDalamudPlugin
                         case "stop":
                             timeline.Stop();
                             return "  stopped";
+                        case "release":
+                        {
+                            // (the clip's hands and feet let go: the goals it keyed are turned off, so the character is as the game poses it again)
+                            timeline.Stop();
+                            var me = ObjectTable[0];
+                            int freed = 0;
+                            if (me != null && timeline.Clip is { } current)
+                                lock (_rigs.Sync)
+                                    foreach (var track in current.Tracks)
+                                        if (track.Kind == "ik" && _rigs.GetRig(me.Address)?.Find(track.Target) is { } goal)
+                                        {
+                                            goal.Enabled = false;
+                                            freed++;
+                                        }
+                            return $"  stopped, {freed} goal(s) let go";
+                        }
                         case "seek":
                             timeline.Pause();
                             timeline.Seek(args.Length > 1 ? float.Parse(args[1], System.Globalization.CultureInfo.InvariantCulture) : 0f);
@@ -529,7 +545,7 @@ public sealed class Plugin : IDalamudPlugin
                         }
                         default:
                             return "  clips: " + string.Join(", ", all.Select((c, i) => $"{(i == _config.Ik.TimelineIndex ? "*" : "")}{c.Name} ({c.Tracks.Count} tracks, {c.Length:0.0} s)"))
-                                + $"; {(timeline.Playing ? "playing" : "stopped")} at {timeline.Time:0.00} s\n  clip bones [NAMES] | load FILE | play | stop | seek T | remove NAME";
+                                + $"; {(timeline.Playing ? "playing" : "stopped")} at {timeline.Time:0.00} s\n  clip bones [NAMES] | load FILE | play | stop | release | seek T | remove NAME";
                     }
                 };
             }
