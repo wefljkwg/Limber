@@ -68,6 +68,7 @@ public static unsafe partial class LiveSoftBody
         public static float PaizuriIn = 0.03f;      // m: at full Paizuri tightness, how far each breast is drawn toward the other round what's between them
         public static float CarryFocus = 1f;        // how much the flesh held furthest off its place counts for where the whole breast goes (0: all that is touched alike)
         public static float Sag = 0.15f;            // how much of being held up a breast of heft 1 gives back by settling onto what holds it (flattening and spreading on it)
+        public static float TowardMax = 0.012f;     // m: the furthest a breast held from outside goes whole toward the other one
         public static float OwnSideClear = 0.02f;   // m: how far past a collider's side a breast's middle must be to count as "its side"
 
         public static string Describe()

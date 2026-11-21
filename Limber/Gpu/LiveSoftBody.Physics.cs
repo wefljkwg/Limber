@@ -828,11 +828,14 @@ public static unsafe partial class LiveSoftBody
                         float w = FleshTune.CarryFocus > 0f ? MathF.Pow(MathF.Max(d, 1e-4f), FleshTune.CarryFocus) : 1f;
                         float l = Math.Clamp(_lift[i], 0.05f, 1f);
                         int side = _side[i];
-                        held[side] += n * (w * l * d);
-                        weight[side] += w * l * l;
-                        // (the upper triangle of the sum of w l² n nᵀ)
-                        sxx[side] += w * l * l * n.X * n.X; sxy[side] += w * l * l * n.X * n.Y; sxz[side] += w * l * l * n.X * n.Z;
-                        syy[side] += w * l * l * n.Y * n.Y; syz[side] += w * l * l * n.Y * n.Z; szz[side] += w * l * l * n.Z * n.Z;
+                        // (flesh near the chest, which takes little part in the bulk, counts that much less; it doesn't ask
+                        // for more bulk to make up for its small share: that sent a breast lying on a lap 6 cm up 10 cm)
+                        w *= l;
+                        held[side] += n * (w * d);
+                        weight[side] += w;
+                        // (the upper triangle of the sum of w n nᵀ)
+                        sxx[side] += w * n.X * n.X; sxy[side] += w * n.X * n.Y; sxz[side] += w * n.X * n.Z;
+                        syy[side] += w * n.Y * n.Y; syz[side] += w * n.Y * n.Z; szz[side] += w * n.Z * n.Z;
                         touched[side]++;
                     }
                 for (int k = 0; k < Sides; k++)
@@ -856,6 +859,20 @@ public static unsafe partial class LiveSoftBody
                         // doesn't sit on a hand or a table like a ball, it flattens on it and spreads.
                         if (want.Y > 0f && FleshTune.Sag > 0f)
                             want.Y *= 1f - Math.Clamp(FleshTune.Sag * heft, 0f, 0.6f);
+                        // Never far into the other breast: pressed together from outside they meet and are squeezed
+                        // (the flesh itself gives), they don't change places.
+                        if (k < 2 && _sideCount[0] > 0 && _sideCount[1] > 0)
+                        {
+                            var other = _sideCentre[1 - k] - _sideCentre[k];
+                            other.Y = 0f;
+                            if (other.LengthSquared() > 1e-8f)
+                            {
+                                other = Vector3.Normalize(other);
+                                float toward = Vector3.Dot(want, other);
+                                if (toward > FleshTune.TowardMax)
+                                    want -= other * (toward - FleshTune.TowardMax);
+                            }
+                        }
                         // Paizuri: with something between the two breasts, each is drawn in toward the other round it.
                         if (_between && _paizuri > 0f && k < 2 && _sideCount[0] > 0 && _sideCount[1] > 0)
                         {
