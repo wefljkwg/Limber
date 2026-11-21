@@ -1798,7 +1798,7 @@ public sealed class Plugin : IDalamudPlugin
                 var pr = typeof(Limber.BodyRig.PropCollider).GetProperty(a[2]);
                 if(pr == null)
                     return $"  no setting {a[2]}";
-                object v = pr.PropertyType == typeof(bool) ? bool.Parse(a[3]) : pr.PropertyType == typeof(float) ? float.Parse(a[3], System.Globalization.CultureInfo.InvariantCulture) : a[3];
+                object v = pr.PropertyType == typeof(bool) ? bool.Parse(a[3]) : pr.PropertyType == typeof(float) ? float.Parse(a[3], System.Globalization.CultureInfo.InvariantCulture) : pr.PropertyType == typeof(int) ? int.Parse(a[3]) : a[3];
                 pr.SetValue(prop, v);
                 return $"  {prop.Name}.{a[2]} = {pr.GetValue(prop)}";
             }
