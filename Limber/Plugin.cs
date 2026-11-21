@@ -525,8 +525,10 @@ public sealed class Plugin : IDalamudPlugin
                                 whoArgs.RemoveAt(0);
                             }
                             var me = ObjectTable[whoIndex];
-                            if (me == null || !ActorSkeleton.TryGet(me.Address, me.ObjectIndex, clipCache, out var sk))
-                                return "  no character";
+                            if (me == null)
+                                return $"  nobody at #{whoIndex}";
+                            if (!ActorSkeleton.TryGet(me.Address, me.ObjectIndex, clipCache, out var sk))
+                                return $"  no skeleton for {me.Name} (#{me.ObjectIndex}, {(nint)ActorSkeleton.GetObject(me.ObjectIndex):X} vs {me.Address:X})";
                             var sb = new System.Text.StringBuilder($"  {me.Name}: bones relative to the root (cm; turn x y z w)\n");
                             foreach (string name in whoArgs.Count > 0 ? whoArgs.ToArray() : new[] { "j_te_l", "j_te_r", "j_ude_b_l", "j_ude_b_r", "j_naka_a_l", "j_naka_a_r", "j_oya_a_l", "j_ko_a_l", "j_mune_l", "j_mune_r", "j_sebo_c", "j_kubi" })
                             {
