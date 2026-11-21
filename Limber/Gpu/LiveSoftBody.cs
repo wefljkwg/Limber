@@ -109,7 +109,7 @@ public static unsafe partial class LiveSoftBody
     }
 
     // Nipple core / base sizes (m) and how far a nipple may be pushed as one piece.
-    private const float NippleCore = 0.008f, NippleBase = 0.016f, NippleInward = 0.030f, NippleAside = 0.005f;
+    private const float NippleCore = 0.008f, NippleBase = 0.016f, NippleInward = 0.080f, NippleAside = 0.005f;
 
     // Which points are the nipples: from the rig's nipple bones when the model has them, else the most forward
     // point of each breast and what's around it.
