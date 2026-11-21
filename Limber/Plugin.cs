@@ -498,6 +498,12 @@ public sealed class Plugin : IDalamudPlugin
                             }
                             timeline.Stop();
                             _config.Ik.TimelineIndex = at;
+                            // (a hand that's keyed holds the turn it's keyed with: its goal's "lock rotation" is on)
+                            if (me != null)
+                                lock (_rigs.Sync)
+                                    foreach (var track in clip.Tracks)
+                                        if (track.Kind == "ik" && track.Character == me.Name.TextValue)
+                                            _rigs.GetOrCreateRig(me.Address, me.ObjectIndex, track.Character).GetOrAdd(track.Target).LockRotation = true;
                             timeline.Refresh();
                             return $"  \"{clip.Name}\": {clip.Tracks.Count} tracks, {clip.Length:0.00} s (clip {at + 1} of {all.Count}; not saved until the settings are)";
                         }
