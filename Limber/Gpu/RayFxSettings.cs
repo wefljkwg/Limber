@@ -52,5 +52,20 @@ public sealed class RayFxSettings
     public bool Sheltered { get; set; } = true;
     public bool GameRain { get; set; }
 
+    // Wind: things blowing past (their own speed and way: the Wind and Wind from sliders, which the rain follows too)
+    public bool WindOn { get; set; }
+    public int WindKind { get; set; } = 1;          // 0 dust, 1 leaves, 2 petals, 3 snow
+    public float WindAmount { get; set; } = 0.5f;
+    public float WindSize { get; set; } = 1f;
+    public float Gusts { get; set; } = 0.5f;
+    public float DustHaze { get; set; } = 0.2f;
+
+    // Heat wave: shimmer rising off hot ground, a mirage on far flat ground, warm haze
+    public bool Heat { get; set; }
+    public float HeatShimmer { get; set; } = 0.6f;
+    public float HeatMirage { get; set; } = 0.5f;
+    public float HeatHaze { get; set; } = 0.4f;
+    public float HeatTint { get; set; } = 0.4f;
+
     public RayFxSettings Clone() => (RayFxSettings)MemberwiseClone();
 }

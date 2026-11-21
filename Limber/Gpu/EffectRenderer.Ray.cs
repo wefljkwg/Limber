@@ -23,7 +23,7 @@ public static unsafe partial class EffectRenderer
     private struct RayConstants
     {
         public Matrix4x4 VP, IVP, PrevVP;
-        public Vector4 Cam, PrevCam, Screen, Depth, Gi, Ao, Rf, Sd, Light, Rn, Rn2, Rn3, Rn4, Pass;
+        public Vector4 Cam, PrevCam, Screen, Depth, Gi, Ao, Rf, Sd, Light, Rn, Rn2, Rn3, Rn4, Wd, Wd2, Ht, Pass;
     }
 
     private static nint _rVs, _rGi, _rTemporal, _rDenoise, _rRefl, _rComposite, _rShadow, _rCb;
@@ -66,7 +66,7 @@ public static unsafe partial class EffectRenderer
     public static void DrawRay()
     {
         var s = RaySettings?.Invoke();
-        if(s == null || (!s.On && !s.Rain) || _rFailed)
+        if(s == null || (!s.On && !s.Rain && !s.WindOn && !s.Heat) || _rFailed)
         {
             RayNote = "";
             return;
@@ -186,30 +186,33 @@ public static unsafe partial class EffectRenderer
                 k.Rf.X = 0f;
                 k.Sd.X = 0f;
             }
-            // rain
+            // rain, wind and heat
+            float wa = s.WindAngle * MathF.PI / 180f;
+            float wind = Math.Clamp(s.Wind, 0f, 20f);
+            // (one picture pixel's width at a metre away, so drops stay a pixel or two wide at any distance)
+            var mid = Vector4.Transform(new Vector4(0, 0, 0.5f, 1), ivp);
+            var edge = Vector4.Transform(new Vector4(2f / w, 0, 0.5f, 1), ivp);
+            float pixAngle = 0.001f;
+            if(MathF.Abs(mid.W) > 1e-12f && MathF.Abs(edge.W) > 1e-12f)
+            {
+                var a = new Vector3(mid.X, mid.Y, mid.Z) / mid.W;
+                var b = new Vector3(edge.X, edge.Y, edge.Z) / edge.W;
+                float away = Vector3.Distance(a, cam);
+                if(away > 1e-6f)
+                    pixAngle = Vector3.Distance(a, b) / away;
+            }
+            k.Wd = new Vector4(s.WindOn ? 1f : 0f, Math.Clamp(s.WindAmount, 0f, 1f), Math.Clamp(s.WindKind, 0, 3), Math.Clamp(s.Gusts, 0f, 1f));
+            k.Wd2 = new Vector4(Math.Clamp(s.DustHaze, 0f, 1f), Math.Clamp(s.WindSize, 0.25f, 4f), MathF.Sin(wa) * wind, MathF.Cos(wa) * wind);
+            k.Ht = new Vector4(s.Heat ? Math.Clamp(s.HeatShimmer, 0f, 2f) : 0f, s.Heat ? Math.Clamp(s.HeatMirage, 0f, 1f) : 0f, s.Heat ? Math.Clamp(s.HeatHaze, 0f, 1f) : 0f, s.Heat ? Math.Clamp(s.HeatTint, 0f, 1f) : 0f);
             if(s.Rain)
             {
-                float wa = s.WindAngle * MathF.PI / 180f;
-                float wind = Math.Clamp(s.Wind, 0f, 20f);
-                // (one picture pixel's width at a metre away, so drops stay a pixel or two wide at any distance)
-                var mid = Vector4.Transform(new Vector4(0, 0, 0.5f, 1), ivp);
-                var edge = Vector4.Transform(new Vector4(2f / w, 0, 0.5f, 1), ivp);
-                float pixAngle = 0.001f;
-                if(MathF.Abs(mid.W) > 1e-12f && MathF.Abs(edge.W) > 1e-12f)
-                {
-                    var a = new Vector3(mid.X, mid.Y, mid.Z) / mid.W;
-                    var b = new Vector3(edge.X, edge.Y, edge.Z) / edge.W;
-                    float away = Vector3.Distance(a, cam);
-                    if(away > 1e-6f)
-                        pixAngle = Vector3.Distance(a, b) / away;
-                }
                 k.Rn = new Vector4(Math.Clamp(s.RainAmount, 0f, 1f), Math.Clamp(s.RainDropLength, 0.05f, 2f), Math.Clamp(s.RainSpeed, 1f, 30f), MathF.Sin(wa) * wind);
                 k.Rn2 = new Vector4(MathF.Cos(wa) * wind, Math.Clamp(s.Splashes, 0f, 1f), Math.Clamp(s.Wetness, 0f, 1f), Math.Clamp(s.Puddles, 0f, 1f));
                 k.Rn3 = new Vector4(Math.Clamp(s.LensDrops, 0f, 1f), Math.Clamp(s.RainBrightness, 0f, 3f), s.Sheltered ? 1f : 0f, Math.Clamp(s.RainHaze, 0f, 1f));
                 k.Rn4 = new Vector4(pixAngle, 1f, traced ? 1f : 0f, 0f);
             }
             else
-                k.Rn4 = new Vector4(0f, 0f, traced ? 1f : 0f, 0f);
+                k.Rn4 = new Vector4(pixAngle, 0f, traced ? 1f : 0f, 0f);
             _rPrevVP = vp;
             _rPrevCam = cam;
 
@@ -290,7 +293,7 @@ public static unsafe partial class EffectRenderer
             ((delegate* unmanaged[Stdcall]<nint, uint, uint, nint*, void>)V(c, 10))(c, 0, 1, &oldSampler);
             Restore(c);
             saved = false;
-            RayNote = (s.Rain ? "rain; " : "") + (!traced ? "" : $"traced at {tw} x {th}, {Math.Clamp(s.GiRays, 1, 6)} ray(s) a pixel{(s.Settle ? ", settling over frames" : "")}{(refl ? ", reflections" : "")}{(s.Shadows > 0 ? ", contact shadows" : "")}");
+            RayNote = (s.Rain ? "rain; " : "") + (s.WindOn ? "wind; " : "") + (s.Heat ? "heat; " : "") + (!traced ? "" : $"traced at {tw} x {th}, {Math.Clamp(s.GiRays, 1, 6)} ray(s) a pixel{(s.Settle ? ", settling over frames" : "")}{(refl ? ", reflections" : "")}{(s.Shadows > 0 ? ", contact shadows" : "")}");
             RayError = "";
         }
         catch(Exception e)
@@ -327,7 +330,7 @@ cbuffer R : register(b0)
 {
     row_major float4x4 VP; row_major float4x4 IVP; row_major float4x4 PrevVP;
     float4 Cam; float4 PrevCam; float4 Screen; float4 Depth;
-    float4 Gi; float4 Ao; float4 Rf; float4 Sd; float4 Light; float4 Rn; float4 Rn2; float4 Rn3; float4 Rn4; float4 PassSize;
+    float4 Gi; float4 Ao; float4 Rf; float4 Sd; float4 Light; float4 Rn; float4 Rn2; float4 Rn3; float4 Rn4; float4 Wd; float4 Wd2; float4 Ht; float4 PassSize;
 };
 Texture2D<float4> Src : register(t0);
 Texture2D<float> SceneDepth : register(t1);
@@ -696,6 +699,92 @@ float4 LensDrop(float2 uv)
     return float4(d / r, l / r, fade);
 }
 
+// ---- Wind: things blowing past in layers (dust, leaves, petals or snow), tumbling, in gusts
+float3 Hash3(float3 p)
+{
+    return float3(Hash(p), Hash(p + 17.31), Hash(p + 41.77));
+}
+float4 WindLayer(float3 W, float3 dir, float dist, float layer)
+{
+    float kind = Wd.z;
+    float t = Cam.w;
+    float2 wv = Wd2.zw;
+    float wl = max(length(wv), 0.3);
+    // gusts: the air's travel sped up and slowed down smoothly
+    float travel = t + Wd.w * 1.2 * sin(t * 0.45 + layer) + Wd.w * 0.6 * sin(t * 1.3 + layer * 2.1);
+    float fall = kind > 2.5 ? 1.0 : kind > 0.5 ? 0.45 : 0.05;
+    float3 p = W - float3(wv.x, -fall, wv.y) * travel * (kind < 0.5 ? 1 : 0.8);
+    float size = (kind < 0.5 ? 0.004 : kind < 1.5 ? 0.025 : kind < 2.5 ? 0.015 : 0.008) * Wd2.y;
+    float cs = (kind < 0.5 ? 0.18 : 0.3) + dist * 0.05;
+    float3 cell = floor(p / cs);
+    float3 h = Hash3(cell + layer * 7.13);
+    if (h.x > Wd.y * 0.8 + 0.02) return 0;
+    // where in its cell, and tumbling round there
+    float3 at = (cell + 0.15 + Hash3(cell + 3.3) * 0.7) * cs;
+    at += float3(sin(t * (2 + h.y * 3) + h.z * 6.28), cos(t * (1.5 + h.z * 2) + h.y * 6.28), sin(t * 1.7 + h.x * 6.28)) * cs * 0.12;
+    float3 off = at - p;
+    float3 perp = off - dir * dot(off, dir);
+    float px = max(dist * Rn4.x, 0.00001);
+    float r = max(size * (0.6 + h.y * 0.8), px * 0.9);
+    // dust streaks along the wind; leaves and petals flutter (a flattened, turning shape)
+    float3 wdir = normalize(float3(wv.x, 0, wv.y) + 0.0001);
+    float3 wp = normalize(wdir - dir * dot(wdir, dir) + 0.0001);
+    float along = dot(perp, wp), across = length(perp - wp * along);
+    float stretch = kind < 0.5 ? 1 + wl * 0.8 : 1.6 + 0.6 * sin(t * 6 + h.z * 6.28);
+    float e = sqrt(pow(along / (r * stretch), 2) + pow(across / r, 2));
+    float a = saturate((1 - e) * 2.5);
+    if (a <= 0) return 0;
+    float3 col = kind < 0.5 ? float3(0.75, 0.67, 0.52) :
+                 kind < 1.5 ? lerp(lerp(float3(0.35, 0.5, 0.15), float3(0.75, 0.45, 0.12), h.z), float3(0.55, 0.3, 0.1), h.y * 0.5) :
+                 kind < 2.5 ? lerp(float3(1, 0.75, 0.85), float3(1, 0.95, 0.97), h.z) : float3(0.95, 0.97, 1);
+    return float4(col, a * (kind < 0.5 ? 0.5 : 1));
+}
+float3 WindOver(float3 c, float2 uv, float sceneDist, float3 dir, float sky)
+{
+    if (Wd.x < 0.5) return c;
+    float layers[7] = { 0.8, 1.5, 2.5, 4.0, 6.5, 10.0, 16.0 };
+    float3 light = 0.45 + sky * 0.8;
+    [loop] for (int i = 6; i >= 0; i--)
+    {
+        float dl = layers[i];
+        if (dl >= sceneDist) continue;
+        float4 p = WindLayer(Cam.xyz + dir * dl, dir, dl, i);
+        c = lerp(c, p.rgb * light, p.a);
+    }
+    // blowing dust: drifting haze low down
+    if (Wd2.x > 0)
+    {
+        float far = min(sceneDist, 40);
+        float3 m = Cam.xyz + dir * far * 0.5;
+        float2 q = m.xz * 0.12 - Wd2.zw * Cam.w * 0.12;
+        float n = Noise2(q) * 0.6 + Noise2(q * 2.7 + 5.1) * 0.4;
+        float low = saturate(1 - (m.y - Cam.y + 1.5) / 3);
+        float amount = Wd2.x * n * low * (1 - exp(-far * 0.08));
+        c = lerp(c, float3(0.72, 0.65, 0.52) * (0.5 + sky * 0.7), saturate(amount * 0.6));
+    }
+    return c;
+}
+
+// ---- Heat wave: the picture bent by air rising off hot ground (more far away and low down)
+float2 HeatShift(float2 uv, float dist)
+{
+    if (Ht.x <= 0) return float2(0, 0);
+    float t = Cam.w;
+    float far = saturate((dist - 3) / 50) + (dist > 5000 ? 0.4 : 0);
+    float low = saturate(uv.y * 1.2);
+    float2 q = float2(uv.x * 90, uv.y * 40 + t * 1.6);
+    float2 n = float2(Noise2(q) - 0.5, Noise2(q * 1.7 + 13.1 + float2(0, t * 0.8)) - 0.5);
+    return n * Ht.x * 0.004 * far * (0.4 + low);
+}
+float3 HeatOver(float3 c, float sceneDist, float sky)
+{
+    if (Ht.z <= 0 && Ht.w <= 0) return c;
+    float haze = (1 - exp(-min(sceneDist, 400) * 0.006 * Ht.z)) * 0.7;
+    c = lerp(c, float3(0.95, 0.88, 0.75) * (0.55 + sky * 0.6), haze);
+    c *= lerp(float3(1, 1, 1), float3(1.08, 1.0, 0.86), Ht.w);
+    return c;
+}
+
 // The falling rain and the haze over the picture, up to what's this far away.
 float3 RainOver(float3 c, float2 uv, float sceneDist, float2 px)
 {
@@ -761,6 +850,26 @@ float4 PsShadow(float4 pos : SV_Position) : SV_Target0
     return float4(shadow, 0, 0, 1);
 }
 
+// Where the horizon is on the picture (straight out from the camera, level).
+float HorizonY()
+{
+    float3 f = normalize(WorldAt(float2(0.5, 0.5), 0.5) - Cam.xyz);
+    float3 flat = normalize(float3(f.x, 0, f.z) + 0.0001);
+    float2 m;
+    Project(Cam.xyz + flat * 1000, m);
+    return m.y;
+}
+// Everything in the air over the picture, up to what's this far away: rain, wind, heat haze.
+float3 Over(float3 c, float2 uv, float sceneDist, float2 px)
+{
+    float3 dir = normalize(WorldAt(uv, 0.5) - Cam.xyz);
+    float sky = Lum(Src.SampleLevel(Lin, float2(0.5, 0.1), 0).rgb);
+    c = RainOver(c, uv, sceneDist, px);
+    c = WindOver(c, uv, sceneDist, dir, sky);
+    c = HeatOver(c, sceneDist, sky);
+    return c;
+}
+
 // ---- 5. Into the picture: lit by the bounce, shaded by the occlusion and the contact shadows, the reflections over
 float4 PsComposite(float4 pos : SV_Position) : SV_Target0
 {
@@ -772,9 +881,12 @@ float4 PsComposite(float4 pos : SV_Position) : SV_Target0
         if (ld.w > 0)
             uv = uv - ld.xy * 0.03 * ld.w;
     }
-    float3 c = Src.SampleLevel(Lin, uv, 0).rgb;
     float d = RawDepth(uv);
-    if (IsSky(d)) return float4(RainOver(c, uv, 100000, pos.xy), 1);
+    float distHere = IsSky(d) ? 100000 : length(WorldAt(uv, d) - Cam.xyz);
+    uv += HeatShift(uv, distHere);
+    float3 c = Src.SampleLevel(Lin, uv, 0).rgb;
+    d = RawDepth(uv);
+    if (IsSky(d)) return float4(Over(c, uv, 100000, pos.xy), 1);
     float4 g = Rn4.z > 0.5 ? In2.SampleLevel(Lin, uv, 0) : float4(0, 0, 0, 1);
     float ao = lerp(1, g.a, saturate(Ao.x));
     // the surface's own colour (the picture with its light taken out, roughly) lit by what bounces onto it
@@ -833,8 +945,23 @@ float4 PsComposite(float4 pos : SV_Position) : SV_Target0
         // splashes where drops land on what faces up
         if (Rn2.y > 0 && up > 0 && open > 0 && dist < 25)
             c += Splashes(P, N) * up * Rn3.y * 0.35 * saturate(1.2 - dist / 25) * float3(0.85, 0.9, 0.95) * (0.5 + Lum(c));
-        c = RainOver(c, uv, dist, pos.xy);
     }
+    // a mirage: far flat ground showing the sky (as a hot road does), wavering
+    if (Ht.y > 0)
+    {
+        float3 P = WorldAt(uv, d);
+        float dist = length(P - Cam.xyz);
+        float3 N = NormalAt(uv, P);
+        float k = Ht.y * saturate((dist - 20) / 60) * smoothstep(0.85, 0.97, N.y);
+        if (k > 0.01)
+        {
+            // (what's as far above the horizon as this is below it: the sky over the far ground)
+            float wob = (Noise2(float2(uv.x * 60, Cam.w * 2)) - 0.5) * 0.004;
+            float3 skyc = Src.SampleLevel(Lin, float2(uv.x + wob, saturate(2 * HorizonY() - uv.y)), 0).rgb;
+            c = lerp(c, skyc, k * 0.6);
+        }
+    }
+    c = Over(c, uv, length(WorldAt(uv, d) - Cam.xyz), pos.xy);
     return float4(saturate(c), 1);
 }
 ";
