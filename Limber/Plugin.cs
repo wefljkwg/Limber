@@ -914,7 +914,10 @@ public sealed class Plugin : IDalamudPlugin
     {
         public string Name { get; set; } = "";
         public Limber.Rig.AppearanceData? Look { get; set; }
-        public float X { get; set; } = float.NaN, Y { get; set; }, Z { get; set; }, Rotation { get; set; }
+        public float X { get; set; } = float.NaN;
+        public float Y { get; set; }
+        public float Z { get; set; }
+        public float Rotation { get; set; }
         public Guid? Collection { get; set; }
         public string CollectionName { get; set; } = "";
     }
