@@ -214,6 +214,9 @@ public sealed class RigSettings
     /// <summary>Scene > Shaders: each character's shader looks, and saved ones.</summary>
     public List<Limber.Rig.ShaderLook> ShaderLooks { get; set; } = new();
     public List<Limber.Rig.ShaderPreset> ShaderPresets { get; set; } = new();
+    /// <summary>Scene > Screen shaders: the whole picture's look, and the looks saved.</summary>
+    public Limber.Gpu.ScreenFxSettings ScreenFx { get; set; } = new();
+    public List<Limber.Gpu.ScreenFxSettings> ScreenFxPresets { get; set; } = new();
     /// <summary>Favourites: list (housing, world, animations) -> the items' keys.</summary>
     public Dictionary<string, HashSet<string>> Favorites { get; set; } = new();
     /// <summary>The camera moved off its place: sideways (+ right), up, forward (metres, the way it looks).</summary>

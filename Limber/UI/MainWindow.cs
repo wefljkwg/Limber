@@ -46,6 +46,7 @@ public sealed class MainWindow : Window
     public ClimaxTab? ClimaxTab { get; set; }
     public SkinEffectsTab? SkinEffectsTab { get; set; }
     public ShadersTab? ShadersTab { get; set; }
+    public ScreenShadersTab? ScreenShadersTab { get; set; }
     public EngineLayerTab? EngineLayerTab { get; set; }
     public LimberPosesTab? LimberPosesTab { get; set; }
     public EntitiesTab? EntitiesTab { get; set; }
@@ -147,6 +148,7 @@ public sealed class MainWindow : Window
         new("climax", "Scene", "Climax", "Invisible emitters that shoot a thick, sticky liquid in spurts, from a character's bone or anywhere: it sticks to bodies, runs, drips and pools (adult characters).", () => ClimaxTab?.Draw(), () => ClimaxTab != null && Cfg.ShowClimaxTab),
         new("skin", "Scene", "Skin effects", "A wet, sweaty sheen (or wet up to a water line), a flush and wet eyes on a character, fading in and out (adult characters).", () => SkinEffectsTab?.Draw(), () => SkinEffectsTab != null),
         new("shaders", "Scene", "Shaders", "Change a character's materials (colour, brightness, glow) and draw effects on them (light, rim, outline, see through walls): that character only, with presets.", () => ShadersTab?.Draw(), () => ShadersTab != null),
+        new("screen", "Scene", "Screen shaders", "The whole picture's look, like GPosers' ReShade presets: colour grading, bloom, depth of field, ambient occlusion, vignette, grain, letterbox, with ready-made looks.", () => ScreenShadersTab?.Draw(), () => ScreenShadersTab != null),
         new("renderer", "Scene", "Renderer", "Extra models and bones drawn on the character.", () => _rendererTab.Draw()),
 
         new("link", "Koikatsu", "Koikatsu link", "Pose FFXIV characters live from Koikatsu / KoiPose.", DrawKoikatsuPage),

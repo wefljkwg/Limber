@@ -50,6 +50,8 @@ public static unsafe class ResearchConsole
     public static Func<string[], string>? Actor;
     /// <summary>"prop ...": housing props placed (place NAME, list, clear) for tests; set by the plugin.</summary>
     public static Func<string[], string>? Prop;
+    /// <summary>"screen ...": the screen shaders (look NAME, on, off, and what they drew); set by the plugin.</summary>
+    public static Func<string[], string>? Screen;
     /// <summary>"page ID": the window opened on that page ("page" alone: closed), set by the plugin.</summary>
     public static Action<string>? Page;
     public static string Folder => Dir;
@@ -614,6 +616,16 @@ public static unsafe class ResearchConsole
             case "page":
                 Page?.Invoke(parts.Length > 1 ? parts[1] : "");
                 Out(parts.Length > 1 ? $"  the window, on \"{parts[1]}\"" : "  the window closed");
+                return false;
+            case "screen":
+                try
+                {
+                    Out(Screen?.Invoke(parts.Skip(1).ToArray()) ?? "  not ready");
+                }
+                catch(Exception e)
+                {
+                    Out("  " + e.Message);
+                }
                 return false;
             case "prop":
                 try

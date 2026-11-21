@@ -439,6 +439,9 @@ public sealed class Plugin : IDalamudPlugin
             _mainWindow.ClimaxTab = new ClimaxTab(_climax, _selection, _config.Ik) { Housing = _housing };
             _mainWindow.SkinEffectsTab = new SkinEffectsTab(_selection, _config.Ik, _skinEffects);
             _mainWindow.ShadersTab = new ShadersTab(_selection, _config.Ik, _shaders);
+            _mainWindow.ScreenShadersTab = new ScreenShadersTab(_config.Ik);
+            Limber.Gpu.EffectRenderer.ScreenSettings = () => _config.Ik.ScreenFx;
+            Limber.Gpu.EffectRenderer.ScreenFocus = ScreenFocusPoint;
             _mainWindow.EngineLayerTab = new EngineLayerTab(_selection, _config.Ik, _engineLayer);
             _mainWindow.LimberAnimationsTab.BallThrob = _ballThrob;
             _mainWindow.LookAtTab = new LookAtTab(_selection, _config.Ik, _lookAt);
@@ -457,6 +460,27 @@ public sealed class Plugin : IDalamudPlugin
                 };
                 Limber.Gpu.ResearchConsole.Actor = args => ActorProbe(args);
                 Limber.Gpu.ResearchConsole.Prop = args => PropProbe(args);
+                Limber.Gpu.ResearchConsole.Screen = args =>
+                {
+                    var fx = _config.Ik.ScreenFx ??= new();
+                    string what = args.Length > 0 ? args[0].ToLowerInvariant() : "";
+                    string rest = string.Join(' ', args.Skip(1));
+                    if(what == "look")
+                    {
+                        var p = Limber.Gpu.ScreenFxSettings.BuiltIn().Concat(_config.Ik.ScreenFxPresets ?? new())
+                            .FirstOrDefault(x => x.Name.StartsWith(rest, StringComparison.OrdinalIgnoreCase));
+                        if(p == null)
+                            return "  looks: " + string.Join(", ", Limber.Gpu.ScreenFxSettings.BuiltIn().Select(x => x.Name));
+                        fx.TakeLook(p);
+                        fx.On = true;
+                        return $"  \"{p.Name}\" on";
+                    }
+                    if(what is "on" or "off")
+                        fx.On = what == "on";
+                    if(what == "retry")
+                        Limber.Gpu.EffectRenderer.ScreenRetry();
+                    return $"  {(fx.On ? "on" : "off")}{(fx.OnlyInGPose ? ", only in GPose" : "")}; drew: {Limber.Gpu.EffectRenderer.ScreenNote}{(Limber.Gpu.EffectRenderer.ScreenError.Length > 0 ? "; ERROR: " + Limber.Gpu.EffectRenderer.ScreenError : "")}";
+                };
                 Limber.Gpu.ResearchConsole.Minion = args => _followers?.Probe(args) ?? "  no followers";
                 Limber.Gpu.ResearchConsole.Shaders = args => Limber.Rig.ShaderProbe.Run(args, ObjectTable, _shaders);
                 Limber.Gpu.ResearchConsole.Clip = args =>
@@ -1220,6 +1244,7 @@ public sealed class Plugin : IDalamudPlugin
                 Limber.Gpu.GameLiquid.Render(_climax);
                 Limber.Gpu.SteamRenderer.Draw(_steam, _config.Ik.SteamHideBehind);
                 Limber.Gpu.EffectRenderer.Draw(Limber.Rig.Shaders.EffectTargets);
+                Limber.Gpu.EffectRenderer.DrawScreen();
                 Limber.Gpu.MonitorRenderer.Draw(_config.Ik.MonitorDelay);
                 Limber.Gpu.ResearchConsole.Frame();
                 Limber.Gpu.CollisionLab.Frame();
@@ -1455,6 +1480,23 @@ public sealed class Plugin : IDalamudPlugin
         _softBodyTesticles.Candidates = candidates;
         _softBodyButt.Candidates = candidates;
         _softBodyBelly.Candidates = candidates;
+    }
+
+    // Where the chosen character is, for the screen shaders' depth of field: the soft body's middle when it's there (the
+    // chest), else a little above where they stand.
+    private unsafe System.Numerics.Vector3? ScreenFocusPoint()
+    {
+        var actor = _selection.Actor;
+        if(!actor.IsSet)
+            return null;
+        var (centre, _, ticks) = Limber.Gpu.LiveRig.FleshWorld;
+        var obj = (FFXIVClientStructs.FFXIV.Client.Game.Object.GameObject*)actor.Address;
+        if(obj == null || obj->DrawObject == null)
+            return null;
+        var at = (System.Numerics.Vector3)obj->DrawObject->Object.Position;
+        if(Environment.TickCount64 - ticks < 1000 && System.Numerics.Vector3.Distance(centre, at) < 3f)
+            return centre + new System.Numerics.Vector3(0f, 0.15f, 0f);
+        return at + new System.Numerics.Vector3(0f, 1.3f * obj->DrawObject->Object.Scale.Y, 0f);
     }
 
     // The research console's "prop" command: housing props placed and removed, for tests (Shaders on props).

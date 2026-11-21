@@ -1,4 +1,4 @@
-using System;
+﻿using System;
 using System.Collections.Concurrent;
 using System.Collections.Generic;
 using System.Linq;
@@ -26,7 +26,7 @@ namespace Limber.Gpu;
 /// through walls. Direct3D 11 through the device's own tables; every piece of state it changes is put back. Everything
 /// stays in this game client.
 /// </summary>
-public static unsafe class EffectRenderer
+public static unsafe partial class EffectRenderer
 {
     // ---- Direct3D 11 (by vtable)
 
@@ -859,9 +859,9 @@ float4 PsOutline(float4 pos : SV_Position) : SV_Target0
         return obj;
     }
 
-    private static nint Compile(string entry, string target)
+    private static nint Compile(string entry, string target, string? source = null)
     {
-        var src = Encoding.ASCII.GetBytes(Hlsl);
+        var src = Encoding.ASCII.GetBytes(source ?? Hlsl);
         var name = Encoding.ASCII.GetBytes("LimberEffects\0");
         var e = Encoding.ASCII.GetBytes(entry + "\0");
         var t = Encoding.ASCII.GetBytes(target + "\0");
