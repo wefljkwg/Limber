@@ -266,6 +266,29 @@ public static unsafe class LiveRig
 
     /// <summary>The soft body on this character's own skin takes colliders on the breasts (the lattice's bones leave
     /// them to it).</summary>
+    // Which soft part with a soft body on its skin a lattice bone is on: 0 / 1 the left / right breast, 2 / 3 the
+    // left / right buttock (-1: none of them).
+    private static sbyte FleshSideOf(string bone)
+    {
+        if (bone.StartsWith(RigParts.Breasts.Prefix, StringComparison.Ordinal) && bone.Length > RigParts.Breasts.Prefix.Length)
+            return bone[RigParts.Breasts.Prefix.Length] == 'l' ? (sbyte)0 : bone[RigParts.Breasts.Prefix.Length] == 'r' ? (sbyte)1 : (sbyte)-1;
+        if (LiveSoftBody.FleshTune.Butt && bone.StartsWith(RigParts.Butt.Prefix, StringComparison.Ordinal) && bone.Length > RigParts.Butt.Prefix.Length)
+            return bone[RigParts.Butt.Prefix.Length] == 'l' ? (sbyte)2 : bone[RigParts.Butt.Prefix.Length] == 'r' ? (sbyte)3 : (sbyte)-1;
+        return -1;
+    }
+
+    // From how much of a vertex is each part's: the part and side it's most on, and how much it is that part's.
+    private static (sbyte Side, float Mask) FleshSideFrom(ReadOnlySpan<float> on)
+    {
+        float breasts = on[0] + on[1], butt = on[2] + on[3];
+        if (MathF.Max(breasts, butt) <= 0.02f)
+            return (-1, 0f);
+        return breasts >= butt ? (on[0] >= on[1] ? (sbyte)0 : (sbyte)1, MathF.Min(breasts, 1f)) : (on[2] >= on[3] ? (sbyte)2 : (sbyte)3, MathF.Min(butt, 1f));
+    }
+
+    /// <summary>The soft body on this character's skin has this part: 0 the breasts, 2 the butt (a side of it).</summary>
+    public static bool FleshHas(nint address, int side) => FleshOn(address) && People.TryGetValue(address, out var p) && p.Plan?.Flesh?.HasSide(side) == true;
+
     public static bool FleshOn(nint address) => LiveSoftBody.UsePhysics && Limber.Koi.Safety.AdultAllowed(address) && People.TryGetValue(address, out var p) && p.Plan?.Flesh != null;
 
     /// <summary>This character's breast skin in the world, as the soft body on it has it (null: none): where the body
@@ -1358,10 +1381,8 @@ public static unsafe class LiveRig
             var rskin = onLattice?.FirstOrDefault(k => k.Mesh == layout.Mesh);
             bool[]? latticeBone = rskin?.Bones.Select(RigParts.IsRigBone).ToArray();
             // (which breast each of its lattice bones is on: 0 left, 1 right, -1 not a breast's)
-            sbyte[]? breastBone = !isSkin ? null : rskin?.Bones.Select(boneName => boneName.StartsWith(RigParts.Breasts.Prefix + "l", StringComparison.Ordinal) ? (sbyte)0
-                : boneName.StartsWith(RigParts.Breasts.Prefix + "r", StringComparison.Ordinal) ? (sbyte)1 : (sbyte)-1).ToArray();
-            sbyte[]? ownBreast = !isSkin ? null : skin.Bones.Select(boneName => boneName.StartsWith(RigParts.Breasts.Prefix + "l", StringComparison.Ordinal) ? (sbyte)0
-                : boneName.StartsWith(RigParts.Breasts.Prefix + "r", StringComparison.Ordinal) ? (sbyte)1 : (sbyte)-1).ToArray();
+            sbyte[]? breastBone = !isSkin ? null : rskin?.Bones.Select(FleshSideOf).ToArray();
+            sbyte[]? ownBreast = !isSkin ? null : skin.Bones.Select(FleshSideOf).ToArray();
             if (ownBreast != null && !ownBreast.Any(x => x >= 0))
                 ownBreast = null;
             var fleshMask = new List<float>();
@@ -1460,19 +1481,18 @@ public static unsafe class LiveRig
                 void BulgeOnly()
                 {
                     // (a body already on the lattice, the rig mod's: its breasts' skin goes on for the soft body on it)
-                    float ownLeft = 0f, ownRight = 0f;
+                    Span<float> onPart = stackalloc float[4];
+                    onPart.Clear();
                     if (ownBreast != null)
                         for (int k = 0; k < skin.Slots; k++)
                         {
                             int ob = skin.Indices[v * skin.Stride + k];
                             if (skin.Weights[v * skin.Stride + k] <= 0f || ob >= ownBreast.Length || ownBreast[ob] < 0)
                                 continue;
-                            if (ownBreast[ob] == 0)
-                                ownLeft += skin.Weights[v * skin.Stride + k];
-                            else
-                                ownRight += skin.Weights[v * skin.Stride + k];
+                            onPart[ownBreast[ob]] += skin.Weights[v * skin.Stride + k];
                         }
-                    bool breastSkin = ownLeft + ownRight > 0.02f;
+                    var (ownSide, ownMask) = FleshSideFrom(onPart);
+                    bool breastSkin = ownSide >= 0;
                     if ((bulgeZone == null || !bulgeZone(p)) && !(press && isSkin) && !breastSkin)
                         return;
                     int b0 = slot.Count;
@@ -1502,8 +1522,8 @@ public static unsafe class LiveRig
                     follows.Add(0f);
                     sculptIndex.Add(sculptEntry);
                     shares.Add(0f);
-                    fleshMask.Add(MathF.Min(ownLeft + ownRight, 1f));
-                    fleshSide.Add(!breastSkin ? (sbyte)-1 : ownLeft >= ownRight ? (sbyte)0 : (sbyte)1);
+                    fleshMask.Add(ownMask);
+                    fleshSide.Add(ownSide);
                     normals.Add(layout.NormalAt >= 0 ? MdlRigger.ReadVector(original, layout.NormalAt + v * layout.NormalStride, layout.NormalType) : Vector3.Zero);
                     start.Add(b0);
                     mid.Add(slot.Count);
@@ -1630,7 +1650,8 @@ public static unsafe class LiveRig
                 sculptIndex.Add(sculptEntry);
                 shares.Add(lat);
                 {
-                    float onLeft = 0f, onRight = 0f;
+                    Span<float> onPart = stackalloc float[4];
+                    onPart.Clear();
                     if (breastBone != null && rskin != null && near < 0)
                         for (int k = 0; k < rskin.Slots; k++)
                         {
@@ -1638,13 +1659,11 @@ public static unsafe class LiveRig
                             int bone = rskin.Indices[v * rskin.Stride + k];
                             if (wk <= 0f || bone >= breastBone.Length || breastBone[bone] < 0)
                                 continue;
-                            if (breastBone[bone] == 0)
-                                onLeft += wk;
-                            else
-                                onRight += wk;
+                            onPart[breastBone[bone]] += wk;
                         }
-                    fleshMask.Add(MathF.Min(onLeft + onRight, 1f));
-                    fleshSide.Add(onLeft + onRight <= 0.02f ? (sbyte)-1 : onLeft >= onRight ? (sbyte)0 : (sbyte)1);
+                    var (fleshOn, fleshShare) = FleshSideFrom(onPart);
+                    fleshMask.Add(fleshShare);
+                    fleshSide.Add(fleshOn);
                 }
                 normals.Add(layout.NormalAt >= 0 ? MdlRigger.ReadVector(original, layout.NormalAt + v * layout.NormalStride, layout.NormalType) : Vector3.Zero);
                 start.Add(s0);

@@ -77,6 +77,7 @@ public static unsafe partial class LiveSoftBody
         public static float MaxDent = 0.08f;        // m: the furthest a collider pushes the root's flesh from where the body has it (where the root ends)
         public static float RootDent = 0.25f;       // ...and how much of that right at the chest
         public static float PushSlant = 1.5f;       // a push out of a collider is at most this many times as long as the flesh is deep in it (0: no limit)
+        public static bool Butt = true;             // the butt's skin gets the soft body too (set when the soft body is built)
         public static float OwnSideClear = 0.02f;   // m: how far past a collider's side a breast's middle must be to count as "its side"
 
         public static string Describe()
@@ -210,6 +211,8 @@ public static unsafe partial class LiveSoftBody
         public int Particles => _physics.Count;
         public string Weights => _physics.Weights;
         public string BulkNote => _physics.BulkNote;
+        /// <summary>It has flesh on this side (0 / 1 the breasts, 2 / 3 the butt).</summary>
+        public bool HasSide(int side) => _physics.HasSide(side) || _physics.HasSide(side ^ 1);
         public volatile int Touched;
         public volatile float Milliseconds;
         public volatile bool Active;

@@ -103,6 +103,7 @@ public static unsafe partial class LiveSoftBody
         /// <summary>(for the tests) How far up the breasts' bulk is (m, the higher side), how fast it's going up, and how big
         /// what's touching them is (litres).</summary>
         public float BulkUp => MathF.Max(_bulk[0].Y, _bulk[1].Y);
+        public bool HasSide(int side) => side >= 0 && side < Sides && _litres[side] > 0f;
         public Vector3 Bulk(int side) => side >= 0 && side < Sides ? _bulk[side] : Vector3.Zero;
         public float BulkSpeed => MathF.Abs(_bulkVelocity[0].Y) > MathF.Abs(_bulkVelocity[1].Y) ? _bulkVelocity[0].Y : _bulkVelocity[1].Y;
         public float Touching => MathF.Max(_objectLitres[0], _objectLitres[1]);
@@ -1194,6 +1195,9 @@ public static unsafe partial class LiveSoftBody
         {
             float margin = Skin * 0.5f;
             float litresLeft = 0f, litresRight = 0f;
+            Span<int> touchesSide = stackalloc int[Sides];
+            Span<float> litresSide = stackalloc float[Sides];
+            litresSide.Clear();
             for (int k = 0; k < colliders.Length; k++)
             {
                 var shape = colliders[k];
@@ -1210,6 +1214,7 @@ public static unsafe partial class LiveSoftBody
                 Shape last = default;
                 bool moved = carry > 0f && _lastShape.TryGetValue(ids[k], out last) && last.Box == shape.Box;
                 int touchesLeft = 0, touchesRight = 0;
+                touchesSide.Clear();
                 for (int i = 0; i < _n; i++)
                 {
                     var x = _x[i];
@@ -1333,6 +1338,8 @@ public static unsafe partial class LiveSoftBody
                                 _x[i] = _target[i] + from * (most / MathF.Sqrt(far2));
                         }
                         _touch[i] = true;
+                        if (_side[i] < Sides)
+                            touchesSide[_side[i]]++;
                         if (_side[i] == 0)
                             touchesLeft++;
                         else if (_side[i] == 1)
@@ -1376,9 +1383,15 @@ public static unsafe partial class LiveSoftBody
                     litresLeft += Litres(shape);
                 if (touchesRight >= 3)
                     litresRight += Litres(shape);
+                // (the other soft parts, the butt: each side by itself)
+                for (int side = 2; side < Sides; side++)
+                    if (touchesSide[side] >= 3)
+                        litresSide[side] += Litres(shape);
             }
             _objectLitres[0] = MathF.Max(_objectLitres[0], litresLeft);
             _objectLitres[1] = MathF.Max(_objectLitres[1], litresRight);
+            for (int side = 2; side < Sides; side++)
+                _objectLitres[side] = MathF.Max(_objectLitres[side], litresSide[side]);
         }
 
         // How big what's touching is (litres): a capsule's own volume; a box's (a board, a table: as good as immovable).
