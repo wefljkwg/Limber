@@ -350,7 +350,7 @@ public sealed unsafe class Shaders : IDisposable
             sb.AppendLine($"    {at.Index} {copy.Name} {copy.Part,-4} {at.Path} <- {from} [{copy.Real}]{(same ? "" : "  STALE: now " + (System.IO.Path.IsPathRooted(real) ? Short(real) : "game " + real))}");
         }
         sb.Append($"  {stale} stale; {old} for looks no longer on");
-        sb.Append($"\n  effects: {EffectTargets.Count} characters, {Limber.Gpu.EffectRenderer.Views} views marked, {Limber.Gpu.EffectRenderer.Drawn} draws marked last frame, {Limber.Gpu.EffectRenderer.CachedTables} bone tables known, {Limber.Gpu.EffectRenderer.Rescans} found again; view check {(Limber.Gpu.EffectRenderer.CheckViews ? "on" : "OFF")}");
+        sb.Append($"\n  effects: {EffectTargets.Count} characters, {Limber.Gpu.EffectRenderer.Views} views marked, {Limber.Gpu.EffectRenderer.Drawn} draws marked last frame, {Limber.Gpu.EffectRenderer.CachedTables} bone tables known, {Limber.Gpu.EffectRenderer.Rescans} found again; view check {(Limber.Gpu.EffectRenderer.CheckViews ? "on" : "OFF")}{(Limber.Gpu.EffectRenderer.Error.Length > 0 ? "; ERROR: " + Limber.Gpu.EffectRenderer.Error : "")}");
         long nowT = Environment.TickCount64;
         foreach (var (n, k) in _lastKeys)
             sb.Append($"\n  {n}: key held {nowT - k.Since} ms, applied {(_applied.TryGetValue(n, out var ap) ? (ap == k.Key ? "the same" : "another") : "none")}, key {(k.Key.Length == 0 ? "(none)" : k.Key)}");
