@@ -38,6 +38,19 @@ public static class ShaderProbe
                     return $"  check {(Shaders.CheckOn ? "on" : "OFF (as before the fix)")}";
                 case "spoil":
                     return $"  {Shaders.Spoil()} copies marked as made from another file";
+                case "resolve":
+                {
+                    var sb = new StringBuilder();
+                    void Try(string label, Func<string> f)
+                    {
+                        try { sb.AppendLine($"    {label}: {f()}"); }
+                        catch (Exception e) { sb.AppendLine($"    {label}: {e.GetType().Name}: {e.Message}"); }
+                    }
+                    Try("object (V5)", () => pi.GetIpcSubscriber<string, int, string>("Penumbra.ResolveGameObjectPath.V5").InvokeFunc(rest, index));
+                    Try("player (V5)", () => pi.GetIpcSubscriber<string, string>("Penumbra.ResolvePlayerPath.V5").InvokeFunc(rest));
+                    Try("default (V5)", () => pi.GetIpcSubscriber<string, string>("Penumbra.ResolveDefaultPath.V5").InvokeFunc(rest));
+                    return sb.ToString().TrimEnd();
+                }
                 case "redraw":
                     Appearance.RedrawNative(index);
                     return "  drawn again";
