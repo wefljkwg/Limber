@@ -662,6 +662,19 @@ public static unsafe class LiveMesh
     /// <summary>Frees a buffer made by <see cref="CreateCopy"/>.</summary>
     public static void Free(nint buffer) => Release(buffer);
 
+    /// <summary>
+    /// A reference of our own on a buffer we write (let go of with <see cref="Free"/>). A redraw or outfit change frees
+    /// the model, and the game lets go of its buffer: the copy put in its place by <see cref="Replace"/>, or its own.
+    /// The pointer where the game read it can still be there a moment after (freed memory isn't cleared), so the
+    /// "still holds" check passed and a write went to a buffer that no longer existed: the game crashed. Held, it lives
+    /// until we let go, and a late write lands in a buffer no one draws.
+    /// </summary>
+    public static void Hold(nint buffer)
+    {
+        if (buffer != 0)
+            ((delegate* unmanaged[Stdcall]<nint, uint>)Vtable(buffer, 1))(buffer);
+    }
+
     /// <summary>The bytes are committed, readable memory (any thread).</summary>
     public static bool IsReadable(nint address, int length) => Readable(address, length);
 

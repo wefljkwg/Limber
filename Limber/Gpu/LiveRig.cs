@@ -1,4 +1,4 @@
-using System;
+﻿using System;
 using System.Collections.Concurrent;
 using System.Collections.Generic;
 using System.Linq;
@@ -2434,6 +2434,7 @@ public static unsafe class LiveRig
                 {
                     // Reloaded (an outfit change, a redraw): found again later.
                     Targets.Remove(file);
+                    LetGo(target);
                     Fails[file] = Fails.GetValueOrDefault(file) + 1;
                     NextTry[file] = now + 1000L * Math.Min(Fails[file], 6);
                     continue;
@@ -2706,6 +2707,8 @@ public static unsafe class LiveRig
                 if (replacement == 0)
                     continue;
             }
+            // (held while we write it; let go of when it's dropped: see LiveMesh.Hold)
+            LiveMesh.Hold(replacement != 0 ? replacement : found.Buffer);
             return new Target
             {
                 File = file, Owner = owner, Found = found, Replacement = replacement, Model = model, Work = (byte[])model.Base.Clone(),
@@ -2729,7 +2732,12 @@ public static unsafe class LiveRig
         {
             // the model is gone already
         }
+        LetGo(target);
     }
+
+    // Our own reference on a target's buffer let go of (a moment later, once draws already recorded have run).
+    private static void LetGo(Target target)
+        => ToFree.Add((target.Replacement != 0 ? target.Replacement : target.Found.Buffer, Environment.TickCount64));
 
     /// <summary>Every model back as its file has it, and the live rig's bones gone.</summary>
     public static void Stop()
@@ -2740,6 +2748,10 @@ public static unsafe class LiveRig
         NextCopy.Clear();
         foreach (var file in Targets.Keys.ToList())
             Drop(file);
+        // (our references let go of now: nothing of ours is drawn any more)
+        foreach (var (buffer, _) in ToFree)
+            LiveMesh.Free(buffer);
+        ToFree.Clear();
         Searches.Clear();
         NextTry.Clear();
         Fails.Clear();
