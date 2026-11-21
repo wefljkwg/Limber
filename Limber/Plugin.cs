@@ -448,7 +448,7 @@ public sealed class Plugin : IDalamudPlugin
                 var r = _config.Ik.RayFx;
                 if(r == null || !r.Wet)
                     return null;
-                return new Limber.Rig.Shaders.WetRequest(r.WetEveryone, _selection.Actor.IsSet ? _selection.Actor.Name ?? "" : "", r.WetSweat ? 1f : 0f,
+                return new Limber.Rig.Shaders.WetRequest(r.WetEveryone, _selection.Actor.IsSet && !string.IsNullOrEmpty(_selection.Actor.Name) ? _selection.Actor.Name! : ObjectTable.LocalPlayer?.Name.TextValue ?? "", r.WetSweat ? 1f : 0f,
                     r.WetDrops, r.WetGloss, r.WetDarken, r.WetDropSize);
             };
             Limber.Gpu.EffectRenderer.ScreenSettings = () => _config.Ik.ScreenFx;
