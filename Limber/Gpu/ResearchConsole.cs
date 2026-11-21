@@ -54,6 +54,7 @@ public static unsafe class ResearchConsole
     private static int _poll;
     private static readonly Queue<string> Pending = new();
     private static int _waitFrames;
+    private static long _waitUntil;   // "secs N": real time
     private static bool _clearsAsked;
     private static bool _cbAsked;
     private static bool _labAsked;
@@ -188,13 +189,15 @@ public static unsafe class ResearchConsole
                 _clearsAsked = false;
                 Out(ViewExperiment.TakeRecord());
             }
+            if(_waitUntil > Environment.TickCount64)
+                return;
             if(_waitFrames > 0)
             {
                 _waitFrames--;
                 return;
             }
             // a few commands a frame (a picture read back counts as the frame's work)
-            for(int i = 0; i < 8 && Pending.Count > 0 && _waitFrames == 0 && !_clearsAsked; i++)
+            for(int i = 0; i < 8 && Pending.Count > 0 && _waitFrames == 0 && _waitUntil <= Environment.TickCount64 && !_clearsAsked; i++)
             {
                 var line = Pending.Dequeue();
                 Out($"> {line}");
@@ -528,6 +531,9 @@ public static unsafe class ResearchConsole
                 return false;
             case "wait":
                 _waitFrames = (int)Number(Arg(1));
+                return false;
+            case "secs":
+                _waitUntil = Environment.TickCount64 + (long)(Number(Arg(1)) * 1000);
                 return false;
             case "snap":
             {
