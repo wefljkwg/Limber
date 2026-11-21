@@ -1650,6 +1650,16 @@ public sealed class Plugin : IDalamudPlugin
                 return Info((a[1] == "last" ? (_spawner.Made.Count > 0 ? _spawner.Made.Max() : (ushort)0) : ushort.Parse(a[1])));
             case "despawn":
                 return _spawner.Despawn((a[1] == "last" ? (_spawner.Made.Count > 0 ? _spawner.Made.Max() : (ushort)0) : ushort.Parse(a[1]))) ? "  removed" : "  not one of Limber's";
+            case "select":
+            {
+                // actor select INDEX: chosen at the top of the window (0: you)
+                ushort index = a.Length > 1 ? ushort.Parse(a[1]) : (ushort)0;
+                var o = ObjectTable[index];
+                if(o == null)
+                    return "  not there";
+                _selection.Select(Limber.UI.ActorRef.From(o));
+                return $"  {o.Name.TextValue} chosen";
+            }
             case "gpose":
                 unsafe
                 {
