@@ -173,8 +173,13 @@ public sealed unsafe class Shaders : IDisposable
 
     // ---- Framework thread
 
+    public int UpdateCount;
+    private long _lastUpdate;
+
     public void Update(bool here)
     {
+        UpdateCount++;
+        _lastUpdate = Environment.TickCount64;
         var looks = _looks() ?? new();
         var byName = new Dictionary<string, ShaderLook[]>(StringComparer.OrdinalIgnoreCase);
         // (drawn effects only: no material copies, no redraw)
@@ -298,6 +303,10 @@ public sealed unsafe class Shaders : IDisposable
         }
         sb.Append($"  {stale} stale; {old} for looks no longer on");
         sb.Append($"\n  effects: {EffectTargets.Count} characters, {Limber.Gpu.EffectRenderer.Views} views marked, {Limber.Gpu.EffectRenderer.Drawn} draws marked last frame, {Limber.Gpu.EffectRenderer.CachedTables} bone tables known, {Limber.Gpu.EffectRenderer.Rescans} found again; view check {(Limber.Gpu.EffectRenderer.CheckViews ? "on" : "OFF")}");
+        long nowT = Environment.TickCount64;
+        foreach (var (n, k) in _lastKeys)
+            sb.Append($"\n  {n}: key held {nowT - k.Since} ms, applied {(_applied.TryGetValue(n, out var ap) ? (ap == k.Key ? "the same" : "another") : "none")}, key {(k.Key.Length == 0 ? "(none)" : k.Key)}");
+        sb.Append($"\n  updates {UpdateCount}, last {nowT - _lastUpdate} ms ago");
         foreach (var line in Appearance.RedrawLog.ToArray())
             sb.Append("\n  redraw " + line);
         return sb.ToString();
