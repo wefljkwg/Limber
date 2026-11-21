@@ -277,7 +277,7 @@ public static unsafe class LiveRig
     public static (Vector3 Centre, float Radius, long Ticks) FleshWorld;
 
     private static readonly object FleshCheckLock = new();
-    private static int _checkCount, _checkBones, _checkNew;
+    private static int _checkCount, _checkBones, _checkNew, _checkSeen;
     private static Vector3 _checkAsked, _checkDrawn;
     private static float _checkWeights, _checkError;
 
@@ -287,11 +287,15 @@ public static unsafe class LiveRig
         lock (FleshCheckLock)
         {
             if (_checkCount == 0)
-                return "no breast vertices written since last asked";
+            {
+                string none = $"no moved vertices written since last asked ({_checkSeen} moved by the soft body came by)";
+                _checkSeen = 0;
+                return none;
+            }
             float n = _checkCount;
-            string s = $"{_checkCount} vertex writes: asked ({_checkAsked.X / n * 1000f:0} {_checkAsked.Y / n * 1000f:0} {_checkAsked.Z / n * 1000f:0}) mm on average, drawn by their own bones "
+            string s = $"{_checkSeen} came by, {_checkCount} vertex writes: asked ({_checkAsked.X / n * 1000f:0} {_checkAsked.Y / n * 1000f:0} {_checkAsked.Z / n * 1000f:0}) mm on average, drawn by their own bones "
                 + $"({_checkDrawn.X / n * 1000f:0} {_checkDrawn.Y / n * 1000f:0} {_checkDrawn.Z / n * 1000f:0}), furthest apart {_checkError * 1000f:0.0} mm; own weights sum {_checkWeights / n:0.00} over {_checkBones / n:0.0} bones, {_checkNew / n:0.0} new weights";
-            _checkCount = _checkBones = _checkNew = 0;
+            _checkCount = _checkBones = _checkNew = _checkSeen = 0;
             _checkAsked = _checkDrawn = Vector3.Zero;
             _checkWeights = _checkError = 0f;
             return s;
@@ -2819,6 +2823,8 @@ public static unsafe class LiveRig
             }
             // Back through its own bones (their turn and size): where its rest spot must be.
             Matrix4x4 back;
+            if (LiveSoftBody.FleshRecording && flesh != null && i < flesh.Length && flesh[i].LengthSquared() > 1e-8f)
+                System.Threading.Interlocked.Increment(ref _checkSeen);
             if (b - a == 1 && mesh.Weight[a] > 0.995f)
             {
                 if (!hasInverse[mesh.Slot[a]])
@@ -2845,7 +2851,7 @@ public static unsafe class LiveRig
             var q = p + Vector3.TransformNormal(delta, back);
             // (measuring: is the soft body's move what the vertex's own bones then draw? where they put the moved rest
             // spot, against where they put the old one plus the move)
-            if (LiveSoftBody.FleshRecording && fleshHere && flesh != null && i < flesh.Length && mesh.FleshMask[i] > 0.5f)
+            if (LiveSoftBody.FleshRecording && flesh != null && i < flesh.Length && flesh[i].LengthSquared() > 1e-8f)
             {
                 var was = Vector3.Zero;
                 var now = Vector3.Zero;
