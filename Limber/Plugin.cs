@@ -1775,6 +1775,19 @@ public sealed class Plugin : IDalamudPlugin
             }
             case "list":
                 return string.Join("\n", _spawner.Made.Select(i => Info(i)).DefaultIfEmpty("  none"));
+            case "collider":
+            {
+                // actor collider NAME FIELD VALUE: one of a collider's settings (Y, MeshStrength, BoneCollision, ...)
+                var prop = (_config.Ik.Props ?? new()).FindLast(p => p.Name == a[1]);
+                if(prop == null)
+                    return $"  no collider named {a[1]}";
+                var pr = typeof(Limber.BodyRig.PropCollider).GetProperty(a[2]);
+                if(pr == null)
+                    return $"  no setting {a[2]}";
+                object v = pr.PropertyType == typeof(bool) ? bool.Parse(a[3]) : pr.PropertyType == typeof(float) ? float.Parse(a[3], System.Globalization.CultureInfo.InvariantCulture) : a[3];
+                pr.SetValue(prop, v);
+                return $"  {prop.Name}.{a[2]} = {pr.GetValue(prop)}";
+            }
             case "board":
             {
                 // actor board X Y Z WIDTH HEIGHT DEPTH [YAW°]: a box collider standing in the world (cm for the size),
