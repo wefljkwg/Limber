@@ -1,4 +1,4 @@
-using System;
+﻿using System;
 using System.Collections.Generic;
 using Dalamud.Game.ClientState.Objects.Types;
 using ClientObjectManager = FFXIVClientStructs.FFXIV.Client.Game.Object.ClientObjectManager;
@@ -67,6 +67,38 @@ public sealed unsafe class ActorSpawner : IDisposable
     /// object table slot, or -1.
     /// </summary>
     public int Spawn(ICharacter source, bool samePlace, AppearanceData? look = null) => Spawn(source, samePlace, look, helper: false, null);
+
+    /// <summary>
+    /// An actor put back after Limber was reloaded: its name, look, place and turn as they were (place NaN: a step in
+    /// front of <paramref name="source"/>). Returns its slot, or -1 (see LastError).
+    /// </summary>
+    public int SpawnRestored(ICharacter source, AppearanceData look, string name, System.Numerics.Vector3 position, float rotation)
+    {
+        int index = Spawn(source, float.IsNaN(position.X), look, helper: false, name);
+        if(index < 0)
+            return index;
+        var slot = (ushort)index;
+        // (its number again if it had one: "Limber Two" stays 2, so the next new actor doesn't get the same name)
+        for(int n = 1; n < 100; n++)
+            if(name == $"Limber {NumberWord(n)}")
+            {
+                _number[slot] = n;
+                break;
+            }
+        if(!float.IsNaN(position.X) && _clientSlot.TryGetValue(slot, out var cs))
+        {
+            var com = ClientObjectManager.Instance();
+            var obj = com != null ? (NativeObject*)com->GetObjectByIndex(cs) : null;
+            if(obj != null)
+            {
+                obj->DefaultPosition = position;
+                obj->Position = position;
+                obj->Rotation = rotation;
+                obj->DefaultRotation = rotation;
+            }
+        }
+        return index;
+    }
 
     /// <summary>A new actor (listed with the others) under this name (made unique if it's taken).</summary>
     public int SpawnNamed(ICharacter source, bool samePlace, string name) => Spawn(source, samePlace, null, helper: false, name);

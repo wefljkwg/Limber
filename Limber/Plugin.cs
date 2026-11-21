@@ -908,6 +908,135 @@ public sealed class Plugin : IDalamudPlugin
         _bodyShape.Targets = list.ToArray();
     }
 
+    // ---- Added actors kept through a reload of Limber: written as Limber unloads (name, look, place, turn, its own
+    // collection), put back when it's loaded again in the same zone within 10 minutes (and in GPose if they were).
+    private sealed class KeptActor
+    {
+        public string Name { get; set; } = "";
+        public Limber.Rig.AppearanceData? Look { get; set; }
+        public float X { get; set; } = float.NaN, Y { get; set; }, Z { get; set; }, Rotation { get; set; }
+        public Guid? Collection { get; set; }
+        public string CollectionName { get; set; } = "";
+    }
+    private sealed class KeptActors
+    {
+        public DateTime At { get; set; }
+        public uint Zone { get; set; }
+        public bool GPose { get; set; }
+        public System.Collections.Generic.List<KeptActor> Actors { get; set; } = new();
+    }
+    private static string KeptActorsPath => System.IO.Path.Combine(PluginInterface.ConfigDirectory.FullName, "actors-on-reload.json");
+    private int _restoreStage;                       // 0: not looked yet, 1: waiting to put them back, 2: done
+    private KeptActors? _toRestore;
+    private readonly System.Collections.Generic.List<(ushort Index, string Name, Guid Id, int Frames, int Tries)> _collectionLater = new();
+
+    private void SaveActorsForReload()
+    {
+        var kept = new KeptActors { At = DateTime.UtcNow, Zone = ClientState.TerritoryType, GPose = ClientState.IsGPosing };
+        foreach(var index in _spawner.Made)
+        {
+            var o = ObjectTable[index];
+            if(o == null)
+                continue;
+            var look = Limber.Rig.Appearance.Read(o.Address, index);
+            if(look == null)
+                continue;
+            Guid? collection = null;
+            if(_spawner.HasOwnIdentity(index))
+                try
+                {
+                    var r = PluginInterface.GetIpcSubscriber<int, (bool, bool, (Guid, string))>("Penumbra.GetCollectionForObject.V5").InvokeFunc(index);
+                    if(r.Item2)
+                        collection = r.Item3.Item1;
+                }
+                catch { }
+            kept.Actors.Add(new KeptActor { Name = o.Name.TextValue, Look = look, X = o.Position.X, Y = o.Position.Y, Z = o.Position.Z, Rotation = o.Rotation, Collection = collection });
+        }
+        if(kept.Actors.Count > 0)
+            System.IO.File.WriteAllText(KeptActorsPath, Newtonsoft.Json.JsonConvert.SerializeObject(kept, Newtonsoft.Json.Formatting.Indented));
+    }
+
+    private void RestoreActorsAfterReload()
+    {
+        if(_restoreStage == 0)
+        {
+            _restoreStage = 2;
+            try
+            {
+                if(System.IO.File.Exists(KeptActorsPath))
+                {
+                    var kept = Newtonsoft.Json.JsonConvert.DeserializeObject<KeptActors>(System.IO.File.ReadAllText(KeptActorsPath));
+                    System.IO.File.Delete(KeptActorsPath);
+                    if(kept != null && kept.Actors.Count > 0 && DateTime.UtcNow - kept.At < TimeSpan.FromMinutes(10))
+                    {
+                        _toRestore = kept;
+                        _restoreStage = 1;
+                    }
+                }
+            }
+            catch(Exception e)
+            {
+                Log.Debug(e, "Limber: actors kept through the reload");
+            }
+        }
+        if(_restoreStage == 1 && _toRestore != null)
+        {
+            var me = ObjectTable.LocalPlayer;
+            if(me == null)
+                return;
+            if((_toRestore.Zone != 0 && ClientState.TerritoryType != _toRestore.Zone) || (_toRestore.GPose && !ClientState.IsGPosing) || !_spawner.CanAdd)
+            {
+                _restoreStage = 2;
+                return;
+            }
+            System.Collections.Generic.Dictionary<Guid, string>? collections = null;
+            foreach(var a in _toRestore.Actors)
+            {
+                if(a.Look == null)
+                    continue;
+                int index = _spawner.SpawnRestored(me, a.Look, a.Name, new System.Numerics.Vector3(a.X, a.Y, a.Z), a.Rotation);
+                if(index < 0)
+                {
+                    Log.Information($"Limber: couldn't put {a.Name} back: {_spawner.LastError}");
+                    continue;
+                }
+                Guid? id = a.Collection;
+                if(id == null && a.CollectionName.Length > 0)
+                {
+                    try { collections ??= PluginInterface.GetIpcSubscriber<System.Collections.Generic.Dictionary<Guid, string>>("Penumbra.GetCollections.V5").InvokeFunc(); } catch { }
+                    var hit = collections?.FirstOrDefault(c => c.Value.Equals(a.CollectionName, StringComparison.OrdinalIgnoreCase)).Key;
+                    if(hit is { } g && g != Guid.Empty)
+                        id = g;
+                }
+                var name = ObjectTable[index]?.Name.TextValue ?? a.Name;
+                if(id != null)
+                    _collectionLater.Add(((ushort)index, name, id.Value, 30, 0));
+                Log.Information($"Limber: {name} put back after the reload (#{index})");
+            }
+            _toRestore = null;
+            _restoreStage = 2;
+        }
+        // (their collections once they're drawn)
+        for(int i = _collectionLater.Count - 1; i >= 0; i--)
+        {
+            var c = _collectionLater[i];
+            if(--c.Frames > 0)
+            {
+                _collectionLater[i] = c;
+                continue;
+            }
+            _collectionLater.RemoveAt(i);
+            var o = ObjectTable[c.Index];
+            if(o == null || _mainWindow.AppearanceTab == null || !_spawner.Made.Contains(c.Index))
+            {
+                if(c.Tries < 5)
+                    _collectionLater.Add((c.Index, c.Name, c.Id, 60, c.Tries + 1));
+                continue;
+            }
+            _mainWindow.AppearanceTab.SetCollectionForTest(new Limber.UI.ActorRef(o.Address, c.Index, c.Name), c.Id);
+        }
+    }
+
     private void OnFrameworkUpdate(IFramework framework)
     {
         try
@@ -923,6 +1052,7 @@ public sealed class Plugin : IDalamudPlugin
             _actors.CheckPriorityHook();
             perf.Mark("actor hook check");
             _spawner.Update();
+            RestoreActorsAfterReload();
             try
             {
                 Limber.Rig.LobbyWalk.Update(_config.PluginEnabled && _config.Ik.LobbyWalk, _config.Ik.LobbyCameraFollow, ClientState.IsLoggedIn, KeyState,
@@ -1748,6 +1878,7 @@ public sealed class Plugin : IDalamudPlugin
         Limber.Koi.Props.KoiPropRuntime.Stop();
         Limber.Koi.Props.KoiProps.Unregister();
         _retarget.Stop();
+        try { SaveActorsForReload(); } catch { }
         _spawner.Dispose();
         Framework.Update -= OnFrameworkUpdate;
         _dataset.Stop();
