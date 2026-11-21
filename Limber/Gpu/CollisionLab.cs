@@ -377,9 +377,10 @@ public static unsafe class CollisionLab
     internal static (Vector3[] AtRest, Vector3[] Now) Surfaces(SoftBody body, nint address)
     {
         // (the part's own points of the soft body on the skin, breasts or butt: the lattice's surface isn't where the skin is)
-        if((body.Part == RigParts.Breasts || body.Part == RigParts.Butt) && LiveRig.FleshSkin(address) is { } skin && skin.Rest.Length == skin.Now.Length)
+        int fleshPart = body.Part == RigParts.Breasts ? 0 : body.Part == RigParts.Butt ? 2 : body.Part == RigParts.Testicles ? 4 : body.Part == RigParts.Belly ? 6 : -1;
+        if(fleshPart >= 0 && LiveRig.FleshHas(address, fleshPart) && LiveRig.FleshSkin(address) is { } skin && skin.Rest.Length == skin.Now.Length)
         {
-            var (rest, now) = skin.Of(body.Part == RigParts.Breasts ? 0 : 2);
+            var (rest, now) = skin.Of(fleshPart);
             if(rest.Length >= 8)
                 return (rest, now);
         }
