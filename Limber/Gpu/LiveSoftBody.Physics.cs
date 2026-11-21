@@ -942,6 +942,13 @@ public static unsafe partial class LiveSoftBody
                                 want += Vector3.Normalize(toOther) * (_paizuri * FleshTune.PaizuriIn);
                         }
                         force = (want - _bulk[k]) * FleshTune.BulkFollow - _bulkVelocity[k] * FleshTune.BulkFollowDamp;
+                        // Held, but by nothing under it (a palm against its side, something between the two): lifted above
+                        // where it hangs it isn't taken down to its place by what holds it, it falls there under its own
+                        // weight, as it does let go of altogether. (Snapped down at 2 m/s the moment the hand under it
+                        // left: no fall, and nothing to land with.)
+                        bool propped = _asked![k * 6 + 2].Count >= Math.Max(3, (int)(touched[k] * FleshTune.CarryFew));
+                        if (!propped && _bulk[k].Y > 0f && FleshTune.Fall > 0f)
+                            force.Y = -FleshTune.Fall * Math.Clamp(_bulk[k].Y / 0.004f, 0f, 1f) - _bulkVelocity[k].Y * (FleshTune.BulkDamp / MathF.Sqrt(heft)) * 0.2f;
                     }
                     else
                     {
