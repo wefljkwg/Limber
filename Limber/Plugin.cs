@@ -566,13 +566,14 @@ public sealed class Plugin : IDalamudPlugin
                             timeline.Stop();
                             _config.Ik.TimelineIndex = at;
                             // (a hand that's keyed holds the turn it's keyed with: its goal's "lock rotation" is on)
-                            if (me != null)
-                                lock (_rigs.Sync)
-                                    foreach (var track in clip.Tracks)
-                                        if (track.Kind == "ik" && track.Character == me.Name.TextValue)
-                                            _rigs.GetOrCreateRig(me.Address, me.ObjectIndex, track.Character).GetOrAdd(track.Target).LockRotation = true;
+                            // (any character it names: the player, or an added actor such as "Limber Two")
+                            lock (_rigs.Sync)
+                                foreach (var track in clip.Tracks)
+                                    if (track.Kind == "ik" && ObjectTable.FirstOrDefault(o => o != null && o.Name.TextValue == track.Character) is { } who)
+                                        _rigs.GetOrCreateRig(who.Address, who.ObjectIndex, track.Character).GetOrAdd(track.Target).LockRotation = true;
                             timeline.Refresh();
-                            return $"  \"{clip.Name}\": {clip.Tracks.Count} tracks, {clip.Length:0.00} s (clip {at + 1} of {all.Count}; not saved until the settings are)";
+                            SaveConfig();
+                            return $"  \"{clip.Name}\": {clip.Tracks.Count} tracks, {clip.Length:0.00} s (clip {at + 1} of {all.Count}; saved)";
                         }
                         case "play":
                             timeline.Play();
@@ -1773,6 +1774,18 @@ public sealed class Plugin : IDalamudPlugin
             }
             case "list":
                 return string.Join("\n", _spawner.Made.Select(i => Info(i)).DefaultIfEmpty("  none"));
+            case "at":
+            {
+                // actor at INDEX X Y Z [FACING°]
+                ushort index = ushort.Parse(a[1]);
+                var o = ObjectTable[index];
+                if(o == null)
+                    return "  not there";
+                float F(int i) => float.Parse(a[i], System.Globalization.CultureInfo.InvariantCulture);
+                var to = new System.Numerics.Vector3(F(2), F(3), F(4));
+                float facing = a.Length > 5 ? F(5) * MathF.PI / 180f : o.Rotation;
+                return _spawner.Place(index, to, facing) ? Info(index) : "  not an actor Limber added";
+            }
             case "coll":
             {
                 // actor coll INDEX NAME|default

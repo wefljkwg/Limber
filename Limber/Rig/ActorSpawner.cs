@@ -85,19 +85,30 @@ public sealed unsafe class ActorSpawner : IDisposable
                 _number[slot] = n;
                 break;
             }
-        if(!float.IsNaN(position.X) && _clientSlot.TryGetValue(slot, out var cs))
-        {
-            var com = ClientObjectManager.Instance();
-            var obj = com != null ? (NativeObject*)com->GetObjectByIndex(cs) : null;
-            if(obj != null)
-            {
-                obj->DefaultPosition = position;
-                obj->Position = position;
-                obj->Rotation = rotation;
-                obj->DefaultRotation = rotation;
-            }
-        }
+        if(!float.IsNaN(position.X))
+            Place(slot, position, rotation);
         return index;
+    }
+
+    /// <summary>Moves an actor Limber added to this place and turn.</summary>
+    public bool Place(ushort index, System.Numerics.Vector3 position, float rotation)
+    {
+        if(!_made.Contains(index) || !_clientSlot.TryGetValue(index, out var cs))
+            return false;
+        var com = ClientObjectManager.Instance();
+        var obj = com != null ? (NativeObject*)com->GetObjectByIndex(cs) : null;
+        if(obj == null)
+            return false;
+        obj->DefaultPosition = position;
+        obj->Position = position;
+        obj->Rotation = rotation;
+        obj->DefaultRotation = rotation;
+        if(obj->DrawObject != null)
+        {
+            obj->DrawObject->Object.Position = position;
+            obj->DrawObject->Object.Rotation = System.Numerics.Quaternion.CreateFromAxisAngle(System.Numerics.Vector3.UnitY, rotation);
+        }
+        return true;
     }
 
     /// <summary>A new actor (listed with the others) under this name (made unique if it's taken).</summary>
