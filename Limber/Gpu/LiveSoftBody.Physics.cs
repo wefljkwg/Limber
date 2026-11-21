@@ -848,8 +848,8 @@ public static unsafe partial class LiveSoftBody
                         float carry = MathF.Pow(Math.Clamp(against, 0f, 1f), MathF.Max(FleshTune.CarryPower, 0.1f));
                         // (the least whole move that gives every contact what it asks along its own direction)
                         float ridge = weight[k] * 0.03f + 1e-9f;
-                        var m = new Matrix4x4(sxx[k] + ridge, sxy[k], sxz[k], 0f, sxy[k], syy[k] + ridge, syz[k], 0f, sxz[k], syz[k], szz[k] + ridge, 0f, 0f, 0f, 0f, 1f);
-                        var want = Matrix4x4.Invert(m, out var inverse) ? Vector3.Transform(held[k], inverse) * carry : held[k] / weight[k] * carry;
+                        var asked = new Matrix4x4(sxx[k] + ridge, sxy[k], sxz[k], 0f, sxy[k], syy[k] + ridge, syz[k], 0f, sxz[k], syz[k], szz[k] + ridge, 0f, 0f, 0f, 0f, 1f);
+                        var want = Matrix4x4.Invert(asked, out var inverse) ? Vector3.Transform(held[k], inverse) * carry : held[k] / weight[k] * carry;
                         if (!MathUtil.IsFinite(want))
                             want = Vector3.Zero;
                         // Held up, it settles onto what holds it under its own weight (the heavier, the more): it
