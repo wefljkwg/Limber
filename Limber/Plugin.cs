@@ -449,6 +449,7 @@ public sealed class Plugin : IDalamudPlugin
             _timeline.SetLimberAnimation = (n, k, on, address, index) => limberAnimations.SetOn(n, k, on, new ActorRef(address, index, n));
             _mainWindow.TimelineTab = new TimelineTab(_selection, _config.Ik, _timeline);
             _mainWindow.AppearanceTab = new AppearanceTab(_selection, _config.Ik);
+            _mainWindow.SkyTab = new SkyTab();
             _mainWindow.CameraTab = new CameraTab(_config.Ik) { CharacterYaw = () => _selection.Actor.IsSet && ObjectTable[_selection.Actor.ObjectIndex] is { } o ? (float?)o.Rotation : null };
             _mainWindow.VoiceTab = new VoiceTab(_selection);
             _mainWindow.GlobalPresetsTab = new GlobalPresetsTab(_selection, _config.Ik, _globalPresets!);
@@ -1205,6 +1206,7 @@ public sealed class Plugin : IDalamudPlugin
         {
             var ik = _config.Ik;
             const float deg = MathF.PI / 180f;
+            SkyControl.Update(_config.PluginEnabled);
             // (unlocked while dataset pictures are taken too: close-ups need the camera nearer than the game allows)
             CameraControl.Update(on && (ik.CameraUnlock || _dataset.Running), new CameraControl.CameraLimits(
                 Math.Clamp(ik.CameraMinDistance, 0.05f, 10f), Math.Clamp(ik.CameraMaxDistance, 5f, 500f),
@@ -1357,6 +1359,7 @@ public sealed class Plugin : IDalamudPlugin
         PluginInterface.UiBuilder.Draw -= OnDraw;
         try { _hook.Running = () => false; } catch { } // (no more bone stages either)
         CameraControl.Dispose();
+        SkyControl.Dispose();
         try { VoiceSwitcher.ResetAll(); } catch { }
         try { _engineLayer.Detach(); } catch { } // (off the character's animation list before Limber goes)
         try { _shaders.Dispose(); } catch { } // (everyone with a shader look drawn again without it)

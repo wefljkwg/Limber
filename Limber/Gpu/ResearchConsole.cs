@@ -649,6 +649,19 @@ public static unsafe class ResearchConsole
             case "build":
                 Out(StartBuild());
                 return true;
+            case "sky":
+            {
+                // sky | sky time HOURS [freeze] | sky weather ID | sky off
+                string what = parts.Length > 1 ? parts[1].ToLowerInvariant() : "";
+                if(what == "time")
+                    Limber.Rig.SkyControl.SetTime(float.Parse(Arg(2), CultureInfo.InvariantCulture), parts.Length > 3 && parts[3].ToLowerInvariant() == "freeze");
+                else if(what == "weather")
+                    Limber.Rig.SkyControl.SetWeather((byte)Number(Arg(2)));
+                else if(what == "off")
+                    Limber.Rig.SkyControl.Off();
+                Out(Limber.Rig.SkyControl.Describe());
+                return false;
+            }
             case "session":
                 if(parts.Length > 1 && parts[1].ToLowerInvariant() == "end")
                 {
