@@ -187,7 +187,7 @@ public static unsafe class EffectRenderer
         public Vector4 Outline;  // rgb, width (pixels)
         public Vector4 Misc;     // rim tightness, pulse (per second), see through walls, 0
         public Vector4 Extra;    // pixelate (block size, pixels), Game Boy colours, first material effect, how many
-        public Vector4 Origin;   // the character's position (patterns stay on them as they move)
+        public Vector4 Origin;   // the character's position (patterns stay on them as they move); w: roundness (metres)
     }
 
     [StructLayout(LayoutKind.Sequential)]
@@ -264,6 +264,47 @@ float3 WorldAt(int2 p)
     return w.xyz / w.w;
 }
 
+// Which way the surface faces at a pixel, from the depth. One pixel each way (the smaller step, so edges don't smear)
+// shows every triangle flat: the body looked polygonal under anything shaded by it. With roundness (a distance, metres)
+// it's also measured across that far, on two rings and two pairs of directions, so the facets average out into the
+// curve; points off this look, or far from this one in depth (another part in front or behind), are left out.
+float3 SurfaceNormal(int2 p, float3 c0, float3 v, float roundness, int look)
+{
+    float3 xl = c0 - WorldAt(p - int2(1, 0)), xr = WorldAt(p + int2(1, 0)) - c0;
+    float3 yu = c0 - WorldAt(p - int2(0, 1)), yd = WorldAt(p + int2(0, 1)) - c0;
+    float3 dx = dot(xl, xl) < dot(xr, xr) ? xl : xr;
+    float3 dy = dot(yu, yu) < dot(yd, yd) ? yu : yd;
+    float3 n = normalize(cross(dx, dy));
+    if (dot(n, v) < 0) n = -n;
+    if (roundness <= 0) return n;
+    float pix = max(sqrt(min(dot(dx, dx), dot(dy, dy))), 1e-5);
+    float r = clamp(roundness / pix, 1.5, 48);
+    float reach = roundness * 2.5 + pix * 3;
+    float3 acc = n * 0.25;
+    [unroll] for (int ring = 0; ring < 2; ring++)
+        [unroll] for (int rot = 0; rot < 2; rot++)
+        {
+            float s = ring == 0 ? 0.5 : 1;
+            float2 a = rot == 0 ? float2(1, 0) : float2(0.7071, 0.7071);
+            float2 b = rot == 0 ? float2(0, 1) : float2(-0.7071, 0.7071);
+            int2 oa = (int2)round(a * r * s), ob = (int2)round(b * r * s);
+            float3 wa = WorldAt(p + oa), wma = WorldAt(p - oa), wb = WorldAt(p + ob), wmb = WorldAt(p - ob);
+            bool ga = VisibleLook(p + oa) == look && length(wa - c0) < reach;
+            bool gma = VisibleLook(p - oa) == look && length(wma - c0) < reach;
+            bool gb = VisibleLook(p + ob) == look && length(wb - c0) < reach;
+            bool gmb = VisibleLook(p - ob) == look && length(wmb - c0) < reach;
+            float3 ex = ga && gma ? wa - wma : ga ? wa - c0 : gma ? c0 - wma : float3(0, 0, 0);
+            float3 ey = gb && gmb ? wb - wmb : gb ? wb - c0 : gmb ? c0 - wmb : float3(0, 0, 0);
+            if (dot(ex, ex) > 0 && dot(ey, ey) > 0)
+            {
+                float3 m = normalize(cross(ex, ey));
+                if (dot(m, v) < 0) m = -m;
+                acc += m * s;
+            }
+        }
+    return normalize(acc);
+}
+
 float4 PsLight(float4 pos : SV_Position) : SV_Target0
 {
     float2 uv = pos.xy * Screen.zw;
@@ -279,12 +320,8 @@ float4 PsLight(float4 pos : SV_Position) : SV_Target0
         {
             // the surface's direction, from the depth (the smaller step each way, so edges don't smear)
             float3 c0 = WorldAt(p);
-            float3 xl = c0 - WorldAt(p - int2(1, 0)), xr = WorldAt(p + int2(1, 0)) - c0;
-            float3 yu = c0 - WorldAt(p - int2(0, 1)), yd = WorldAt(p + int2(0, 1)) - c0;
-            float3 dx = dot(xl, xl) < dot(xr, xr) ? xl : xr;
-            float3 dy = dot(yu, yu) < dot(yd, yd) ? yu : yd;
-            float3 n = normalize(cross(dx, dy));
             float3 v = normalize(Cam.xyz - c0);
+            float3 n = SurfaceNormal(p, c0, v, L.Origin.w, look);
             float facing = saturate(abs(dot(n, v)));
             rim = pow(saturate(1 - facing), max(L.Misc.x, 0.5));
         }
@@ -662,11 +699,8 @@ float4 PsMaterial(float4 pos : SV_Position) : SV_Target0
     if (count <= 0) discard;
     float3 c = Pic(px);
     float3 wp = WorldAt(mp);
-    float3 xl = wp - WorldAt(mp - int2(1, 0)), xr = WorldAt(mp + int2(1, 0)) - wp;
-    float3 yu = wp - WorldAt(mp - int2(0, 1)), yd = WorldAt(mp + int2(0, 1)) - wp;
-    float3 n = normalize(cross(dot(xl, xl) < dot(xr, xr) ? xl : xr, dot(yu, yu) < dot(yd, yd) ? yu : yd));
     float3 v = normalize(Cam.xyz - wp);
-    if (dot(n, v) < 0) n = -n;
+    float3 n = SurfaceNormal(mp, wp, v, Lk.Origin.w, look);
     float rim = saturate(1 - saturate(dot(n, v)));
     float3 rel = wp - Lk.Origin.xyz;
     [loop] for (int i = 0; i < count; i++)
@@ -747,10 +781,7 @@ float4 PsSlime(float4 pos : SV_Position) : SV_Target0
     if (lc >= 0 && (Q.x > 0.001 || Q.y > 0.001))
     {
         float3 wp = WorldAt(mp);
-        float3 xl = wp - WorldAt(mp - int2(1, 0)), xr = WorldAt(mp + int2(1, 0)) - wp;
-        float3 yu = wp - WorldAt(mp - int2(0, 1)), yd = WorldAt(mp + int2(0, 1)) - wp;
-        float3 Ns = normalize(cross(dot(xl, xl) < dot(xr, xr) ? xl : xr, dot(yu, yu) < dot(yd, yd) ? yu : yd));
-        if (dot(Ns, V) < 0) Ns = -Ns;
+        float3 Ns = SurfaceNormal(mp, wp, V, Looks[lc].Origin.w, lc);
         N = normalize(lerp(N, Ns, Q.x));
         shade = lerp(1, 0.45 + 0.75 * saturate(dot(Ns, L)), Q.x);
         // where one part passes in front of another: a jump in depth round about
@@ -1223,7 +1254,7 @@ float4 PsOutline(float4 pos : SV_Position) : SV_Target0
                 }
                 g.Extra.Z = fxFirst;
                 g.Extra.W = _fx.Count - fxFirst;
-                g.Origin = new Vector4(gameObject->Position.X, gameObject->Position.Y, gameObject->Position.Z, 0f);
+                g.Origin = new Vector4(gameObject->Position.X, gameObject->Position.Y, gameObject->Position.Z, Math.Clamp(l.Roundness, 0f, 10f) * 0.01f);
                 _looks.Add(g);
                 _hide.Add(l.HideBody);
                 if(l.GlowStrength > 0f)

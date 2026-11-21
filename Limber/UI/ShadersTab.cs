@@ -179,6 +179,7 @@ public sealed class ShadersTab
         ImGui.SameLine();
         changed |= Slider("Rim light###sh_fx_rims", look.RimStrength, v => look.RimStrength = v, 0f, 3f, "A light round their edges, as if lit from behind (0: none).");
         changed |= Slider("Rim tightness###sh_fx_rimt", look.RimTightness, v => look.RimTightness = v, 0.5f, 10f, "How close to the edges the rim stays (higher: a thinner line).");
+        changed |= Slider("Roundness (cm)###sh_fx_round", look.Roundness, v => look.Roundness = v, 0f, 6f, "How smooth the body looks to the effects that shade by its surface (rim light, metal, glass, stone, ice, X-ray, cel shading, slime...): they read which way the skin faces across this far, so its triangles blend into curves. 0: every triangle shows flat (polygonal). Too high rounds off small shapes like fingers.");
         changed |= Colour("Outline###sh_fx_out", look.Outline, Vector3.Zero, v => look.Outline = v, "The outline's colour.");
         ImGui.SameLine();
         changed |= Slider("Outline width###sh_fx_outw", look.OutlineWidth, v => look.OutlineWidth = v, 0f, 20f, "A cartoon outline round them, this many pixels thick (0: none).");
@@ -214,6 +215,7 @@ public sealed class ShadersTab
             look.Tint = fresh.Tint; look.Brightness = 1f; look.Glow = fresh.Glow; look.GlowStrength = 0f;
             look.Shine = 1f; look.Reflection = 1f; look.Bumps = 1f; look.Shader = "";
             look.Light = fresh.Light; look.LightStrength = 0f; look.Pulse = 0f; look.Rim = fresh.Rim; look.RimStrength = 0f;
+            look.Roundness = fresh.Roundness;
             look.RimTightness = fresh.RimTightness; look.Outline = fresh.Outline; look.OutlineWidth = 0f; look.SeeThrough = false;
             look.Pixelate = 0f; look.GameBoy = false; look.Fx = new(); look.HideBody = false;
             look.MaterialBody = look.MaterialOutfit = look.EffectBody = look.EffectOutfit = true;
@@ -366,6 +368,7 @@ public sealed class ShadersTab
                     picked.Tint = l.Tint; picked.Brightness = l.Brightness; picked.Glow = l.Glow; picked.GlowStrength = l.GlowStrength;
                     picked.Shine = l.Shine; picked.Reflection = l.Reflection; picked.Bumps = l.Bumps; picked.Shader = l.Shader;
                     picked.Light = l.Light; picked.LightStrength = l.LightStrength; picked.Pulse = l.Pulse; picked.Rim = l.Rim;
+                    picked.Roundness = l.Roundness;
                     picked.RimStrength = l.RimStrength; picked.RimTightness = l.RimTightness; picked.Outline = l.Outline;
                     picked.OutlineWidth = l.OutlineWidth; picked.SeeThrough = l.SeeThrough; picked.Pixelate = l.Pixelate; picked.GameBoy = l.GameBoy; picked.Fx = l.Fx; picked.HideBody = l.HideBody;
                     picked.MaterialBody = l.MaterialBody; picked.MaterialOutfit = l.MaterialOutfit; picked.EffectBody = l.EffectBody; picked.EffectOutfit = l.EffectOutfit;
