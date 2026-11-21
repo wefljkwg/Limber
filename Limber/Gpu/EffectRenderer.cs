@@ -446,12 +446,13 @@ float3 Bead(float3 o, float2 px, float3 wp, float3 dt, float r, float3 n, float3
     if (q >= 1) return o;
     float h = sqrt(1 - q * q);
     float3 nb = normalize(n * h + dt / r);
-    float2 off = ScreenOff(wp, -dt * 1.6);
-    float3 inside = Pic(px + off) * 0.92;
+    float2 off = ScreenOff(wp, -dt * 4);
+    float3 inside = Pic(px + off) * 0.9 + 0.03;
     float3 Lt = L - n * dot(L, n);
     float side = dot(normalize(dt + 1e-6), normalize(Lt + 1e-6));
-    float dark = smoothstep(0.55, 1, q) * (0.55 - side * 0.25);
-    float spec = pow(saturate(dot(reflect(-v, nb), L)), 140) * 2.2 + pow(saturate(dot(reflect(-v, nb), L)), 18) * 0.15;
+    float dark = smoothstep(0.5, 1, q) * (0.7 - side * 0.25);
+    float rl = saturate(dot(reflect(-v, nb), L));
+    float spec = pow(rl, 160) * 2.5 + pow(rl, 30) * 0.5;
     float caustic = smoothstep(0.45, 0.85, q) * smoothstep(0.98, 0.8, q) * saturate(-side) * 0.35 * (0.4 + Lum(o));
     float fres = pow(1 - saturate(dot(nb, v)), 4) * 0.25;
     float3 b = inside * (1 - dark) + spec + caustic + fres * (0.3 + Lum(o));
@@ -719,15 +720,15 @@ float3 ApplyFx(Fx f, float3 c, float2 px, int2 mp, float3 wp, float3 rel, float3
         float film = lerp(saturate(0.45 + fm * 0.8), smoothstep(0.38, 0.72, fm), sweat);
         float3 wet = c * (1 - P.w * 0.45 * (0.6 + 0.4 * film));
         wet = max(lerp(Lum(wet), wet, 1 + 0.3 * P.w), 0);
-        float3 g = float3(Noise3(rel * 160), Noise3(rel * 160 + 17.3), Noise3(rel * 160 + 41.9)) - 0.5;
-        float3 nm = normalize(n + g * 0.35);
+        float3 g = float3(Noise3(rel * 300), Noise3(rel * 300 + 17.3), Noise3(rel * 300 + 41.9)) - 0.5;
+        float3 nm = normalize(n + g * 0.2);
         float3 R = reflect(-v, nm);
-        float glints = pow(saturate(dot(R, L)), 80) * 1.6 * film;
-        float broad = pow(saturate(dot(reflect(-v, n), L)), 14) * 0.18;
+        float glints = pow(saturate(dot(R, L)), 70) * 1.2 * film;
+        float broad = pow(saturate(dot(reflect(-v, n), L)), 20) * 0.3 * (0.5 + 0.5 * film);
         float fres = 0.03 + 0.97 * pow(1 - saturate(dot(n, v)), 5);
         float3 env = Pic(px + ScreenOff(wp, R * 0.15));
         o = wet + (glints + broad) * wetness * (0.7 + 0.3 * Lum(c)) + env * fres * 0.55 * wetness * (0.4 + 0.6 * film);
-        float size = 0.006 * max(f.Q.x, 0.3);
+        float size = 0.008 * max(f.Q.x, 0.3);
         // -- beads sitting still: scattered through space, so wherever the skin passes one it shows as a round bead;
         // rain brings new ones (each lasts a few seconds), sweat ones swell slowly then go
         {
@@ -738,8 +739,8 @@ float3 ApplyFx(Fx f, float3 c, float2 px, int2 mp, float3 wp, float3 rel, float3
             float ph = Cam.w / life + hb;
             float cyc = floor(ph), age = frac(ph);
             float hc = Hash3(ci + cyc * 1.31 + 7.7);
-            float there = step(hc, P.y * lerp(0.55, 0.35, sweat));
-            float rb = size * (0.25 + 0.75 * Hash3(ci + cyc + 2.1)) * 0.75;
+            float there = step(hc, P.y * lerp(0.9, 0.55, sweat));
+            float rb = size * (0.25 + 0.75 * Hash3(ci + cyc + 2.1)) * 0.9;
             rb *= lerp(smoothstep(0, 0.05, age), 0.35 + 0.65 * smoothstep(0, 0.9, age), sweat) * smoothstep(1, 0.92, age);
             float3 pt = (ci + 0.5 + (float3(Hash3(ci + cyc + 3.3), Hash3(ci + cyc + 5.9), Hash3(ci + cyc + 8.4)) - 0.5) * 0.4) * cell;
             float3 d = rel - pt;
@@ -759,8 +760,8 @@ float3 ApplyFx(Fx f, float3 c, float2 px, int2 mp, float3 wp, float3 rel, float3
             float ph = Cam.w / T + hc * 3;
             float cyc = floor(ph), tc = frac(ph) * T;
             float hr = Hash2(float2(col, cyc));
-            float there = step(hr, P.y * lerp(0.5, 0.3, sweat));
-            float y0 = 0.2 + Hash2(float2(cyc, col + 3.1)) * 1.6;
+            float there = step(hr, P.y * lerp(0.9, 0.5, sweat));
+            float y0 = 0.15 + pow(Hash2(float2(cyc, col + 3.1)), 1.5) * 1.6;
             float rate = lerp(1.6, 0.5, sweat) * (0.7 + hr * 0.6);
             float stepLen = lerp(0.035, 0.012, sweat);
             float sgt = tc * rate;
