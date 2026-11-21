@@ -501,6 +501,7 @@ public static unsafe class Appearance
     public static void Tick()
     {
         KeepLooks();
+        CollectionWatch.Tick();
         if(Redrawing.Count == 0)
             return;
         foreach(var (index, (address, frames)) in Redrawing.ToArray())

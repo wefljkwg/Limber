@@ -1563,7 +1563,8 @@ public sealed class Plugin : IDalamudPlugin
         SkyControl.Dispose();
         try { VoiceSwitcher.ResetAll(); } catch { }
         try { _engineLayer.Detach(); } catch { } // (off the character's animation list before Limber goes)
-        try { _shaders.Dispose(); } catch { } // (everyone with a shader look drawn again without it)
+        try { _shaders.Dispose(); } catch { }
+        try { Limber.Rig.CollectionWatch.Dispose(); } catch { } // (everyone with a shader look drawn again without it)
         try { _skinEffects.Dispose(); } catch { } // (skin colour and eyes put back; the wetness hook removed)
         try { ActorVisibility.ShowAll(); } catch { } // (nobody stays invisible after Limber goes)
         try { BodySwap.ClearBodySwaps(); } catch { } // (the body-only swaps taken out of the mod manager)

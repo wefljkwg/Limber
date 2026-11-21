@@ -127,6 +127,8 @@ public sealed class AppearanceTab
             ImGui.SameLine();
             ImGui.TextDisabled(_status);
         }
+        if(Limber.Rig.CollectionWatch.Note.Length > 0)
+            ImGui.TextColored(new System.Numerics.Vector4(0.95f, 0.75f, 0.3f, 1f), Limber.Rig.CollectionWatch.Note);
 
         if(ImGui.CollapsingHeader("Body###app_body", ImGuiTreeNodeFlags.DefaultOpen))
             DrawBody(actor, look);
@@ -997,7 +999,15 @@ public sealed class AppearanceTab
                     return;
                 }
                 bool wasOwn = spawner!.HasOwnIdentity(index);
-                spawner.SetOwnIdentity(index, true);
+                // (made its own character first, and only if the mod manager agrees: otherwise the collection would go to
+                // the character it's a copy of - you - or not show at all)
+                int own = spawner.SetOwnIdentity(index, true);
+                if(own is not (0 or 1) && !wasOwn)
+                {
+                    spawner.SetOwnIdentity(index, false);
+                    _status = $"The mod manager wouldn't treat {actor.Name} as a character of its own (error {own}), so nothing was changed.";
+                    return;
+                }
                 (ec, _) = set.InvokeFunc(index, id, true, true);
                 if(ec is not (0 or 1))
                 {
@@ -1021,6 +1031,20 @@ public sealed class AppearanceTab
                 (ec, _) = set.InvokeFunc(index, id, true, true);
                 if(spawned && spawner!.HasOwnIdentity(index))
                     spawner.SetOwnIdentity(index, false);
+            }
+            // (asked back: not the one picked - the mod manager still had it as someone's copy a moment ago - taken away
+            // and given again, as picking "(the default)" and then it did by hand)
+            if(id != null && ec is 0 or 1)
+            {
+                var get = Plugin.PluginInterface.GetIpcSubscriber<int, (bool, bool, (Guid, string))>("Penumbra.GetCollectionForObject.V5");
+                var (_, isOwn, (nowId, _)) = get.InvokeFunc(index);
+                if(!isOwn || nowId != id.Value)
+                {
+                    set.InvokeFunc(index, null, false, true);
+                    (ec, _) = set.InvokeFunc(index, id, true, true);
+                }
+                // (and drawn again if it's built with another collection all the same)
+                Limber.Rig.CollectionWatch.Expect(actor.Address, index, id.Value);
             }
             // (drawn again the game's way, as Brio does: the mod manager's own redraw didn't always reload it)
             Limber.Rig.Appearance.RedrawNative(index);
