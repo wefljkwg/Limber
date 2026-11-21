@@ -431,6 +431,32 @@ float2 ScreenStep(float3 wp, float3 d)
     float len = length(s);
     return len > 1e-4 ? s / len : 0;
 }
+// a step in the world as a step across the picture (pixels, not normalised)
+float2 ScreenOff(float3 wp, float3 d)
+{
+    float4 a = mul(float4(wp, 1), VP), b = mul(float4(wp + d, 1), VP);
+    return (b.xy / b.w - a.xy / a.w) * float2(0.5, -0.5) * Screen.xy;
+}
+// a bead of water sitting on the surface: dt is this pixel's offset from its centre along the surface, r its radius.
+// Clear: what's behind is seen through it, bent and flipped; a dark edge where light bends away; a sharp point of
+// light; a bright crescent on the far side where it focuses the light.
+float3 Bead(float3 o, float2 px, float3 wp, float3 dt, float r, float3 n, float3 v, float3 L)
+{
+    float q = length(dt) / r;
+    if (q >= 1) return o;
+    float h = sqrt(1 - q * q);
+    float3 nb = normalize(n * h + dt / r);
+    float2 off = ScreenOff(wp, -dt * 1.6);
+    float3 inside = Pic(px + off) * 0.92;
+    float3 Lt = L - n * dot(L, n);
+    float side = dot(normalize(dt + 1e-6), normalize(Lt + 1e-6));
+    float dark = smoothstep(0.55, 1, q) * (0.55 - side * 0.25);
+    float spec = pow(saturate(dot(reflect(-v, nb), L)), 140) * 2.2 + pow(saturate(dot(reflect(-v, nb), L)), 18) * 0.15;
+    float caustic = smoothstep(0.45, 0.85, q) * smoothstep(0.98, 0.8, q) * saturate(-side) * 0.35 * (0.4 + Lum(o));
+    float fres = pow(1 - saturate(dot(nb, v)), 4) * 0.25;
+    float3 b = inside * (1 - dark) + spec + caustic + fres * (0.3 + Lum(o));
+    return lerp(o, b, smoothstep(1, 0.82, q));
+}
 float Sobel(float2 px, float w)
 {
     float tl = Lum(Pic(px + float2(-w, -w))), t = Lum(Pic(px + float2(0, -w))), tr = Lum(Pic(px + float2(w, -w)));
@@ -682,42 +708,93 @@ float3 ApplyFx(Fx f, float3 c, float2 px, int2 mp, float3 wp, float3 rel, float3
         float edge = smoothstep(th - 0.05, th, nz) - smoothstep(th, th + 0.02, nz);
         o = nz < th ? A : c;
         o += Ba * edge * 3; break; }
-    case 51: { // Wet (rain or sweat): darker, glistening, drops running down with a wet trail behind each
+    case 51: { // Wet (rain or sweat): a film of water on the skin, beads sitting on it, and now and then one that
+        // grows heavy and runs down in fits and starts, wandering, leaving a wet trail that dries off behind it
         float sweat = saturate(P.x);
-        // a broad, soft shine (a tight one picks out the mesh's flat faces as hard white shapes)
-        float rl = saturate(dot(reflect(-v, n), L));
-        float spec = (pow(rl, lerp(18, 30, sweat)) * 0.8 + pow(rl, 4) * 0.12) * P.z;
-        float sheen = pow(1 - saturate(dot(n, v)), 3) * 0.12 * P.z;
-        float3 wet = c * (1 - P.w * 0.4);
-        // the drops: columns round the body (the character's own place, so they stay on them), each with drops
-        // sliding down it, quicker for rain; a sweat bead grows, then runs
-        float round_ = atan2(rel.z, rel.x) * 0.2;
-        float size = 0.009 * max(f.Q.x, 0.3);
-        float cw = size * 5;
-        float colm = floor(round_ / cw);
-        float hc = Hash1(colm * 7.31 + 1.7);
-        float speed = lerp(0.30, 0.04, sweat) * (0.5 + hc);
-        float period = lerp(0.12, 0.30, sweat) * (0.7 + hc * 0.6);
-        float y = rel.y + Cam.w * speed + hc * 5;
-        float cellY = floor(y / period);
-        float fy = frac(y / period);
-        float there = step(Hash2(float2(colm, cellY)), P.y * lerp(0.7, 0.45, sweat));
-        float dx = (frac(round_ / cw) - 0.5) * cw;
-        float dy = (fy - 0.2) * period;
-        float r = size * (0.7 + Hash2(float2(cellY, colm + 3.1)) * 0.6) * lerp(1, 0.6 + 0.4 * saturate(fy * 3), sweat);
-        float dn = length(float2(dx, dy * 1.1)) / r;
-        float drop = there * smoothstep(1, 0.75, dn);
-        float trailLen = lerp(0.07, 0.025, sweat);
-        float trail = there * step(0, dy) * saturate(1 - dy / trailLen) * smoothstep(r * 0.4, r * 0.1, abs(dx));
-        o = wet * (1 - trail * 0.12) + (spec + sheen) * (0.6 + 0.4 * Lum(c)) * (1 + trail * 0.8);
-        if (drop > 0)
+        float wetness = P.z;
+        // -- the film: darker and richer underneath, uneven (streaked downwards, patchier for sweat), with tiny
+        // ripples that break the shine into glints, and the surroundings mirrored at grazing angles
+        float u = atan2(rel.z, rel.x) * 0.15;
+        float fm = Noise3(float3(u * 45, rel.y * 9, 3.7)) * 0.65 + Noise3(float3(u * 110, rel.y * 30, 9.1)) * 0.35;
+        float film = lerp(saturate(0.45 + fm * 0.8), smoothstep(0.38, 0.72, fm), sweat);
+        float3 wet = c * (1 - P.w * 0.45 * (0.6 + 0.4 * film));
+        wet = max(lerp(Lum(wet), wet, 1 + 0.3 * P.w), 0);
+        float3 g = float3(Noise3(rel * 160), Noise3(rel * 160 + 17.3), Noise3(rel * 160 + 41.9)) - 0.5;
+        float3 nm = normalize(n + g * 0.35);
+        float3 R = reflect(-v, nm);
+        float glints = pow(saturate(dot(R, L)), 80) * 1.6 * film;
+        float broad = pow(saturate(dot(reflect(-v, n), L)), 14) * 0.18;
+        float fres = 0.03 + 0.97 * pow(1 - saturate(dot(n, v)), 5);
+        float3 env = Pic(px + ScreenOff(wp, R * 0.15));
+        o = wet + (glints + broad) * wetness * (0.7 + 0.3 * Lum(c)) + env * fres * 0.55 * wetness * (0.4 + 0.6 * film);
+        float size = 0.006 * max(f.Q.x, 0.3);
+        // -- beads sitting still: scattered through space, so wherever the skin passes one it shows as a round bead;
+        // rain brings new ones (each lasts a few seconds), sweat ones swell slowly then go
         {
-            // a drop bends what's behind it, has a darker rim and a bright point of light near its top
-            float2 bend = float2(dx, -dy) / r * 5;
-            float3 inside = Pic(px + bend) * 0.95 + 0.04;
-            float rim_ = smoothstep(0.55, 0.95, dn) * 0.35;
-            float hl = smoothstep(0.38, 0.08, length(float2(dx + r * 0.3, dy + r * 0.35)) / r);
-            o = lerp(o, inside * (1 - rim_) + hl * (0.7 + Lum(c)), drop);
+            float cell = size * lerp(3.2, 4.5, sweat);
+            float3 ci = floor(rel / cell);
+            float hb = Hash3(ci + 0.37);
+            float life = lerp(6, 14, sweat);
+            float ph = Cam.w / life + hb;
+            float cyc = floor(ph), age = frac(ph);
+            float hc = Hash3(ci + cyc * 1.31 + 7.7);
+            float there = step(hc, P.y * lerp(0.55, 0.35, sweat));
+            float rb = size * (0.25 + 0.75 * Hash3(ci + cyc + 2.1)) * 0.75;
+            rb *= lerp(smoothstep(0, 0.05, age), 0.35 + 0.65 * smoothstep(0, 0.9, age), sweat) * smoothstep(1, 0.92, age);
+            float3 pt = (ci + 0.5 + (float3(Hash3(ci + cyc + 3.3), Hash3(ci + cyc + 5.9), Hash3(ci + cyc + 8.4)) - 0.5) * 0.4) * cell;
+            float3 d = rel - pt;
+            float3 dt = d - n * dot(d, n);
+            float off_ = abs(dot(d, n));
+            float re = sqrt(max(rb * rb - off_ * off_, 0));
+            if (there > 0 && re > size * 0.08)
+                o = Bead(o, px, wp, dt, re, n, v, L);
+        }
+        // -- running drops: one at a time down a column, starting somewhere random, holding, then lurching on
+        // (quicker and further for rain), wandering a little side to side, slowing to a stop and soaking in
+        {
+            float cw = size * 7;
+            float col = floor(u / cw);
+            float hc = Hash1(col * 7.31 + 1.7);
+            float T = lerp(5, 12, sweat) * (0.7 + hc * 0.6);
+            float ph = Cam.w / T + hc * 3;
+            float cyc = floor(ph), tc = frac(ph) * T;
+            float hr = Hash2(float2(col, cyc));
+            float there = step(hr, P.y * lerp(0.5, 0.3, sweat));
+            float y0 = 0.2 + Hash2(float2(cyc, col + 3.1)) * 1.6;
+            float rate = lerp(1.6, 0.5, sweat) * (0.7 + hr * 0.6);
+            float stepLen = lerp(0.035, 0.012, sweat);
+            float sgt = tc * rate;
+            float seg = floor(sgt);
+            float hold = lerp(0.25, 0.8, Hash2(float2(seg, col + cyc * 0.37)));
+            float travel = (seg + smoothstep(hold, 1, frac(sgt))) * stepLen;
+            float maxTravel = lerp(0.12, 0.45, Hash2(float2(col + 9.2, cyc))) * lerp(1, 0.4, sweat);
+            float fade = smoothstep(maxTravel, maxTravel * 0.8, travel);
+            travel = min(travel, maxTravel);
+            float yd = y0 - travel;
+            float wobbleK = 22, wob = cw * 0.22;
+            float centre = (col + 0.5) * cw;
+            float pathHere = centre + (Noise3(float3(col * 3.7, rel.y * wobbleK, cyc)) - 0.5) * wob * 2;
+            float pathAtDrop = centre + (Noise3(float3(col * 3.7, yd * wobbleK, cyc)) - 0.5) * wob * 2;
+            float r = size * (0.7 + 0.3 * hr) * fade;
+            if (there > 0 && r > size * 0.1)
+            {
+                // the trail: a thin wet line along the path it took, drying from the top, broken into droplets in places
+                float above = rel.y - yd;
+                float trailFade = lerp(0.18, 0.06, sweat);
+                float tw = r * 0.35 * saturate(1 - above / (trailFade * 2));
+                float onTrail = step(0, above) * step(rel.y, y0) * smoothstep(tw, tw * 0.3, abs(u - pathHere)) * exp(-above / trailFade);
+                float pieces = step(0.35, Noise3(float3(col, rel.y * 90, cyc)));
+                onTrail *= lerp(0.55, 1, pieces);
+                o = lerp(o, o * 0.85 + pow(saturate(dot(R, L)), 60) * 1.4, onTrail * 0.8);
+                // the drop: a teardrop, its tail up the path
+                float du = u - pathAtDrop;
+                float dyv = rel.y - yd;
+                float dyS = dyv > 0 ? dyv * 0.55 : dyv;
+                float3 tU = normalize(float3(-rel.z, 0, rel.x) + 1e-6);
+                float3 dt = (tU * du + float3(0, dyS, 0));
+                dt -= n * dot(dt, n);
+                o = Bead(o, px, wp, dt, r, n, v, L);
+            }
         }
         break; }
     case 50: { // Outline glow inside (fresnel colour)
