@@ -262,7 +262,10 @@ public static unsafe class CollisionScenes
                 float lift = p < 0.51f ? 0f : p < 0.76f ? Ease((p - 0.51f) / 0.25f) : p < 0.80f ? 1f : p < 0.92f ? 1f - Ease((p - 0.80f) / 0.12f) : 0f;
                 float away = p < 0.79f ? 0f : p < 0.86f ? Ease((p - 0.79f) / 0.07f) : p < 0.92f ? 1f : 1f - Ease((p - 0.92f) / 0.08f);
                 float inBy = 0.02f + 0.03f * lift - 0.06f * away;
-                float raise = s.Depth * lift;
+                // (let go, the hands drop away under the breasts faster than they fall, and wait below the top of the lap:
+                // they come back up under the breasts from there. Taken away and put back, they turned up inside the
+                // flesh lying on the lap and pushed it down into it.)
+                float raise = s.Depth * lift * (1f - away) - 0.06f * away;
                 // (under the breast's weight: the fingertips a few centimetres short of its tip. Set from the middle of all
                 // its skin, which reaches back round the side of the chest, the hands were under its back half only and
                 // the front half hung over the fingers.)
@@ -275,8 +278,7 @@ public static unsafe class CollisionScenes
                     float outer = hand == 0 ? s.OuterLeft : s.OuterRight;
                     // (the palm against the side, the fingers under)
                     list.Add(Board(hand * 2, At(outer + sign * (inBy - 0.015f), lap + 0.085f + raise, depthAt), new Vector3(0.03f, 0.14f, 0.16f)));
-                    if(away < 0.5f)
-                        // (its top just proud of the lap, so the breast lying there lies on the hand too and the hand comes in under
+                                            // (its top just proud of the lap, so the breast lying there lies on the hand too and the hand comes in under
                         // it; a hand put at once inside the flesh pushed it aside and came up through it)
                         list.Add(Board(hand * 2 + 1, At(outer + sign * (inBy + 0.05f), lap + 0.005f - 0.02f + raise, depthAt), new Vector3(0.11f, 0.04f, 0.14f)));
                 }

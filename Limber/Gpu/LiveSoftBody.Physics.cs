@@ -1214,14 +1214,16 @@ public static unsafe partial class LiveSoftBody
                             else if (far > most && most > 0f)
                                 _x[i] = x;
                         }
-                        // Flesh only gives so far from where its breast has it (the less the nearer the chest, which doesn't
-                        // give at all): past that the collider goes into it, as it goes into the chest. (Without it, a
-                        // hand lifting a breast took the skin up by the armpit, which the breast's bulk hardly moves,
-                        // all the way up with it: a horn of skin 15 cm long.)
-                        if (FleshTune.MaxDent > 0f)
+                        // The flesh at the root of the breast only gives so far from where the body has it (the less the nearer
+                        // the chest, which doesn't give at all): past that the collider goes into it, as it goes into the
+                        // chest. (Without it, a hand lifting a breast took the skin up by the armpit, which the breast's
+                        // bulk hardly moves, all the way up with it: a horn of skin 15 cm long. Only the root: the same
+                        // limit on all the flesh let the hand through the lagging middle of the breast, and the part left
+                        // under the hand was held down by it while the rest went up.)
+                        if (FleshTune.MaxDent > 0f && _lift[i] < FleshTune.RootShare)
                         {
                             var from = _x[i] - _target[i];
-                            float most = FleshTune.MaxDent * (FleshTune.RootDent + (1f - FleshTune.RootDent) * Math.Clamp(_lift[i], 0f, 1f));
+                            float most = FleshTune.MaxDent * (FleshTune.RootDent + (1f - FleshTune.RootDent) * Math.Clamp(_lift[i] / MathF.Max(FleshTune.RootShare, 1e-3f), 0f, 1f));
                             float far2 = from.LengthSquared();
                             if (far2 > most * most)
                                 _x[i] = _target[i] + from * (most / MathF.Sqrt(far2));
