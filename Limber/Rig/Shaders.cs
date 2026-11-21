@@ -214,12 +214,13 @@ public sealed unsafe class Shaders : IDisposable
                     {
                         (all.Fx ??= new()).Add(fx);
                         all.EffectBody = all.EffectOutfit = true;
+                        all.Roundness = Math.Max(all.Roundness, 3f); // (a wet shine shows every flat triangle unless the surface reads round)
                     }
                     else
-                        effectsByName[name] = have.Append(new ShaderLook { Character = name, Part = "All", EffectBody = true, EffectOutfit = true, Fx = [fx] }).ToArray();
+                        effectsByName[name] = have.Append(new ShaderLook { Character = name, Part = "All", EffectBody = true, EffectOutfit = true, Roundness = 3f, Fx = [fx] }).ToArray();
                 }
                 else
-                    effectsByName[name] = [new ShaderLook { Character = name, Part = "All", EffectBody = true, EffectOutfit = true, Fx = [fx] }];
+                    effectsByName[name] = [new ShaderLook { Character = name, Part = "All", EffectBody = true, EffectOutfit = true, Roundness = 3f, Fx = [fx] }];
             }
         }
         if (here)

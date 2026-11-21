@@ -692,7 +692,7 @@ float3 ApplyFx(Fx f, float3 c, float2 px, int2 mp, float3 wp, float3 rel, float3
         // the drops: columns round the body (the character's own place, so they stay on them), each with drops
         // sliding down it, quicker for rain; a sweat bead grows, then runs
         float round_ = atan2(rel.z, rel.x) * 0.2;
-        float size = 0.006 * max(f.Q.x, 0.3);
+        float size = 0.009 * max(f.Q.x, 0.3);
         float cw = size * 5;
         float colm = floor(round_ / cw);
         float hc = Hash1(colm * 7.31 + 1.7);
