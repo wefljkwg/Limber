@@ -1,4 +1,4 @@
-using System;
+﻿using System;
 using System.Collections.Generic;
 using System.Diagnostics;
 using System.Linq;
@@ -414,7 +414,8 @@ public static unsafe partial class LiveSoftBody
         {
             if (m.Length < _slots || Interlocked.CompareExchange(ref _busy, 1, 0) != 0)
                 return;
-            var tuning = Physics.Tuning.From(Settings());
+            // (each collider's own strength already has the overall sliders in it: see LiveRig)
+            var tuning = Physics.Tuning.From(Settings()) with { Strength = 1f };
             float smoothing = Math.Clamp(Settings().Smoothing, 0f, 1f);
             ThreadPool.UnsafeQueueUserWorkItem(_ =>
             {

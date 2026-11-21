@@ -384,6 +384,8 @@ public static unsafe class LiveRig
 
     /// <summary>Colliders (Devices) in the world, this frame (set by the plugin).</summary>
     public static Func<PropWorld[]?> Props = () => null;
+    /// <summary>The overall "Bone collision strength" (Devices > Collision strength), 0..1.</summary>
+    public static Func<float> BoneStrength = () => 1f;
 
     private static readonly ConcurrentDictionary<nint, Person> People = new();
 
@@ -538,9 +540,13 @@ public static unsafe class LiveRig
                 var share = new List<float>();
                 float rootScale = MathF.Max(sk.RootScale.Y, 0.01f);
                 var worldToModel = sk.WorldToModel;
+                // Each collider's strength: its mesh collision (its own x the overall mesh slider) and its bone collision (its
+                // own x the overall bone slider), whichever is on and stronger. (The overall mesh slider used to scale both,
+                // and the bone sliders did nothing here.)
+                float globalMesh = Math.Clamp(LiveSoftBody.Strength, 0f, 1f), globalBone = Math.Clamp(BoneStrength(), 0f, 1f);
                 foreach (var prop in Props() ?? Array.Empty<PropWorld>())
                 {
-                    float strength = MathF.Max(prop.Mesh ? prop.MeshStrength : 0f, prop.Bones ? prop.BoneStrength : 0f);
+                    float strength = MathF.Max(prop.Mesh ? prop.MeshStrength * globalMesh : 0f, prop.Bones ? prop.BoneStrength * globalBone : 0f);
                     if (strength <= 0f)
                         continue;
                     float radius = prop.Radius;
@@ -565,7 +571,7 @@ public static unsafe class LiveRig
                         continue;
                     shapes.Add(new Shape(sk.GetModelPosition(a), sk.GetModelPosition(b), limbRadius * LiveSoftBody.FleshTune.LimbSize));
                     ids.Add(BodyLimbIds[limb]);
-                    own.Add(1f);
+                    own.Add(globalMesh);
                     cling.Add(0f);
                     share.Add(1f);
                 }

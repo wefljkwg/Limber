@@ -1,4 +1,4 @@
-using System;
+﻿using System;
 using Limber.BodyRig;
 using System.Collections.Generic;
 using System.Numerics;
@@ -1420,6 +1420,10 @@ public static unsafe partial class LiveSoftBody
                         // the way out", right for a way straight out of it, a point sent under a collider was first
                         // pulled sideways to under its middle: dragged, by up to the collider's own thickness.)
                         _x[i] = d < reach || shape.Box ? x + way * shape.Exit(x, way, reach) : c + way * reach; // (else: right across it, back to its side)
+                        // A box below full strength gives: the flesh goes only part of the way out each pass, so its own
+                        // shape and weight hold it partly inside (a capsule's strength makes it thinner instead).
+                        if (shape.Box && s < 1f)
+                            _x[i] = x + (_x[i] - x) * (s * s);
                         // Never much further than it is inside: a way out that slants along the collider (turned under it,
                         // or remembered from where it was first met) can be several times as long as the flesh is deep
                         // in it, and all of that at once hollowed the flesh out round the collider, wider than the
@@ -1618,7 +1622,7 @@ public static unsafe partial class LiveSoftBody
             {
                 var shape = colliders[k];
                 float s = strength * (k < own.Length ? own[k] : 1f);
-                if (s > 0f && shape.Gap(y) < (shape.Box ? shape.R : shape.R * s) + margin)
+                if (s > (shape.Box ? 0.999f : 0f) && shape.Gap(y) < (shape.Box ? shape.R : shape.R * s) + margin)
                     return true;
             }
             return false;

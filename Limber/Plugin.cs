@@ -245,6 +245,7 @@ public sealed class Plugin : IDalamudPlugin
             _softBodyBelly.Props = () => Limber.Gpu.CollisionLab.With(_props.World);
             Limber.Gpu.LiveSoftBody.Props = () => Limber.Gpu.CollisionLab.With(_props.World);
             Limber.Gpu.LiveRig.Props = () => Limber.Gpu.CollisionLab.With(_props.World);
+            Limber.Gpu.LiveRig.BoneStrength = () => _config.Ik.PropBoneStrength;
             Limber.Gpu.CollisionLab.Bodies = [("breasts", _softBody), ("butt", _softBodyButt), ("belly", _softBodyBelly), ("testicles", _softBodyTesticles)];
             Limber.Gpu.LiveSoftBody.Settings = () => _config.Ik.LiveMesh ??= new Limber.Gpu.LiveMeshSettings();
             Limber.BodyRig.SoftBoneMarks.Source = () => _config.Ik.SoftBoneMarks ??= new();
