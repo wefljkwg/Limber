@@ -250,7 +250,14 @@ public static unsafe class CollisionScenes
                 // (0.2 s) and the breasts fall onto the lap (a board 4 cm under where they hang) with the shaft
                 // (Radius) standing between them.
                 float cycle = 1f / MathF.Max(s.Frequency, 0.05f);
-                float p = (float)(t % cycle) / cycle;
+                // (the lap and the hands come up under the breasts from below them over the first second, and the cycles
+                // start then: put at once where they belong, 6 cm up inside the hanging breasts, the boards cut through
+                // them, the bottom of each breast was left hanging under the lap for the whole test and the hands
+                // lifted from inside the flesh)
+                const float Enter = 1.2f;
+                float come = Math.Clamp((float)t / Enter, 0f, 1f);
+                come = come * come * (3f - 2f * come);
+                float p = (float)(Math.Max(t - Enter, 0.0) % cycle) / cycle;
                 static float Ease(float x) { x = Math.Clamp(x, 0f, 1f); return x * x * (3f - 2f * x); }
                 float lift = p < 0.51f ? 0f : p < 0.76f ? Ease((p - 0.51f) / 0.25f) : p < 0.80f ? 1f : p < 0.92f ? 1f - Ease((p - 0.80f) / 0.12f) : 0f;
                 float away = p < 0.79f ? 0f : p < 0.86f ? Ease((p - 0.79f) / 0.07f) : p < 0.92f ? 1f : 1f - Ease((p - 0.92f) / 0.08f);
@@ -261,7 +268,7 @@ public static unsafe class CollisionScenes
                 // the front half hung over the fingers.)
                 float depthAt = s.Front - 0.11f;
                 // (the lap: in the clip the breasts lie on it, spread; "table" is how far up into where they hang it is)
-                float lap = s.Bottom + (s.Table >= 0f ? s.Table : 0.06f);
+                float lap = s.Bottom - 0.04f + ((s.Table >= 0f ? s.Table : 0.06f) + 0.04f) * come;
                 for(int hand = 0; hand < 2; hand++)
                 {
                     float sign = hand == 0 ? 1f : -1f;
