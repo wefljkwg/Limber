@@ -228,7 +228,9 @@ public static unsafe partial class EffectRenderer
             if(refl)
             {
                 Pass(_rReflT!.Rtv, 0, tw, th, _rRefl, 0, 0, 0, 0);
-                reflSrv = _rReflT.Srv;
+                // (smoothed along surfaces too: the bounce light is done with this target)
+                Pass(_rDen1.Rtv, 0, tw, th, _rDenoise, _rReflT.Srv, 0, 0, 0, 1f);
+                reflSrv = _rDen1.Srv;
             }
             // 5. into the picture, with the contact shadows
             Pass(backRtv, 0, w, h, _rComposite, _rDen2.Srv, reflSrv, 0, 0);
@@ -363,6 +365,41 @@ bool Trace(float3 P, float3 dir, float range, int steps, float jitter, out float
     }
     return false;
 }
+// The same, then the hit narrowed down between the last step in front and the first behind (a mirror's exact spot).
+bool TraceFine(float3 P, float3 dir, float range, int steps, out float2 hitUv, out float hitT)
+{
+    hitUv = float2(0, 0);
+    hitT = range;
+    float last = 0.02;
+    [loop] for (int i = 1; i <= steps; i++)
+    {
+        float s = (float)i / steps;
+        float t = range * s * s + 0.02;
+        float3 Q = P + dir * t;
+        float2 uv;
+        if (!Project(Q, uv)) return false;
+        float scene = DistAt(uv);
+        float q = length(Q - Cam.xyz);
+        if (q > scene + 0.005)
+        {
+            if (q > scene + max(0.08, t * 0.25)) return false;
+            float a = last, b = t;
+            [unroll] for (int k = 0; k < 5; k++)
+            {
+                float m = (a + b) * 0.5;
+                float2 mu;
+                Project(P + dir * m, mu);
+                if (length(P + dir * m - Cam.xyz) > DistAt(mu) + 0.005) b = m; else a = m;
+            }
+            hitT = b;
+            Project(P + dir * b, hitUv);
+            return true;
+        }
+        last = t;
+    }
+    return false;
+}
+
 // a direction round N, more of them toward it (cosine-weighted)
 float3 Around(float3 N, float u, float v)
 {
@@ -469,17 +506,27 @@ float4 PsRefl(float4 pos : SV_Position) : SV_Target0
     float weight = Rf.y > 0.5 ? saturate((N.y - 0.75) / 0.15) : 1;
     if (weight <= 0) return 0;
     float3 V = normalize(P - Cam.xyz);
-    float frame = PrevCam.w;
-    float3 rough = (float3(Hash(float3(pos.xy, frame)), Hash(float3(pos.yx, frame + 5)), Hash(float3(pos.xy + 3, frame + 9))) - 0.5) * Rf.z * 0.5;
-    float3 R = normalize(reflect(V, N) + rough);
+    float3 R = normalize(reflect(V, N));
     float2 h;
     float t;
-    if (!Trace(P + N * 0.02, R, 30, 24, Hash(float3(pos.xy, frame + 2)), h, t)) return 0;
+    if (!TraceFine(P + N * 0.03, R, 30, 32, h, t)) return 0;
     float fresnel = 0.04 + 0.96 * pow(1 - saturate(dot(-V, N)), 5);
     // (faded toward the picture's edges, where the ray runs out of picture)
     float2 e = min(h, 1 - h);
     float edge = saturate(min(e.x, e.y) * 10);
-    return float4(Src.SampleLevel(Lin, h, 0).rgb, weight * edge * saturate(fresnel * 2 + 0.15));
+    // rough: what it sees blurred, the more the further the reflected thing is
+    float3 c = Src.SampleLevel(Lin, h, 0).rgb;
+    if (Rf.z > 0.01)
+    {
+        float spread = Rf.z * saturate(t / 4) * 0.02;
+        [unroll] for (int k = 0; k < 8; k++)
+        {
+            float a = k * 0.785398;
+            c += Src.SampleLevel(Lin, h + float2(cos(a), sin(a) * Screen.x * Screen.w) * spread * (0.5 + (k & 1) * 0.5), 0).rgb;
+        }
+        c /= 9;
+    }
+    return float4(c, weight * edge * saturate(fresnel * 2 + 0.15));
 }
 
 // ---- 5. Into the picture: lit by the bounce, shaded by the occlusion and the contact shadows, the reflections over
