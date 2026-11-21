@@ -595,7 +595,7 @@ float RainLayer(float3 W, float3 dir, float dist, float layer)
     if (fy > L) return 0;
     return saturate(1 - across / 2.2) * (1 - fy / L) * (0.6 + h * 0.6);
 }
-float Splashes(float3 P)
+float Splashes(float3 P, float3 N)
 {
     float cell = 0.16;
     float2 c = floor(P.xz / cell);
@@ -607,12 +607,14 @@ float Splashes(float3 P)
             float h = Hash2(cc * 1.31 + 0.7);
             if (h > Rn2.y * Rn.x * 1.2) continue;
             float2 at = (cc + float2(Hash2(cc + 1.1), Hash2(cc + 2.3))) * cell;
+            // (where the drop lands on this surface, which may slope: measured along it, so a ring stays round)
+            float3 A = float3(at.x, P.y - (N.x * (at.x - P.x) + N.z * (at.y - P.z)) / max(N.y, 0.2), at.y);
             float life = 0.3;
             float period = life * (2 + Hash2(cc + 9.1) * 4);
             float age = fmod(Cam.w + Hash2(cc + 4.4) * period, period);
             if (age > life) continue;
             float k = age / life;
-            float r = length(P.xz - at);
+            float r = length(P - A);
             float ring = exp(-pow((r - k * 0.07) / 0.009, 2)) * (1 - k) * (1 - k) * 0.7;
             float hit = exp(-pow(r / 0.012, 2)) * saturate(1 - k * 5);
             s += ring + hit * 1.5;
@@ -620,10 +622,10 @@ float Splashes(float3 P)
     return s;
 }
 // the ripples' slope at a point (for a puddle's mirror)
-float2 Ripples(float3 P)
+float2 Ripples(float3 P, float3 N)
 {
     float e = 0.004;
-    float a = Splashes(P), bx = Splashes(P + float3(e, 0, 0)), bz = Splashes(P + float3(0, 0, e));
+    float a = Splashes(P, N), bx = Splashes(P + float3(e, 0, 0), N), bz = Splashes(P + float3(0, 0, e), N);
     return float2(bx - a, bz - a) * 0.6;
 }
 // drops on the lens: round blobs that bend what's behind them, appearing and running off over time
@@ -730,12 +732,16 @@ float4 PsComposite(float4 pos : SV_Position) : SV_Target0
         // wet: darker and a little more saturated
         float l2 = Lum(c);
         c = lerp(c, lerp(float3(l2, l2, l2), c, 1.15) * 0.62, wet * 0.8);
-        // puddles: patches of what faces up, mirroring what's above them, rippling where drops land
-        float pud = open * up * Rn2.w * smoothstep(0.55, 0.7, Noise2(P.xz * 0.6) * 0.7 + Noise2(P.xz * 2.3) * 0.3 + Rn2.w * 0.25);
-        if (pud > 0.01)
+        // puddles: patches on near-flat ground only (water runs off a slope), mirroring what's above them along the
+        // surface's own facing, rippling where drops land
+        float flat = smoothstep(0.94, 0.975, N.y);
+        float pud = open * flat * Rn2.w * smoothstep(0.55, 0.7, Noise2(P.xz * 0.6) * 0.7 + Noise2(P.xz * 2.3) * 0.3 + Rn2.w * 0.25);
+        // (on a wet slope: a faint sheen instead)
+        float sheen = open * up * (1 - flat) * Rn2.z * Rn.x * 0.35;
+        if (pud > 0.01 || (sheen > 0.02 && dist < 40))
         {
-            float2 rip = Ripples(P);
-            float3 Np = normalize(float3(0, 1, 0) + float3(rip.x, 0, rip.y) * Rn2.y);
+            float2 rip = Ripples(P, N);
+            float3 Np = normalize(N + float3(rip.x, 0, rip.y) * Rn2.y);
             float3 V = normalize(P - Cam.xyz);
             float2 hh;
             float tt;
@@ -744,11 +750,11 @@ float4 PsComposite(float4 pos : SV_Position) : SV_Target0
             if (TraceFine(P + Np * 0.03, R, 25, 24, hh, tt)) rc = Src.SampleLevel(Lin, hh, 0).rgb;
             else if (R.y > 0.2) rc = lerp(c * 0.5, float3(0.55, 0.6, 0.66) * (0.6 + Lum(c)), 0.6);
             float fresnel = 0.04 + 0.96 * pow(1 - saturate(dot(-V, Np)), 5);
-            c = lerp(c, rc, pud * saturate(0.35 + fresnel));
+            c = lerp(c, rc, max(pud * saturate(0.35 + fresnel), sheen * saturate(fresnel * 3)));
         }
         // splashes where drops land on what faces up
         if (Rn2.y > 0 && up > 0 && open > 0 && dist < 25)
-            c += Splashes(P) * up * Rn3.y * 0.35 * saturate(1.2 - dist / 25) * float3(0.85, 0.9, 0.95) * (0.5 + Lum(c));
+            c += Splashes(P, N) * up * Rn3.y * 0.35 * saturate(1.2 - dist / 25) * float3(0.85, 0.9, 0.95) * (0.5 + Lum(c));
         c = RainOver(c, uv, dist, pos.xy);
     }
     return float4(saturate(c), 1);
