@@ -85,7 +85,7 @@ public static unsafe partial class LiveSoftBody
         // cupping it) moves all of it, most at the tip and not at all at the chest, instead of only squashing the flesh
         // where it touches. Each side's bulk follows the average of how far its flesh is held off its place, as a
         // spring with weight of its own: it gives way gradually, and swings back (and a little past) when let go.
-        private readonly Vector3[] _bulk = new Vector3[Sides], _bulkVelocity = new Vector3[Sides];
+        private readonly Vector3[] _bulk = new Vector3[Sides], _bulkVelocity = new Vector3[Sides], _bulkApplied = new Vector3[Sides];
         // How heavy each side is: its volume (from how many particles fill it) against a middling breast's, as a
         // length (the cube root). A heavier breast swings back slower, gives way further, and its flesh closes
         // further round what's pressed into it.
@@ -95,6 +95,7 @@ public static unsafe partial class LiveSoftBody
         // How big what touches each side is this step (litres, all of it together): something small and light dents a
         // heavy breast without moving it; something as big as the breast lifts or shoves it whole.
         private readonly float[] _objectLitres = new float[Sides];
+        private readonly bool[] _loose = new bool[Sides];
         private bool _between, _betweenNow; // a collider is touching both breasts at once (last step / this one)
         private float _paizuri;             // (this step's Paizuri tightness)
         public string Weights => $"left {_litres[0]:0.00} l (heft {_heft[0]:0.00}), right {_litres[1]:0.00} l (heft {_heft[1]:0.00})";
@@ -614,7 +615,6 @@ public static unsafe partial class LiveSoftBody
             float strength = tuning.Strength;
             _paizuri = tuning.Paizuri;
             _betweenNow = false;
-            Array.Clear(_objectLitres);
             var clock = System.Diagnostics.Stopwatch.StartNew();
             for (int i = 0; i < _n; i++)
             {
@@ -649,9 +649,27 @@ public static unsafe partial class LiveSoftBody
                 Array.Clear(_bulk);
                 Array.Clear(_bulkVelocity);
             }
+            // (the flesh goes with its bulk at once, as one mass: left to catch up with where the bulk puts it, at the few
+            // millimetres a frame loose flesh may move, a breast let go sank back slowly instead of dropping)
+            if (!_started)
+                Array.Clear(_bulkApplied);
+            for (int k = 0; k < Sides; k++)
+                _loose[k] = _objectLitres[k] <= 0f; // (as of the last step)
+            Array.Clear(_objectLitres);
             for (int i = 0; i < _n; i++)
                 if (_side[i] < Sides)
+                {
                     _target[i] += _bulk[_side[i]] * _lift[i];
+                    // (only with nothing touching that side: held by something, the flesh stays against it while the
+                    // bulk catches up to where it's held)
+                    if (_loose[_side[i]])
+                    {
+                        var carried = (_bulk[_side[i]] - _bulkApplied[_side[i]]) * _lift[i];
+                        _x[i] += carried;
+                        _targetStart[i] += carried;
+                    }
+                }
+            Array.Copy(_bulk, _bulkApplied, Sides);
             bool reset = !_started;
             if (!reset)
                 for (int i = 0; i < _n; i++)
