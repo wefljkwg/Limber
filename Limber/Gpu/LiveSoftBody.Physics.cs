@@ -800,44 +800,40 @@ public static unsafe partial class LiveSoftBody
             // (It used to follow the average over ALL its flesh of how far that was held off its place: two hands
             // under a breast lying on a lap lifted less than the lap alone did, the hands being a smaller part of it.)
             {
-                Span<Vector3> held = stackalloc Vector3[Sides];
-                Span<float> weight = stackalloc float[Sides];
+                // Every contact pushes the flesh one way along one of the body's own directions (across, up, forward), and
+                // the whole breast has to be at least as far that way as the flesh pushed furthest that way is (the
+                // furthest fifth of it: one stray point doesn't decide). Pushed both ways along a direction (squeezed),
+                // it sits between the two.
+                // (It was an average, in several forms, of how far all the touched flesh was held off its place. But
+                // flesh under a breast being lifted is touched at every depth, the bottom skin moved the whole way and
+                // what was 5 cm above it only half: the average was half the lift, the bulk went half way, and the
+                // other half was the breast squashed flat on the hand.)
                 Span<int> touched = stackalloc int[Sides];
-                Span<float> sxx = stackalloc float[Sides], sxy = stackalloc float[Sides], sxz = stackalloc float[Sides];
-                Span<float> syy = stackalloc float[Sides], syz = stackalloc float[Sides], szz = stackalloc float[Sides];
-                sxx.Clear(); sxy.Clear(); sxz.Clear(); syy.Clear(); syz.Clear(); szz.Clear();
-                held.Clear();
-                weight.Clear();
                 touched.Clear();
+                if (_asked == null)
+                {
+                    _asked = new List<float>[Sides * 6];
+                    for (int j = 0; j < _asked.Length; j++)
+                        _asked[j] = new List<float>();
+                }
+                for (int j = 0; j < _asked.Length; j++)
+                    _asked[j].Clear();
                 for (int i = 0; i < _n; i++)
-                    if (_side[i] < Sides && _lift[i] > 0.05f && _touch[i])
+                    if (_side[i] < Sides && _touch[i] && _lift[i] >= FleshTune.CarryRoot)
                     {
-                        // (how far what's touched is from where the body itself puts it: the whole breast goes that far,
-                        // on average. Not "the bulk so far plus what's left": each particle takes only its share of the
-                        // bulk, so that overshot to twice the push.)
-                        // (the flesh held furthest counts most: a hand under a breast that also leans on an arm or lies
-                        // on a lap lifts it as far as the hand goes, not the average of the three; and what's lifted
-                        // is carried, not squashed between the hand and where the body would have it)
-                        // (and each contact asks only for its own direction: a palm against the side asks for nothing
-                        // up or down, a hand underneath for nothing sideways. Averaged together as plain vectors, two
-                        // palms at the sides halved what the fingers under the breast lifted.)
-                        var off = _x[i] - _body[i];
+                        // (not the flesh at the root, which is the chest's: it can't speak for where the breast goes)
                         var n = _hitNormal[i];
                         if (n.LengthSquared() < 0.25f)
                             continue;
-                        float d = MathF.Max(Vector3.Dot(off, n), 0f);
-                        float w = FleshTune.CarryFocus > 0f ? MathF.Pow(MathF.Max(d, 1e-4f), FleshTune.CarryFocus) : 1f;
-                        float l = Math.Clamp(_lift[i], 0.05f, 1f);
+                        var off = _x[i] - _body[i];
                         int side = _side[i];
-                        // (flesh near the chest, which takes little part in the bulk, counts that much less; it doesn't ask
-                        // for more bulk to make up for its small share: that sent a breast lying on a lap 6 cm up 10 cm)
-                        w *= l;
-                        held[side] += n * (w * d);
-                        weight[side] += w;
-                        // (the upper triangle of the sum of w n nᵀ)
-                        sxx[side] += w * n.X * n.X; sxy[side] += w * n.X * n.Y; sxz[side] += w * n.X * n.Z;
-                        syy[side] += w * n.Y * n.Y; syz[side] += w * n.Y * n.Z; szz[side] += w * n.Z * n.Z;
                         touched[side]++;
+                        if (MathF.Abs(n.X) > 0.5f)
+                            _asked[side * 6 + (n.X > 0f ? 0 : 1)].Add(off.X);
+                        if (MathF.Abs(n.Y) > 0.5f)
+                            _asked[side * 6 + (n.Y > 0f ? 2 : 3)].Add(off.Y);
+                        if (MathF.Abs(n.Z) > 0.5f)
+                            _asked[side * 6 + (n.Z > 0f ? 4 : 5)].Add(off.Z);
                     }
                 for (int k = 0; k < Sides; k++)
                 {
@@ -845,17 +841,12 @@ public static unsafe partial class LiveSoftBody
                         continue;
                     float heft = FleshTune.HeftOn ? _heft[k] : 1f;
                     Vector3 force;
-                    if (touched[k] >= 3 && weight[k] > 0f && _objectLitres[k] > 0f)
+                    if (touched[k] >= 3 && _objectLitres[k] > 0f)
                     {
                         float against = FleshTune.MassShare <= 0f ? 1f
                             : _objectLitres[k] / MathF.Max(_objectLitres[k] + _litres[k] * FleshTune.MassShare, 1e-4f);
                         float carry = MathF.Pow(Math.Clamp(against, 0f, 1f), MathF.Max(FleshTune.CarryPower, 0.1f));
-                        // (the least whole move that gives every contact what it asks along its own direction)
-                        // (each of the body's own directions by itself: across, up, forward. Solved together, a direction
-                        // hardly any contact asked about was made up from the slants of the others: the breast came
-                        // forward as it was lifted. And one only a few contacts ask about is given that much less.)
-                        float ridge = weight[k] * FleshTune.CarryFew + 1e-9f;
-                        var want = new Vector3(held[k].X / (sxx[k] + ridge), held[k].Y / (syy[k] + ridge), held[k].Z / (szz[k] + ridge)) * carry;
+                        var want = new Vector3(Asked(k, 0, touched[k]), Asked(k, 1, touched[k]), Asked(k, 2, touched[k])) * carry;
                         if (!MathUtil.IsFinite(want))
                             want = Vector3.Zero;
                         // Held up, it settles onto what holds it under its own weight (the heavier, the more): it
@@ -915,6 +906,34 @@ public static unsafe partial class LiveSoftBody
             for (int k = 0; k < colliders.Length && k < ids.Length; k++)
                 _lastShape[ids[k]] = colliders[k];
             LastMilliseconds = (float)clock.Elapsed.TotalMilliseconds;
+        }
+
+        // How far along one of the body's directions (0 across, 1 up, 2 forward) what touches a side asks its bulk to
+        // be: at least as far as the flesh pushed that way is, at most as far as the flesh pushed the other way.
+        private List<float>[]? _asked;
+        private float Asked(int side, int axis, int total)
+        {
+            var plus = _asked![side * 6 + axis * 2];
+            var minus = _asked[side * 6 + axis * 2 + 1];
+            // (a direction only a few of the contacts push in doesn't move the whole breast: a board's edge, a fingertip)
+            int few = Math.Max(3, (int)(total * FleshTune.CarryFew));
+            bool least = plus.Count >= few, most = minus.Count >= few;
+            float lo = least ? Furthest(plus, true) : 0f, hi = most ? Furthest(minus, false) : 0f;
+            if (least && most)
+                return lo > hi ? (lo + hi) * 0.5f : Math.Clamp(0f, lo, hi);
+            if (least)
+                return MathF.Max(lo, 0f);
+            return most ? MathF.Min(hi, 0f) : 0f;
+        }
+
+        private static float Furthest(List<float> values, bool largest)
+        {
+            values.Sort();
+            int take = Math.Max(1, values.Count / 5);
+            float sum = 0f;
+            for (int j = 0; j < take; j++)
+                sum += largest ? values[values.Count - 1 - j] : values[j];
+            return sum / take;
         }
 
         // The flesh pressed in has to go somewhere: what a collider pushes in on a side (how far in, over all the skin it
