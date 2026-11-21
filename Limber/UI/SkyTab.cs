@@ -22,7 +22,8 @@ public sealed class SkyTab
         ImGui.Spacing();
 
         // ---- time ----
-        ImGui.SeparatorText("Time of day");
+        ImGui.TextUnformatted("Time of day");
+        ImGui.Separator();
         float hours = SkyControl.TimeOn ? SkyControl.Hours : ((SkyControl.GameHours() % 24f) + 24f) % 24f;
         bool on = SkyControl.TimeOn;
         if(ImGui.Checkbox("Set the time###sky_time_on", ref on))
@@ -54,7 +55,8 @@ public sealed class SkyTab
         ImGui.Spacing();
 
         // ---- weather ----
-        ImGui.SeparatorText("Weather");
+        ImGui.TextUnformatted("Weather");
+        ImGui.Separator();
         byte now = SkyControl.GameWeather();
         ImGui.TextUnformatted(SkyControl.WeatherOn ? $"Held: {SkyControl.NameOf(SkyControl.Weather)}" : $"The zone's own: {SkyControl.NameOf(now)}");
         if(SkyControl.WeatherOn)

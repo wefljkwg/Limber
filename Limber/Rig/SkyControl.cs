@@ -200,7 +200,7 @@ public static unsafe class SkyControl
     /// <summary>The weathers this zone can have by itself (empty when not known).</summary>
     public static IReadOnlyList<(byte Id, string Name)> Zone()
     {
-        ushort territory = Plugin.ClientState.TerritoryType;
+        ushort territory = (ushort)Plugin.ClientState.TerritoryType;
         if(territory == _zoneFor)
             return _zone;
         _zoneFor = territory;
