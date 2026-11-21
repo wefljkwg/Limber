@@ -47,9 +47,10 @@ public static unsafe partial class LiveSoftBody
         public static float Dive = 4f;              // how much of a sideways way out of a collider is turned into the body (0: none)
         public static float CarryScale = 0.3f;      // the Carry slider's strength (skin carried along by a moving collider)
         public static float SkinRadius = 0.001f;    // m: how far a particle on the skin keeps off a collider (the flesh under it: half the particles' spacing)
-        public static float Envelop = 0.7f;         // how much of the flesh pressed in comes out again round what presses it (1: all of it)
+        public static float Envelop = 1f;           // times the Squish slider: how much of the flesh pressed in comes out again elsewhere
         public static float EnvelopRange = 0.05f;   // m: how far round the contact it comes out (times the breast's heft)
-        public static float EnvelopMax = 0.02f;     // m: the furthest it swells there (times the heft)
+        public static float SquishWide = 0.3f;      // how much of it comes out over the whole breast, however far from what presses (the rest: beside it)
+        public static float EnvelopMax = 0.06f;     // m: the furthest the skin swells out at Squish 1 (times the heft)
         public static float HeftLitres = 0.5f;      // the volume of a breast of heft 1
         public static float HeftMin = 0.7f, HeftMax = 2f;
         public static bool HeftOn = true;
@@ -67,7 +68,7 @@ public static unsafe partial class LiveSoftBody
         public static float CarryPower = 2f;        // how sharply being carried whole falls off for things lighter than the breast
         public static float PaizuriIn = 0.03f;      // m: at full Paizuri tightness, how far each breast is drawn toward the other round what's between them
         public static float CarryRoot = 0.3f;       // flesh taking less part in the bulk than this (near the chest) has no say in where the breast goes
-        public static float Sag = 0.08f;            // how much of being held up a breast of heft 1 gives back by settling onto what holds it (flattening and spreading on it)
+        public static float Sag = 0.08f;            // how much of being held up a breast of heft 1 gives back by settling onto what holds it (at Squish 0.7)
         public static float TowardMax = 0.012f;     // m: the furthest a breast held from outside goes whole toward the other one
         public static float CarryFew = 0.05f;       // a direction fewer than this share of the contacts push in does not move the whole breast
         public static float RootShare = 0.2f;       // flesh taking less part in the bulk than this is the breast's root

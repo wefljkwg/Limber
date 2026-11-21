@@ -1562,6 +1562,8 @@ public sealed partial class LimberTab
                 _config.Save();
             Tooltip("Small physics steps each frame (at 60 fps; the same number per second at any frame rate), with "
                 + "collisions in every one: it behaves the same at 60 and 144 fps, and fast hands don't slip through.");
+            LiveSlider("Squish###lmb_live_squish", live.Squish, v => live.Squish = v, 0f, 1.5f,
+                "Flesh that's pressed in has to go somewhere: squeezed, lifted, pushed down or pressed together, the breast swells out where it's free (above and below an arm round it, on top when it's lifted, sideways when it's pressed flat), and settles onto what holds it. 0 = the flesh is just squashed; 1 = all of what's pressed in comes out elsewhere; more = exaggerated.");
             LiveSlider("Paizuri tightness###lmb_live_paizuri", live.Paizuri, v => live.Paizuri = v, 0f, 1f,
                 "With something between the two breasts: how tightly they close round it (each breast drawn in toward the other, and the flesh closing over it). 0 = only as far as their own weight takes them.");
             LiveSlider("Breasts push each other###lmb_live_breastpush", live.BreastPush, v => live.BreastPush = v, 0f, 1f,
@@ -1576,7 +1578,7 @@ public sealed partial class LimberTab
             {
                 var d = new Limber.Gpu.LiveMeshSettings();
                 live.PullBack = d.PullBack; live.Friction = d.Friction; live.Steadiness = d.Steadiness; live.Accuracy = d.Accuracy; live.Substeps = d.Substeps;
-                live.BreastPush = d.BreastPush; live.Paizuri = d.Paizuri; live.SkinMargin = d.SkinMargin; live.ImprintDepth = d.ImprintDepth; live.ClingRange = d.ClingRange;
+                live.BreastPush = d.BreastPush; live.Paizuri = d.Paizuri; live.Squish = d.Squish; live.SkinMargin = d.SkinMargin; live.ImprintDepth = d.ImprintDepth; live.ClingRange = d.ClingRange;
                 live.Firmness = d.Firmness; live.Bounce = d.Bounce; live.Strength = d.Strength;
                 live.SideFirmness = d.SideFirmness; live.MaxBulge = d.MaxBulge; live.Carry = d.Carry; live.Smoothing = d.Smoothing;
                 _config.Save();
