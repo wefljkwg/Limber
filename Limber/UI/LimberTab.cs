@@ -1404,10 +1404,71 @@ public sealed partial class LimberTab
                 DrawPartRow(part);
         }
 
+        // 3. The skin's own physics: what the parts' "Skin" switches turn on, and the sliders used most.
+        SeparatorText("Skin physics");
+        DrawSkinPhysics();
+
         ImGui.Spacing();
-        if(ImGui.CollapsingHeader("Experimental###lmb_live_mesh"))
+        if(ImGui.CollapsingHeader("Skin physics: every setting, and starting it by hand###lmb_live_mesh"))
             DrawLiveMesh();
         GamePhysicsSection.Draw(_config, _selection.Actor);
+    }
+
+    // Which setting is a part's "Skin" switch (the skin's own physics on that part).
+    private static (Func<Limber.Gpu.LiveMeshSettings, bool> Get, Action<Limber.Gpu.LiveMeshSettings, bool> Set)? SkinSwitchOf(string key) => key switch
+    {
+        "breasts" => (s => s.SkinBreasts, (s, v) => s.SkinBreasts = v),
+        "butt" => (s => s.SkinButt, (s, v) => s.SkinButt = v),
+        "testicles" => (s => s.SkinTesticles, (s, v) => s.SkinTesticles = v),
+        "belly" => (s => s.SkinBelly, (s, v) => s.SkinBelly = v),
+        "thighs" => (s => s.SkinThighs, (s, v) => s.SkinThighs = v),
+        _ => null,
+    };
+
+    /// <summary>A part's "Skin" switch: the skin's own physics on it (dents, squeezes, being lifted), on or off by itself.</summary>
+    private void DrawSkinSwitch(string key, string label)
+    {
+        if(SkinSwitchOf(key) is not { } sw)
+            return;
+        var live = Limber.Gpu.LiveSoftBody.Settings();
+        bool on = sw.Get(live);
+        if(ImGui.Checkbox($"Skin###lmb_skin_{key}", ref on))
+        {
+            sw.Set(live, on);
+            _config.Save();
+        }
+        Tooltip($"The skin's own physics on the {label.ToLowerInvariant()}: what touches it dents and squeezes the skin itself. "
+            + "Off: this part is moved by its bones alone (lighter on the PC), the others stay as they are.");
+    }
+
+    // The skin's own physics, what's used most: the thighs' switch (they have no bones of their own to tick above) and
+    // how the flesh behaves. Everything else is under the header below.
+    private void DrawSkinPhysics()
+    {
+        var live = Limber.Gpu.LiveSoftBody.Settings();
+        ImGui.TextWrapped("What touches a part dents, squeezes and lifts its skin itself. Each part above has its own Skin switch; a part nothing is near costs nothing.");
+        ImGui.AlignTextToFramePadding();
+        ImGui.TextUnformatted("Thighs");
+        ImGui.SameLine(160 * ImGuiHelpers.GlobalScale);
+        DrawSkinSwitch("thighs", "Thighs");
+        void Slider(string label, float value, Action<float> set, float min, float max, string tip, string format = "%.2f")
+        {
+            ImGui.SetNextItemWidth(Limber.UI.Fit.Fixed(180f * ImGuiHelpers.GlobalScale));
+            if(ImGui.SliderFloat(label, ref value, min, max, format))
+                set(value);
+            if(ImGui.IsItemDeactivatedAfterEdit())
+                _config.Save();
+            Tooltip(tip + " Ctrl+click to type.");
+        }
+        using(ImRaii.Disabled(!live.SkinThighs))
+            Slider("Thigh give (cm)###lmb_skin_thigh_give", live.ThighGive, v => live.ThighGive = v, 0f, 4f,
+                "How far a thigh's skin gives under what presses it. Thighs are firm: a centimetre or two, then what presses goes into them.", "%.1f");
+        Slider("Squish###lmb_live_squish", live.Squish, v => live.Squish = v, 0f, 1.5f,
+            "Flesh that's pressed in has to go somewhere: squeezed, lifted, pushed down or pressed together, the breast swells out where it's free (above and below an arm round it, on top when it's lifted, sideways when it's pressed flat), and settles onto what holds it. 0 = the flesh is just squashed; 1 = all of what's pressed in comes out elsewhere; more = exaggerated.");
+        Slider("Paizuri tightness###lmb_live_paizuri", live.Paizuri, v => live.Paizuri = v, 0f, 1f,
+            "With something between the two breasts: how tightly they close round it (each breast drawn in toward the other, and the flesh closing over it). 0 = only as far as their own weight takes them.");
+        Slider("Firmness###lmb_skin_firm", live.Firmness, v => live.Firmness = v, 0f, 1f, "How firmly the flesh holds its shape (and springs back).");
+        Slider("Bounce###lmb_skin_bounce", live.Bounce, v => live.Bounce = v, 0f, 1f, "How long it keeps wobbling.");
     }
 
     // Step 1 of a per-vertex soft body: finding and rewriting the worn models' vertices on the GPU.
@@ -1562,10 +1623,6 @@ public sealed partial class LimberTab
                 _config.Save();
             Tooltip("Small physics steps each frame (at 60 fps; the same number per second at any frame rate), with "
                 + "collisions in every one: it behaves the same at 60 and 144 fps, and fast hands don't slip through.");
-            LiveSlider("Squish###lmb_live_squish", live.Squish, v => live.Squish = v, 0f, 1.5f,
-                "Flesh that's pressed in has to go somewhere: squeezed, lifted, pushed down or pressed together, the breast swells out where it's free (above and below an arm round it, on top when it's lifted, sideways when it's pressed flat), and settles onto what holds it. 0 = the flesh is just squashed; 1 = all of what's pressed in comes out elsewhere; more = exaggerated.");
-            LiveSlider("Paizuri tightness###lmb_live_paizuri", live.Paizuri, v => live.Paizuri = v, 0f, 1f,
-                "With something between the two breasts: how tightly they close round it (each breast drawn in toward the other, and the flesh closing over it). 0 = only as far as their own weight takes them.");
             LiveSlider("Breasts push each other###lmb_live_breastpush", live.BreastPush, v => live.BreastPush = v, 0f, 1f,
                 "How hard the two breasts push on each other where they meet (0: they pass through each other).");
             LiveSlider("Skin margin (mm)###lmb_live_margin", live.SkinMargin, v => live.SkinMargin = v, 0f, 10f,
@@ -1686,6 +1743,8 @@ public sealed partial class LimberTab
         }
         Tooltip($"Soft {part.Label.ToLowerInvariant()}: physics on every nearby character whose models are rigged.");
         ImGui.SameLine(160 * ImGuiHelpers.GlobalScale);
+        DrawSkinSwitch(part.Key, part.Label);
+        ImGui.SameLine(250 * ImGuiHelpers.GlobalScale);
         DrawSoftStatus(part);
         if(ImGui.TreeNode($"Settings###lmb_part_settings"))
         {
@@ -1763,6 +1822,52 @@ public sealed partial class LimberTab
         ImGui.TextWrapped("What pushes each soft part, and how it gives way. Works with Body physics on (and the part's physics on).");
         if(!_config.BodyPhysicsOn)
             ImGui.TextColored(Warning, "Body physics is off (Body > Body physics).");
+        // Every part's switches in one place (each part's own tab below has the rest).
+        if(ImGui.BeginTable("###lmb_collide_overview", 4, ImGuiTableFlags.SizingFixedFit | ImGuiTableFlags.RowBg))
+        {
+            ImGui.TableSetupColumn("Part");
+            ImGui.TableSetupColumn("Physics");
+            ImGui.TableSetupColumn("Collisions");
+            ImGui.TableSetupColumn("Skin");
+            ImGui.TableHeadersRow();
+            foreach(var part in Limber.BodyRig.RigParts.All)
+            {
+                using var rowId = ImRaii.PushId("ov_" + part.Key);
+                var soft = SoftFor(part);
+                ImGui.TableNextRow();
+                ImGui.TableNextColumn();
+                ImGui.AlignTextToFramePadding();
+                ImGui.TextUnformatted(part.Label);
+                ImGui.TableNextColumn();
+                bool enabled = soft.Enabled;
+                if(ImGui.Checkbox("###ov_on", ref enabled))
+                {
+                    soft.Enabled = enabled;
+                    _config.Save();
+                }
+                Tooltip($"{part.Label} physics (its bones: the jiggle).");
+                ImGui.TableNextColumn();
+                bool collide = soft.Collisions;
+                if(ImGui.Checkbox("###ov_collide", ref collide))
+                {
+                    soft.Collisions = collide;
+                    _config.Save();
+                }
+                Tooltip("What's on the body pushes it (set up in its tab below).");
+                ImGui.TableNextColumn();
+                DrawSkinSwitch(part.Key, part.Label);
+            }
+            ImGui.TableNextRow();
+            ImGui.TableNextColumn();
+            ImGui.AlignTextToFramePadding();
+            ImGui.TextUnformatted("Thighs");
+            ImGui.TableNextColumn();
+            ImGui.TableNextColumn();
+            ImGui.TableNextColumn();
+            DrawSkinSwitch("thighs", "Thighs");
+            ImGui.EndTable();
+        }
+        ImGui.Spacing();
         using var bar = ImRaii.TabBar("###lmb_collide_tabs");
         if(!bar.Success)
             return;

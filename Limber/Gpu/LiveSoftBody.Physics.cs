@@ -1199,7 +1199,7 @@ public static unsafe partial class LiveSoftBody
         // width of some of it, looking at every sixth particle where it is now.
         private bool CloseToSide(in Shape shape, int side)
         {
-            float within = shape.R + 0.07f;
+            float within = shape.R + 0.03f;
             for (int i = side % 6; i < _n; i += 6)
                 if (_side[i] == side && shape.Gap(_x[i]) < within)
                     return true;
