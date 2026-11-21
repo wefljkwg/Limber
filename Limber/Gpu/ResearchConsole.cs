@@ -39,6 +39,10 @@ public static unsafe class ResearchConsole
     public static string Last = "";
 
     private static string Dir => Path.Combine(Plugin.PluginInterface.GetPluginConfigDirectory(), "research");
+    /// <summary>The console's folder (clips to load are read from it).</summary>
+    public static string Folder => Dir;
+    /// <summary>"clip ...": Timeline clips loaded from a file and played, and where bones are (set by the plugin).</summary>
+    public static Func<string[], string>? Clip;
     public static string Folder => Dir;
     private static string CmdPath => Path.Combine(Dir, "cmd.txt");
     private static string OutPath => Path.Combine(Dir, "out.txt");
@@ -591,6 +595,16 @@ public static unsafe class ResearchConsole
                 Out($"live mesh: running {LiveSoftBody.Running}, preparing {LiveSoftBody.Preparing}, resuming {LiveSoftBody.Resuming}, allowed {LiveSoftBody.Allowed()}, "
                     + $"particles {LiveSoftBody.PhysicsParticles}, touched {LiveSoftBody.LastTouched}, auto start {LiveSoftBody.Settings().AutoStart}, "
                     + $"physics {LiveSoftBody.UsePhysics}; status: {LiveSoftBody.AutoStatus}; last error: {LiveSoftBody.LastError}");
+                return false;
+            case "clip":
+                try
+                {
+                    Out(Clip?.Invoke(parts.Skip(1).ToArray()) ?? "  not ready");
+                }
+                catch(Exception e)
+                {
+                    Out("  " + e.Message);
+                }
                 return false;
             case "props":
             {

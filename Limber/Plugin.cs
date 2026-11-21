@@ -444,6 +444,89 @@ public sealed class Plugin : IDalamudPlugin
             _mainWindow.LookAtTab = new LookAtTab(_selection, _config.Ik, _lookAt);
             _mainWindow.LimberPosesTab = new LimberPosesTab(_selection, _config.Ik, _limberPoses, _actors) { Rigs = _rigs };
             _timeline = new TimelineService(ObjectTable, _config.Ik, _rigs, _actors);
+            // (the research console: Timeline clips loaded from a file and played, and where bones are, so a marked
+            // reference clip can be put on the character's own hands and tried without the window)
+            {
+                var clipCache = new SkeletonInfoCache();
+                Limber.Gpu.ResearchConsole.Clip = args =>
+                {
+                    var timeline = _timeline;
+                    if (timeline == null)
+                        return "  no timeline";
+                    string what = args.Length > 0 ? args[0].ToLowerInvariant() : "";
+                    var all = _config.Ik.Timelines ??= new();
+                    switch (what)
+                    {
+                        case "bones":
+                        {
+                            var me = ObjectTable[0];
+                            if (me == null || !ActorSkeleton.TryGet(me.Address, me.ObjectIndex, clipCache, out var sk))
+                                return "  no character";
+                            var sb = new System.Text.StringBuilder($"  {me.Name}: bones relative to the root (cm; turn x y z w)\n");
+                            foreach (string name in args.Length > 1 ? args.Skip(1) : new[] { "j_te_l", "j_te_r", "j_ude_b_l", "j_ude_b_r", "j_naka_a_l", "j_naka_a_r", "j_oya_a_l", "j_ko_a_l", "j_mune_l", "j_mune_r", "j_sebo_c", "j_kubi" })
+                            {
+                                int bone = sk.Info.IndexOf(name);
+                                if (bone < 0)
+                                {
+                                    sb.Append($"    {name}: none\n");
+                                    continue;
+                                }
+                                var f = sk.GetModelFrame(bone);
+                                sb.Append(System.FormattableString.Invariant($"    {name}: {f.Position.X * 100f:0.0} {f.Position.Y * 100f:0.0} {f.Position.Z * 100f:0.0}; {f.Rotation.X:0.0000} {f.Rotation.Y:0.0000} {f.Rotation.Z:0.0000} {f.Rotation.W:0.0000}\n"));
+                            }
+                            return sb.ToString().TrimEnd();
+                        }
+                        case "load":
+                        {
+                            if (args.Length < 2)
+                                return "  clip load FILE";
+                            string path = System.IO.Path.Combine(Limber.Gpu.ResearchConsole.Folder, System.IO.Path.GetFileName(args[1]));
+                            var clip = Newtonsoft.Json.JsonConvert.DeserializeObject<TimelineClip>(System.IO.File.ReadAllText(path));
+                            if (clip == null)
+                                return "  nothing in the file";
+                            var me = ObjectTable[0];
+                            foreach (var track in clip.Tracks)
+                                if (track.Character is "" or "@me" && me != null)
+                                    track.Character = me.Name.TextValue;
+                            int at = all.FindIndex(c => c.Name == clip.Name);
+                            if (at >= 0)
+                                all[at] = clip;
+                            else
+                            {
+                                all.Add(clip);
+                                at = all.Count - 1;
+                            }
+                            timeline.Stop();
+                            _config.Ik.TimelineIndex = at;
+                            timeline.Refresh();
+                            return $"  \"{clip.Name}\": {clip.Tracks.Count} tracks, {clip.Length:0.00} s (clip {at + 1} of {all.Count}; not saved until the settings are)";
+                        }
+                        case "play":
+                            timeline.Play();
+                            return $"  playing \"{timeline.Clip?.Name}\"";
+                        case "stop":
+                            timeline.Stop();
+                            return "  stopped";
+                        case "seek":
+                            timeline.Pause();
+                            timeline.Seek(args.Length > 1 ? float.Parse(args[1], System.Globalization.CultureInfo.InvariantCulture) : 0f);
+                            return $"  at {timeline.Time:0.00} s";
+                        case "remove":
+                        {
+                            int at = args.Length > 1 ? all.FindIndex(c => c.Name == string.Join(' ', args.Skip(1))) : -1;
+                            if (at < 0)
+                                return "  no such clip";
+                            timeline.Stop();
+                            all.RemoveAt(at);
+                            _config.Ik.TimelineIndex = Math.Clamp(_config.Ik.TimelineIndex, 0, Math.Max(all.Count - 1, 0));
+                            return "  removed";
+                        }
+                        default:
+                            return "  clips: " + string.Join(", ", all.Select((c, i) => $"{(i == _config.Ik.TimelineIndex ? "*" : "")}{c.Name} ({c.Tracks.Count} tracks, {c.Length:0.0} s)"))
+                                + $"; {(timeline.Playing ? "playing" : "stopped")} at {timeline.Time:0.00} s\n  clip bones [NAMES] | load FILE | play | stop | seek T | remove NAME";
+                    }
+                };
+            }
             var limberAnimations = _mainWindow.LimberAnimationsTab!;
             _timeline.LimberAnimationOn = (n, k) => limberAnimations.IsOn(n, k);
             _timeline.SetLimberAnimation = (n, k, on, address, index) => limberAnimations.SetOn(n, k, on, new ActorRef(address, index, n));

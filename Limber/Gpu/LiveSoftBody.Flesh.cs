@@ -63,8 +63,8 @@ public static unsafe partial class LiveSoftBody
         public static float MassShare = 0.12f;      // how much of a breast's own weight what touches it has to match to move half of it whole (0: size doesn't matter)
         public static float BetweenReach = 0.06f;   // m: how near the middle between the breasts a collider touching both must pass to count as between them
         public static float ResetFar = 0.35f;       // m: flesh this far from where its bulk puts it is taken to have blown up, and everything starts over (at 15 cm, a breast lifted that far snapped back to rest: what lifted it went straight through)
-        public static float BulkFollow = 1500f;     // how fast the bulk goes to where the touched flesh is held (per s²)
-        public static float BulkFollowDamp = 70f;  // ...and its damping (per s)
+        public static float BulkFollow = 400f;      // how fast the bulk goes to where the touched flesh is held (per s²)
+        public static float BulkFollowDamp = 13f;  // ...and its damping (per s)
         public static float CarryPower = 2f;        // how sharply being carried whole falls off for things lighter than the breast
         public static float PaizuriIn = 0.03f;      // m: at full Paizuri tightness, how far each breast is drawn toward the other round what's between them
         public static float CarryRoot = 0.3f;       // flesh taking less part in the bulk than this (near the chest) has no say in where the breast goes
