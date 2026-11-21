@@ -729,26 +729,49 @@ float3 ApplyFx(Fx f, float3 c, float2 px, int2 mp, float3 wp, float3 rel, float3
         float3 env = Pic(px + ScreenOff(wp, R * 0.15));
         o = wet + (glints + broad) * wetness * (0.7 + 0.3 * Lum(c)) + env * fres * 0.55 * wetness * (0.4 + 0.6 * film);
         float size = 0.008 * max(f.Q.x, 0.3);
-        // -- beads sitting still: scattered through space, so wherever the skin passes one it shows as a round bead;
-        // rain brings new ones (each lasts a few seconds), sweat ones swell slowly then go
+        // -- beads: scattered through space, so wherever the skin passes one it shows as a round bead. Each one moves
+        // on its own: little ones cling, middling ones creep down in small jerks, bigger ones slide further; every
+        // bead holds and lets go at its own times, then soaks in and a new one forms elsewhere. Rain brings new ones
+        // often; sweat ones swell slowly first. (A bead may have come down from the cells above, so those are looked at.)
         {
             float cell = size * lerp(2.3, 3.2, sweat);
-            float3 ci = floor(rel / cell);
-            float hb = Hash3(ci + 0.37);
+            float3 c0 = floor(rel / cell);
             float life = lerp(6, 14, sweat);
-            float ph = Cam.w / life + hb;
-            float cyc = floor(ph), age = frac(ph);
-            float hc = Hash3(ci + cyc * 1.31 + 7.7);
-            float there = step(hc, P.y * lerp(0.9, 0.55, sweat));
-            float rb = size * (0.25 + 0.75 * Hash3(ci + cyc + 2.1)) * 0.9;
-            rb *= lerp(smoothstep(0, 0.05, age), 0.35 + 0.65 * smoothstep(0, 0.9, age), sweat) * smoothstep(1, 0.92, age);
-            float3 pt = (ci + 0.5 + (float3(Hash3(ci + cyc + 3.3), Hash3(ci + cyc + 5.9), Hash3(ci + cyc + 8.4)) - 0.5) * 0.3) * cell;
-            float3 d = rel - pt;
-            float3 dt = d - n * dot(d, n);
-            float off_ = abs(dot(d, n));
-            float re = sqrt(max(rb * rb - off_ * off_, 0));
-            if (there > 0 && re > size * 0.08)
-                o = Bead(o, px, wp, dt, re, n, v, L);
+            float bestQ = 2; float3 bestDt = 0; float bestR = 0;
+            [unroll] for (int up_ = 0; up_ < 4; up_++)
+            {
+                float3 ci = c0 + float3(0, up_, 0);
+                float hb = Hash3(ci + 0.37);
+                float ph = Cam.w / (life * (0.8 + hb * 0.4)) + hb;
+                float cyc = floor(ph), age = frac(ph);
+                float hc = Hash3(ci + cyc * 1.31 + 7.7);
+                if (hc > P.y * lerp(0.9, 0.55, sweat)) continue;
+                float big = Hash3(ci + cyc + 2.1);
+                float rb = size * (0.25 + 0.75 * big) * 0.9;
+                rb *= lerp(smoothstep(0, 0.05, age), 0.35 + 0.65 * smoothstep(0, 0.6, age), sweat) * smoothstep(1, 0.9, age);
+                // how it moves: steps of a few mm with a random hold before each, further for bigger beads
+                float tAge = age * life;
+                float rate = lerp(1.4, 0.45, sweat) * (0.6 + Hash3(ci + cyc + 4.4) * 0.8);
+                float sgt = tAge * rate;
+                float seg = floor(sgt);
+                float hold = lerp(0.3, 0.9, Hash3(float3(seg, cyc, 0) + ci * 1.7));
+                float stepLen = size * lerp(0.9, 0.5, sweat) * (0.4 + Hash3(float3(seg, 3, cyc) + ci) * 1.2);
+                float travel = (seg + smoothstep(hold, 1, frac(sgt))) * stepLen;
+                float reach = cell * (up_ + 0.5) * saturate((big - 0.3) * 1.6) * (0.4 + 0.6 * Hash3(ci + cyc + 6.6));
+                travel = min(travel, min(reach, cell * 3.4));
+                float3 jit = (float3(Hash3(ci + cyc + 3.3), Hash3(ci + cyc + 5.9), Hash3(ci + cyc + 8.4)) - 0.5) * 0.3;
+                float3 pt = (ci + 0.5 + jit) * cell - float3(0, travel, 0);
+                // a slight sideways drift as it goes, the same path each time it moves
+                pt.xz += (float2(Noise3(float3(ci.xz, pt.y * 60)), Noise3(float3(ci.zx + 9.1, pt.y * 60))) - 0.5) * size * 0.8 * saturate(travel / max(cell, 1e-4));
+                float3 d = rel - pt;
+                float off_ = dot(d, n);
+                float re = rb * sqrt(saturate(1 - off_ * off_ / (rb * rb * 6)));
+                float3 dt = d - n * off_;
+                float q = re > size * 0.08 ? length(dt) / re : 2;
+                if (q < bestQ) { bestQ = q; bestDt = dt; bestR = re; }
+            }
+            if (bestQ < 1)
+                o = Bead(o, px, wp, bestDt, bestR, n, v, L);
         }
         // -- running drops: one at a time down a column, starting somewhere random, holding, then lurching on
         // (quicker and further for rain), wandering a little side to side, slowing to a stop and soaking in
