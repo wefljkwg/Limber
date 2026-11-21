@@ -1501,7 +1501,7 @@ public sealed class Plugin : IDalamudPlugin
             case "coll":
             {
                 // actor coll INDEX NAME|default
-                ushort index = ushort.Parse(a[1]);
+                ushort index = (a[1] == "last" ? (_spawner.Made.Count > 0 ? _spawner.Made.Max() : (ushort)0) : ushort.Parse(a[1]));
                 string name = string.Join(' ', a.Skip(2));
                 var o = ObjectTable[index];
                 if(o == null || _mainWindow.AppearanceTab == null)
@@ -1521,9 +1521,9 @@ public sealed class Plugin : IDalamudPlugin
                 return "  page says: " + _mainWindow.AppearanceTab.LastStatus;
             }
             case "info":
-                return Info(ushort.Parse(a[1]));
+                return Info((a[1] == "last" ? (_spawner.Made.Count > 0 ? _spawner.Made.Max() : (ushort)0) : ushort.Parse(a[1])));
             case "despawn":
-                return _spawner.Despawn(ushort.Parse(a[1])) ? "  removed" : "  not one of Limber's";
+                return _spawner.Despawn((a[1] == "last" ? (_spawner.Made.Count > 0 ? _spawner.Made.Max() : (ushort)0) : ushort.Parse(a[1]))) ? "  removed" : "  not one of Limber's";
             case "gpose":
                 unsafe
                 {
