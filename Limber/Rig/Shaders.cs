@@ -1,4 +1,4 @@
-using System;
+﻿using System;
 using System.Collections.Concurrent;
 using System.Collections.Generic;
 using System.Linq;
@@ -292,7 +292,7 @@ public sealed unsafe class Shaders : IDisposable
             if (!same)
                 stale++;
             string from = System.IO.Path.IsPathRooted(copy.Real) ? "mod " + Short(copy.Real) : "game";
-            sb.AppendLine($"    {at.Index} {copy.Name} {copy.Part,-4} {System.IO.Path.GetFileName(at.Path)} <- {from}{(same ? "" : "  STALE: now " + (System.IO.Path.IsPathRooted(real) ? Short(real) : "game " + real))}");
+            sb.AppendLine($"    {at.Index} {copy.Name} {copy.Part,-4} {at.Path} <- {from} [{copy.Real}]{(same ? "" : "  STALE: now " + (System.IO.Path.IsPathRooted(real) ? Short(real) : "game " + real))}");
         }
         sb.Append($"  {stale} stale; {old} for looks no longer on");
         return sb.ToString();
