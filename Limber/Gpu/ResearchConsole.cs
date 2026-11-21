@@ -588,6 +588,18 @@ public static unsafe class ResearchConsole
                     + $"particles {LiveSoftBody.PhysicsParticles}, touched {LiveSoftBody.LastTouched}, auto start {LiveSoftBody.Settings().AutoStart}, "
                     + $"physics {LiveSoftBody.UsePhysics}; status: {LiveSoftBody.AutoStatus}; last error: {LiveSoftBody.LastError}");
                 return false;
+            case "props":
+            {
+                // the colliders in the world now: size, strength, and where from the breasts' middle (cm: right, up, forward in the world)
+                var all = LiveRig.Props() ?? Array.Empty<Limber.BodyRig.PropWorld>();
+                var (centre, _, _) = LiveRig.FleshWorld;
+                Out($"  {all.Length} collider(s); breasts' middle at ({centre.X:0.00} {centre.Y:0.00} {centre.Z:0.00})");
+                foreach(var p in all)
+                    Out($"    {(p.IsBox ? $"box {p.Size.X * 100f:0.0} x {p.Size.Y * 100f:0.0} x {p.Size.Z * 100f:0.0} cm" : $"capsule radius {p.Radius * 100f:0.0} cm, {Vector3.Distance(p.A, p.B) * 100f:0.0} cm between its ends")}, "
+                        + $"scale {p.Scale:0.00}, bones {p.Bones} ({p.BoneStrength:0.00}), mesh {p.Mesh} ({p.MeshStrength:0.00}), cling {p.Cling:0.00}, hand {p.HandSide}, "
+                        + $"ends at ({(p.A.X - centre.X) * 100f:0.0} {(p.A.Y - centre.Y) * 100f:0.0} {(p.A.Z - centre.Z) * 100f:0.0}) and ({(p.B.X - centre.X) * 100f:0.0} {(p.B.Y - centre.Y) * 100f:0.0} {(p.B.Z - centre.Z) * 100f:0.0})");
+                return false;
+            }
             case "flesh":
                 Out(LiveRig.DescribeFlesh());
                 return false;

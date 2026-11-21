@@ -1227,6 +1227,17 @@ public static unsafe partial class LiveSoftBody
                         // the way out", right for a way straight out of it, a point sent under a collider was first
                         // pulled sideways to under its middle: dragged, by up to the collider's own thickness.)
                         _x[i] = d < reach || shape.Box ? x + way * shape.Exit(x, way, reach) : c + way * reach; // (else: right across it, back to its side)
+                        // Never much further than it is inside: a way out that slants along the collider (turned under it,
+                        // or remembered from where it was first met) can be several times as long as the flesh is deep
+                        // in it, and all of that at once hollowed the flesh out round the collider, wider than the
+                        // collider is. The rest of the way comes in the next passes, if it's still inside then.
+                        if (d < reach && FleshTune.PushSlant > 0f)
+                        {
+                            var out0 = _x[i] - x;
+                            float gone = out0.Length(), enough = (reach - d) * FleshTune.PushSlant + 0.0005f;
+                            if (gone > enough)
+                                _x[i] = x + out0 * (enough / gone);
+                        }
                         // Never all at once: a collider that turns up inside the flesh (placed there, or one the skin
                         // has to go back across) pushes it out over a few steps, not in one jump.
                         // (Only then. Flesh a collider has been against all along stays out of it, however far that is
