@@ -694,6 +694,22 @@ public static unsafe partial class LiveSoftBody
                 _started = true;
             }
             Array.Copy(_target, _targetEnd, _n);
+            // A collider that's gone takes what the flesh remembered of it with it (which side of it each bit was on).
+            // (Kept, a collider taken away and brought back somewhere else found the flesh "on the side" it had been
+            // on where it was before: under a hand that now came up from below, so the hand pushed the breast down.)
+            if (_side0.Count > 0)
+            {
+                List<Guid>? gone = null;
+                foreach (var key in _side0.Keys)
+                    if (Array.IndexOf(ids, key) < 0)
+                        (gone ??= new List<Guid>()).Add(key);
+                if (gone != null)
+                    foreach (var key in gone)
+                    {
+                        _side0.Remove(key);
+                        _lastShape.Remove(key);
+                    }
+            }
 
             // Small steps (XPBD style): Substeps a 60 fps frame (the same number per second at any frame rate), each
             // with its share of the solver passes (Accuracy passes a 60 fps frame in all), collisions in every one.

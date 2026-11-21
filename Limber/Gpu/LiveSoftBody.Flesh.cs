@@ -70,7 +70,7 @@ public static unsafe partial class LiveSoftBody
         public static float Sag = 0.08f;            // how much of being held up a breast of heft 1 gives back by settling onto what holds it (flattening and spreading on it)
         public static float TowardMax = 0.012f;     // m: the furthest a breast held from outside goes whole toward the other one
         public static float CarryFew = 0.05f;       // a direction fewer than this share of the contacts push in does not move the whole breast
-        public static float RootShare = 0.45f;      // flesh taking less part in the bulk than this is the breast's root
+        public static float RootShare = 0.2f;       // flesh taking less part in the bulk than this is the breast's root
         public static float MaxDent = 0.08f;        // m: the furthest a collider pushes the root's flesh from where the body has it (where the root ends)
         public static float RootDent = 0.25f;       // ...and how much of that right at the chest
         public static float OwnSideClear = 0.02f;   // m: how far past a collider's side a breast's middle must be to count as "its side"
