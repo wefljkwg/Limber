@@ -279,6 +279,7 @@ public static unsafe class LiveRig
     private static readonly object FleshCheckLock = new();
     private static int _checkCount, _checkBones, _checkNew, _checkSeen;
     private static string _checkDeform = "";
+    private static int _checkCalls;
     private static Vector3 _checkAsked, _checkDrawn;
     private static float _checkWeights, _checkError;
 
@@ -315,7 +316,7 @@ public static unsafe class LiveRig
             sb.Append("    ").Append(p.Report).Append('\n');
             if (f != null && f.BulkNote.Length > 0)
                 sb.Append("    bulk: ").Append(f.BulkNote).Append('\n');
-            sb.Append("    drawn: ").Append(FleshCheck()).Append("; ").Append(_checkDeform).Append($" (now {Environment.TickCount64 % 100000})").Append('\n');
+            sb.Append("    drawn: ").Append(FleshCheck()).Append("; ").Append(_checkDeform).Append($" (now {Environment.TickCount64 % 100000}; {_checkCalls} mesh deforms in all; recording {LiveSoftBody.FleshRecording})").Append('\n');
             if (p.Plan is { } plan)
                 foreach (var model in plan.Models)
                     foreach (var mesh in model.Meshes)
@@ -2721,7 +2722,8 @@ public static unsafe class LiveRig
             bool soft = snap.Flesh != null && mesh.FleshIndex >= 0;
             var flesh = soft ? snap.Flesh!.Offsets(mesh.FleshIndex) : null;
             var fleshNormals = flesh != null ? snap.Flesh!.Normals(mesh.FleshIndex) : null;
-            if (LiveSoftBody.FleshRecording && mesh.FleshIndex >= 0)
+            _checkCalls++;
+            if (mesh.FleshIndex >= 0)
                 _checkDeform = $"deform of mesh {mesh.FleshIndex}: flesh in the snapshot {snap.Flesh != null}, offsets {(flesh == null ? "none" : flesh.Length.ToString())}, {count} vertices, the furthest {(flesh == null ? 0f : flesh.Max(v => v.Length()) * 1000f):0} mm, at {Environment.TickCount64 % 100000}";
             if (count <= Chunk)
                 moved += DeformRange(mesh, work, m, inverse, hasInverse, 0, count, snap.Colliders, snap.Bulge, flesh, soft, fleshNormals);
