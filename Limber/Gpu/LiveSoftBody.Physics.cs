@@ -994,7 +994,9 @@ public static unsafe partial class LiveSoftBody
             bool least = plus.Count >= few, most = minus.Count >= few;
             float lo = least ? Furthest(plus, true) : 0f, hi = most ? Furthest(minus, false) : 0f;
             if (least && most)
-                return lo > hi ? (lo + hi) * 0.5f : Math.Clamp(0f, lo, hi);
+                // (between the two by how much of the flesh pushes each way: a few stragglers caught under a board that
+                // lifts the rest don't halve the lift)
+                return lo > hi ? (lo * plus.Count + hi * minus.Count) / (plus.Count + minus.Count) : Math.Clamp(0f, lo, hi);
             if (least)
                 return MathF.Max(lo, 0f);
             return most ? MathF.Min(hi, 0f) : 0f;
