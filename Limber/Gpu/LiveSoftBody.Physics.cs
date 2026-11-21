@@ -1143,9 +1143,13 @@ public static unsafe partial class LiveSoftBody
                         // Never out away from its own breast (through the collider to the far side): a collider put
                         // between the breasts, its line past some of one breast's skin, pulled that skin across
                         // into it. Such a point goes out toward its own side's middle instead.
-                        if (_side[i] < Sides && _sideCount[_side[i]] > 0)
+                        // (Only for flesh that hasn't a side of it yet. Flesh that has been against it all along stays on
+                        // the side it's on: asked every time, flesh lying on a hand or a rod that lifted it higher than
+                        // its breast's own middle was "on the wrong side", sent down through what carried it, and the
+                        // breast fell through the hand halfway up. Where the breast is now, not where the body has it.)
+                        if (!have && _side[i] < Sides && _sideCount[_side[i]] > 0)
                         {
-                            var toOwn = _sideCentre[_side[i]] - c;
+                            var toOwn = _sideCentre[_side[i]] + _bulk[_side[i]] - c;
                             toOwn = shape.Across(toOwn);
                             // (only when its breast's middle is clearly to one side of the collider: one pushed straight
                             // in at the middle has it on its own line, and "toward it" means nothing there)
