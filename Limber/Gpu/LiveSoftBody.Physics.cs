@@ -802,6 +802,9 @@ public static unsafe partial class LiveSoftBody
                 Span<Vector3> held = stackalloc Vector3[Sides];
                 Span<float> weight = stackalloc float[Sides];
                 Span<int> touched = stackalloc int[Sides];
+                Span<float> sxx = stackalloc float[Sides], sxy = stackalloc float[Sides], sxz = stackalloc float[Sides];
+                Span<float> syy = stackalloc float[Sides], syz = stackalloc float[Sides], szz = stackalloc float[Sides];
+                sxx.Clear(); sxy.Clear(); sxz.Clear(); syy.Clear(); syz.Clear(); szz.Clear();
                 held.Clear();
                 weight.Clear();
                 touched.Clear();
@@ -814,11 +817,23 @@ public static unsafe partial class LiveSoftBody
                         // (the flesh held furthest counts most: a hand under a breast that also leans on an arm or lies
                         // on a lap lifts it as far as the hand goes, not the average of the three; and what's lifted
                         // is carried, not squashed between the hand and where the body would have it)
+                        // (and each contact asks only for its own direction: a palm against the side asks for nothing
+                        // up or down, a hand underneath for nothing sideways. Averaged together as plain vectors, two
+                        // palms at the sides halved what the fingers under the breast lifted.)
                         var off = _x[i] - _body[i];
-                        float w = FleshTune.CarryFocus > 0f ? MathF.Pow(MathF.Max(off.Length(), 1e-4f), FleshTune.CarryFocus) : 1f;
-                        held[_side[i]] += off * w;
-                        weight[_side[i]] += w;
-                        touched[_side[i]]++;
+                        var n = _hitNormal[i];
+                        if (n.LengthSquared() < 0.25f)
+                            continue;
+                        float d = MathF.Max(Vector3.Dot(off, n), 0f);
+                        float w = FleshTune.CarryFocus > 0f ? MathF.Pow(MathF.Max(d, 1e-4f), FleshTune.CarryFocus) : 1f;
+                        float l = Math.Clamp(_lift[i], 0.05f, 1f);
+                        int side = _side[i];
+                        held[side] += n * (w * l * d);
+                        weight[side] += w * l * l;
+                        // (the upper triangle of the sum of w l² n nᵀ)
+                        sxx[side] += w * l * l * n.X * n.X; sxy[side] += w * l * l * n.X * n.Y; sxz[side] += w * l * l * n.X * n.Z;
+                        syy[side] += w * l * l * n.Y * n.Y; syz[side] += w * l * l * n.Y * n.Z; szz[side] += w * l * l * n.Z * n.Z;
+                        touched[side]++;
                     }
                 for (int k = 0; k < Sides; k++)
                 {
@@ -831,7 +846,12 @@ public static unsafe partial class LiveSoftBody
                         float against = FleshTune.MassShare <= 0f ? 1f
                             : _objectLitres[k] / MathF.Max(_objectLitres[k] + _litres[k] * FleshTune.MassShare, 1e-4f);
                         float carry = MathF.Pow(Math.Clamp(against, 0f, 1f), MathF.Max(FleshTune.CarryPower, 0.1f));
-                        var want = held[k] / weight[k] * carry;
+                        // (the least whole move that gives every contact what it asks along its own direction)
+                        float ridge = weight[k] * 0.03f + 1e-9f;
+                        var m = new Matrix4x4(sxx[k] + ridge, sxy[k], sxz[k], 0f, sxy[k], syy[k] + ridge, syz[k], 0f, sxz[k], syz[k], szz[k] + ridge, 0f, 0f, 0f, 0f, 1f);
+                        var want = Matrix4x4.Invert(m, out var inverse) ? Vector3.Transform(held[k], inverse) * carry : held[k] / weight[k] * carry;
+                        if (!MathUtil.IsFinite(want))
+                            want = Vector3.Zero;
                         // Held up, it settles onto what holds it under its own weight (the heavier, the more): it
                         // doesn't sit on a hand or a table like a ball, it flattens on it and spreads.
                         if (want.Y > 0f && FleshTune.Sag > 0f)
