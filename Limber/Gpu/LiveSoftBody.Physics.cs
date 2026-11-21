@@ -83,6 +83,12 @@ public static unsafe partial class LiveSoftBody
         private readonly Vector3[][] _shown; // per mesh, per surface point: the steadied offset
         // Each side this step: its skin physics on (the part's own switch), and the box round where the body puts it.
         private readonly bool[] _sideOn = new bool[Sides];
+        // ...and whether it has anything to do: a collider near it, or it hasn't settled since one was (else it's left
+        // where the body has it and none of the work is done for it).
+        private readonly bool[] _sideBusy = new bool[Sides];
+        private readonly int[] _sideQuiet = new int[Sides];
+        /// <summary>How many of the parts' sides were worked on last step, of how many there are.</summary>
+        public (int Busy, int All) SidesBusy { get; private set; }
         private readonly Vector3[] _sideLo = new Vector3[Sides], _sideHi = new Vector3[Sides];
         private float _thighGive = 0.015f;
         /// <summary>Which sides are which part: 0 / 1 breasts, 2 / 3 butt, 4 / 5 testicles, 6 belly, 8 / 9 thighs.</summary>
@@ -683,6 +689,36 @@ public static unsafe partial class LiveSoftBody
                     _sideHi[_side[i]] = Vector3.Max(_sideHi[_side[i]], _target[i]);
                 }
             _thighGive = tuning.ThighGive;
+            {
+                int busy = 0, all = 0;
+                for (int k = 0; k < Sides; k++)
+                {
+                    if (_sideCount[k] == 0)
+                    {
+                        _sideBusy[k] = false;
+                        continue;
+                    }
+                    all++;
+                    bool near = false;
+                    if (_sideOn[k])
+                        for (int c = 0; c < colliders.Length && !near; c++)
+                            near = (c >= own.Length || own[c] > 0f) && NearSide(colliders[c], k);
+                    _sideQuiet[k] = near ? 0 : Math.Min(_sideQuiet[k] + 1, 100000);
+                    // (a second and a half to settle after the last thing near it left)
+                    bool was = _sideBusy[k];
+                    _sideBusy[k] = _sideOn[k] && (near || (was && _sideQuiet[k] < 90) || _bulk[k].LengthSquared() > 1e-8f);
+                    if (_sideBusy[k])
+                        busy++;
+                    else if (was)
+                        for (int i = 0; i < _n; i++)
+                            if (_side[i] == k)
+                            {
+                                _x[i] = _target[i];
+                                _v[i] = Vector3.Zero;
+                            }
+                }
+                SidesBusy = (busy, all);
+            }
             Array.Copy(_target, _body, _n);
             if (!_started)
             {
@@ -789,9 +825,9 @@ public static unsafe partial class LiveSoftBody
                     ShapeMatch(firm);
                     for (int i = 0; i < _n; i++)
                     {
-                        if (_side[i] < Sides && !_sideOn[_side[i]])
+                        if (_side[i] < Sides && !_sideBusy[_side[i]])
                         {
-                            // (a part whose skin physics is off: where the body has it, nothing more)
+                            // (a part whose skin physics is off, or with nothing near it: where the body has it, nothing more)
                             _x[i] = _target[i];
                             continue;
                         }
@@ -938,7 +974,7 @@ public static unsafe partial class LiveSoftBody
                 {
                     if (_sideCount[k] == 0)
                         continue;
-                    if (k >= BellySide || !_sideOn[k])
+                    if (k >= BellySide || !_sideBusy[k])
                     {
                         // (the belly and the thighs don't go anywhere whole; nor does a part that's off)
                         _bulk[k] = Vector3.Zero;
@@ -1132,6 +1168,19 @@ public static unsafe partial class LiveSoftBody
         // Skin isn't equally soft every way: in and out (along its own facing) it gives freely; sideways it's held
         // a little more firmly toward where the body puts it (no sloshing), unless something is touching it; and it
         // never swells further out than the bulge limit.
+        // Whether a collider is anywhere near a part's side: inside the box round where the body puts it, grown by the
+        // collider's own size, how far its flesh is carried, and how far the flesh's memory of a collider reaches.
+        private bool NearSide(in Shape shape, int side)
+        {
+            if (_sideCount[side] == 0)
+                return false;
+            float grow = (shape.Box ? shape.Half.Length() : Vector3.Distance(shape.A, shape.B) * 0.5f) + shape.R + 0.12f + _bulk[side].Length();
+            var middle = (shape.A + shape.B) * 0.5f;
+            var lo = _sideLo[side] - new Vector3(grow);
+            var hi = _sideHi[side] + new Vector3(grow);
+            return middle.X >= lo.X && middle.X <= hi.X && middle.Y >= lo.Y && middle.Y <= hi.Y && middle.Z >= lo.Z && middle.Z <= hi.Z;
+        }
+
         private void Directional(float sideFirm, float maxBulge)
         {
             float side = sideFirm * 0.12f;
@@ -1172,7 +1221,7 @@ public static unsafe partial class LiveSoftBody
             {
                 int start = _clusterStart[c], end = _clusterStart[c + 1];
                 int k = end - start;
-                if (k < 2)
+                if (k < 2 || (_side[c] < Sides && !_sideBusy[_side[c]]))
                     continue;
                 var cx = Vector3.Zero;
                 var ct = Vector3.Zero;
@@ -1258,20 +1307,8 @@ public static unsafe partial class LiveSoftBody
                 // how far its memory of a collider reaches): the others' particles aren't looked at at all. (Every
                 // collider was measured against every particle of every part in every pass: a hand at the breasts
                 // against the thighs, the arms hanging by the hips against the breasts.)
-                {
-                    float round = (shape.Box ? shape.Half.Length() : Vector3.Distance(shape.A, shape.B) * 0.5f) + r;
-                    var middle = (shape.A + shape.B) * 0.5f;
-                    for (int side = 0; side < Sides; side++)
-                    {
-                        nearSide[side] = false;
-                        if (!_sideOn[side] || _sideCount[side] == 0)
-                            continue;
-                        float grow = round + 0.12f + _bulk[side].Length();
-                        var lo = _sideLo[side] - new Vector3(grow);
-                        var hi = _sideHi[side] + new Vector3(grow);
-                        nearSide[side] = middle.X >= lo.X && middle.X <= hi.X && middle.Y >= lo.Y && middle.Y <= hi.Y && middle.Z >= lo.Z && middle.Z <= hi.Z;
-                    }
-                }
+                for (int side = 0; side < Sides; side++)
+                    nearSide[side] = _sideBusy[side] && NearSide(shape, side);
                 for (int i = 0; i < _n; i++)
                 {
                     if (_side[i] < Sides && !nearSide[_side[i]])

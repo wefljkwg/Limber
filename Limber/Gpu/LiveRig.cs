@@ -367,7 +367,7 @@ public static unsafe class LiveRig
         {
             var f = p.Plan?.Flesh;
             sb.Append($"  {address:X}: ").Append(f == null ? "no soft body on the skin" : $"{f.Particles} particles, {f.Weights}, {(f.Active ? "awake" : "asleep")}, "
-                + $"{f.Touched} points touched, {f.Milliseconds:0.0} ms a step{(f.Error.Length > 0 ? ", error: " + f.Error : "")}").Append('\n');
+                + $"{f.Touched} points touched, {f.SidesBusy.Busy} of {f.SidesBusy.All} sides busy, {f.Milliseconds:0.0} ms a step{(f.Error.Length > 0 ? ", error: " + f.Error : "")}").Append('\n');
             sb.Append("    ").Append(p.Report).Append('\n');
             if (f != null && f.BulkNote.Length > 0)
                 sb.Append("    bulk: ").Append(f.BulkNote).Append('\n');
@@ -376,7 +376,7 @@ public static unsafe class LiveRig
             if (p.Plan is { } plan)
                 foreach (var model in plan.Models)
                     foreach (var mesh in model.Meshes)
-                        sb.Append($"    {ShortName(model.File)} mesh {mesh.Layout.Mesh}: {mesh.Vertex.Length} vertices, {mesh.FleshSide.Count(x => x == 0)} left / {mesh.FleshSide.Count(x => x == 1)} right breast, "
+                        sb.Append($"    {ShortName(model.File)} mesh {mesh.Layout.Mesh}: {mesh.Vertex.Length} vertices, breasts {mesh.FleshSide.Count(x => x is 0 or 1)}, butt {mesh.FleshSide.Count(x => x is 2 or 3)}, testicles {mesh.FleshSide.Count(x => x is 4 or 5)}, belly {mesh.FleshSide.Count(x => x == 6)}, thighs {mesh.FleshSide.Count(x => x is 8 or 9)}, "
                             + $"{mesh.FleshMask.Count(x => x > 0.15f)} over 15%, {mesh.FleshTriangles.Length / 3} triangles, soft body mesh {mesh.FleshIndex}\n");
         }
         return sb.Length == 0 ? "  the live rig has nobody\n" : sb.ToString();

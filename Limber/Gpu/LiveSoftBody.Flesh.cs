@@ -229,6 +229,7 @@ public static unsafe partial class LiveSoftBody
         public int Particles => _physics.Count;
         public string Weights => _physics.Weights;
         public string BulkNote => _physics.BulkNote;
+        public (int Busy, int All) SidesBusy => _physics.SidesBusy;
         /// <summary>It has flesh on this side (0 / 1 the breasts, 2 / 3 the butt).</summary>
         public bool HasSide(int side) => _physics.HasSide(side) || _physics.HasSide(side ^ 1);
         public volatile int Touched;
