@@ -969,6 +969,12 @@ public sealed class AppearanceTab
         return result.Distinct().ToList();
     }
 
+    /// <summary>What the page last said (for the research console).</summary>
+    public string LastStatus => _status;
+
+    /// <summary>The collection set as the page's picker does it (the research console's "actor coll").</summary>
+    public void SetCollectionForTest(ActorRef actor, Guid? id) => SetCollection(actor, id);
+
     private void SetCollection(ActorRef actor, Guid? id)
     {
         try

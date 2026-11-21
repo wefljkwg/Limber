@@ -455,6 +455,7 @@ public sealed class Plugin : IDalamudPlugin
                     if (page.Length > 0)
                         _mainWindow.CurrentPage = page;
                 };
+                Limber.Gpu.ResearchConsole.Actor = args => ActorProbe(args);
                 Limber.Gpu.ResearchConsole.Minion = args => _followers?.Probe(args) ?? "  no followers";
                 Limber.Gpu.ResearchConsole.Shaders = args => Limber.Rig.ShaderProbe.Run(args, ObjectTable, _shaders);
                 Limber.Gpu.ResearchConsole.Clip = args =>
@@ -1453,6 +1454,70 @@ public sealed class Plugin : IDalamudPlugin
         _softBodyTesticles.Candidates = candidates;
         _softBodyButt.Candidates = candidates;
         _softBodyBelly.Candidates = candidates;
+    }
+
+    // The research console's "actor" command: actors added as the Actors page does, and their collection set as the
+    // Appearance page's picker does, to test it.
+    private string ActorProbe(string[] a)
+    {
+        string what = a.Length > 0 ? a[0].ToLowerInvariant() : "";
+        var me = ObjectTable.LocalPlayer;
+        if(me == null)
+            return "  no character";
+        var pi = PluginInterface;
+        string Info(ushort index)
+        {
+            var o = ObjectTable[index];
+            if(o == null)
+                return $"  #{index}: not there";
+            var (valid, own, coll) = pi.GetIpcSubscriber<int, (bool, bool, (Guid, string))>("Penumbra.GetCollectionForObject.V5").InvokeFunc(index);
+            int parent = -2;
+            try { parent = pi.GetIpcSubscriber<int, int>("Penumbra.GetCutsceneParentIndex.V5").InvokeFunc(index); } catch { }
+            int mods = 0;
+            try
+            {
+                var got = pi.GetIpcSubscriber<ushort[], Dictionary<string, HashSet<string>>?[]>("Penumbra.GetGameObjectResourcePaths.V5").InvokeFunc([index]);
+                if(got.Length > 0 && got[0] != null)
+                    mods = got[0]!.Keys.Count(k => System.IO.Path.IsPathRooted(k.TrimStart('|').Split('|').Last()));
+            }
+            catch { }
+            return $"  #{index} {o.Name.TextValue}: collection {coll.Item2} ({(own ? "its own" : "not its own")}, valid {valid}), parent {parent}, own identity {_spawner.HasOwnIdentity(index)}, {mods} files from mods";
+        }
+        switch(what)
+        {
+            case "spawn":
+            {
+                int index = _spawner.Spawn(me, false);
+                return index < 0 ? "  " + _spawner.LastError : $"  added #{index}";
+            }
+            case "list":
+                return string.Join("\n", _spawner.Made.Select(i => Info(i)).DefaultIfEmpty("  none"));
+            case "coll":
+            {
+                // actor coll INDEX NAME|default
+                ushort index = ushort.Parse(a[1]);
+                string name = string.Join(' ', a.Skip(2));
+                var o = ObjectTable[index];
+                if(o == null || _mainWindow.AppearanceTab == null)
+                    return "  not there";
+                Guid? id = null;
+                if(!name.Equals("default", StringComparison.OrdinalIgnoreCase))
+                {
+                    var all = pi.GetIpcSubscriber<Dictionary<Guid, string>>("Penumbra.GetCollections.V5").InvokeFunc();
+                    var hit = all.Where(c => c.Value.Equals(name, StringComparison.OrdinalIgnoreCase)).ToList();
+                    if(hit.Count != 1)
+                        return $"  {hit.Count} collections named {name}";
+                    id = hit[0].Key;
+                }
+                _mainWindow.AppearanceTab.SetCollectionForTest(Limber.UI.ActorRef.From(o), id);
+                return "  page says: " + _mainWindow.AppearanceTab.LastStatus;
+            }
+            case "info":
+                return Info(ushort.Parse(a[1]));
+            case "despawn":
+                return _spawner.Despawn(ushort.Parse(a[1])) ? "  removed" : "  not one of Limber's";
+        }
+        return "  actor spawn | list | coll INDEX NAME|default | info INDEX | despawn INDEX";
     }
 
     public void Dispose()
