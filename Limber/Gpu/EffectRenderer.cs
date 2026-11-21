@@ -745,7 +745,7 @@ float3 ApplyFx(Fx f, float3 c, float2 px, int2 mp, float3 wp, float3 rel, float3
                 float ph = Cam.w / (life * (0.8 + hb * 0.4)) + hb;
                 float cyc = floor(ph), age = frac(ph);
                 float hc = Hash3(ci + cyc * 1.31 + 7.7);
-                if (hc > P.y * lerp(0.9, 0.55, sweat)) continue;
+                if (hc > P.y * lerp(0.55, 0.4, sweat)) continue;
                 float big = Hash3(ci + cyc + 2.1);
                 float rb = size * (0.25 + 0.75 * big) * 0.9;
                 rb *= lerp(smoothstep(0, 0.05, age), 0.35 + 0.65 * smoothstep(0, 0.6, age), sweat) * smoothstep(1, 0.9, age);
@@ -759,13 +759,13 @@ float3 ApplyFx(Fx f, float3 c, float2 px, int2 mp, float3 wp, float3 rel, float3
                 float travel = (seg + smoothstep(hold, 1, frac(sgt))) * stepLen;
                 float reach = cell * (up_ + 0.5) * saturate((big - 0.3) * 1.6) * (0.4 + 0.6 * Hash3(ci + cyc + 6.6));
                 travel = min(travel, min(reach, cell * 3.4));
-                float3 jit = (float3(Hash3(ci + cyc + 3.3), Hash3(ci + cyc + 5.9), Hash3(ci + cyc + 8.4)) - 0.5) * 0.3;
+                float3 jit = (float3(Hash3(ci + cyc + 3.3), Hash3(ci + cyc + 5.9), Hash3(ci + cyc + 8.4)) - 0.5) * float3(0.55, 0.8, 0.55);
                 float3 pt = (ci + 0.5 + jit) * cell - float3(0, travel, 0);
                 // a slight sideways drift as it goes, the same path each time it moves
                 pt.xz += (float2(Noise3(float3(ci.xz, pt.y * 60)), Noise3(float3(ci.zx + 9.1, pt.y * 60))) - 0.5) * size * 0.8 * saturate(travel / max(cell, 1e-4));
                 float3 d = rel - pt;
                 float off_ = dot(d, n);
-                float re = rb * sqrt(saturate(1 - off_ * off_ / (rb * rb * 6)));
+                float re = rb * sqrt(saturate(1 - off_ * off_ / (rb * rb * 2.5)));
                 float3 dt = d - n * off_;
                 float q = re > size * 0.08 ? length(dt) / re : 2;
                 if (q < bestQ) { bestQ = q; bestDt = dt; bestR = re; }
