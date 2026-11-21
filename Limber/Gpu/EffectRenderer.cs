@@ -732,7 +732,7 @@ float3 ApplyFx(Fx f, float3 c, float2 px, int2 mp, float3 wp, float3 rel, float3
         // -- beads sitting still: scattered through space, so wherever the skin passes one it shows as a round bead;
         // rain brings new ones (each lasts a few seconds), sweat ones swell slowly then go
         {
-            float cell = size * lerp(3.2, 4.5, sweat);
+            float cell = size * lerp(2.3, 3.2, sweat);
             float3 ci = floor(rel / cell);
             float hb = Hash3(ci + 0.37);
             float life = lerp(6, 14, sweat);
@@ -742,7 +742,7 @@ float3 ApplyFx(Fx f, float3 c, float2 px, int2 mp, float3 wp, float3 rel, float3
             float there = step(hc, P.y * lerp(0.9, 0.55, sweat));
             float rb = size * (0.25 + 0.75 * Hash3(ci + cyc + 2.1)) * 0.9;
             rb *= lerp(smoothstep(0, 0.05, age), 0.35 + 0.65 * smoothstep(0, 0.9, age), sweat) * smoothstep(1, 0.92, age);
-            float3 pt = (ci + 0.5 + (float3(Hash3(ci + cyc + 3.3), Hash3(ci + cyc + 5.9), Hash3(ci + cyc + 8.4)) - 0.5) * 0.4) * cell;
+            float3 pt = (ci + 0.5 + (float3(Hash3(ci + cyc + 3.3), Hash3(ci + cyc + 5.9), Hash3(ci + cyc + 8.4)) - 0.5) * 0.3) * cell;
             float3 d = rel - pt;
             float3 dt = d - n * dot(d, n);
             float off_ = abs(dot(d, n));
