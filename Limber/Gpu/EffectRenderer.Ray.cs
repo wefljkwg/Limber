@@ -572,7 +572,7 @@ float Noise2(float2 p)
 }
 // One layer of falling drops where the view ray is this far out: columns on a grid across the ground, each with drops
 // falling down it (slanted by the wind), drawn as streaks a pixel or two wide.
-float RainLayer(float3 W, float dist, float layer)
+float RainLayer(float3 W, float3 dir, float dist, float layer)
 {
     float speed = Rn.z;
     float3 p = W;
@@ -583,7 +583,10 @@ float RainLayer(float3 W, float dist, float layer)
     float h = Hash2(c + layer * 17.13);
     if (h > Rn.x * 0.9 + 0.05) return 0;
     float2 at = float2(Hash2(c + 3.1), Hash2(c + 7.7)) * 0.8 + 0.1;
-    float across = length((f - at) * cell) / max(dist * Rn4.x, 0.0001);
+    // (how far beside the drop across the screen; how far in front or behind doesn't matter: each layer stands for a
+    // slab of rain that deep)
+    float2 side = normalize(float2(-dir.z, dir.x) + float2(0.0001, 0));
+    float across = abs(dot((f - at) * cell, side)) / max(dist * Rn4.x, 0.0001);
     if (across > 1.5) return 0;
     float L = Rn.y * (0.6 + h * 0.8);
     float period = 3 + Hash2(c + 5.5) * 4;
@@ -610,7 +613,7 @@ float Splashes(float3 P)
             if (age > life) continue;
             float k = age / life;
             float r = length(P.xz - at);
-            float ring = exp(-pow((r - k * 0.07) / 0.007, 2)) * (1 - k);
+            float ring = exp(-pow((r - k * 0.07) / 0.009, 2)) * (1 - k) * (1 - k) * 0.7;
             float hit = exp(-pow(r / 0.012, 2)) * saturate(1 - k * 5);
             s += ring + hit * 1.5;
         }
@@ -656,7 +659,7 @@ float3 RainOver(float3 c, float2 uv, float sceneDist, float2 px)
     {
         float dl = layers[i];
         if (dl >= sceneDist) break;
-        drops += RainLayer(Cam.xyz + dir * dl, dl, i) * (1 - i * 0.1);
+        drops += RainLayer(Cam.xyz + dir * dl, dir, dl, i) * (1 - i * 0.1);
     }
     float sky = Lum(Src.SampleLevel(Lin, float2(0.5, 0.1), 0).rgb);
     float3 rainLight = float3(0.8, 0.84, 0.9) * (0.35 + sky * 0.8) * Rn3.y;
