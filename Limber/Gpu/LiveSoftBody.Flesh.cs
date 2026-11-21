@@ -378,11 +378,10 @@ public static unsafe partial class LiveSoftBody
                 try
                 {
                     Step(m, colliders, ids, own, cling, share, tuning, smoothing, world);
-                    Error = "";
                 }
                 catch (Exception e)
                 {
-                    Error = e.Message;
+                    Error = $"{DateTime.Now:HH:mm:ss} {e.GetType().Name}: {e.Message} {e.StackTrace?.Split('\n').FirstOrDefault()?.Trim()}";
                     _offsets = null;
                 }
                 finally
