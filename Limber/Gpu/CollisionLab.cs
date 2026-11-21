@@ -376,8 +376,13 @@ public static unsafe class CollisionLab
     /// body puts each point, and where it's drawn), else the lattice soft body's own surface points.</summary>
     internal static (Vector3[] AtRest, Vector3[] Now) Surfaces(SoftBody body, nint address)
     {
-        if(body.Part == RigParts.Breasts && LiveRig.FleshSkin(address) is { } skin && skin.Rest.Length == skin.Now.Length && skin.Rest.Length >= 8)
-            return (skin.Rest, skin.Now);
+        // (the part's own points of the soft body on the skin, breasts or butt: the lattice's surface isn't where the skin is)
+        if((body.Part == RigParts.Breasts || body.Part == RigParts.Butt) && LiveRig.FleshSkin(address) is { } skin && skin.Rest.Length == skin.Now.Length)
+        {
+            var (rest, now) = skin.Of(body.Part == RigParts.Breasts ? 0 : 2);
+            if(rest.Length >= 8)
+                return (rest, now);
+        }
         return (body.GrabSurface, body.DebugSurface);
     }
 

@@ -179,6 +179,22 @@ public static unsafe partial class LiveSoftBody
         public sealed class SkinShot
         {
             public required Vector3[] Rest, Now;
+            /// <summary>Which part each point is on: 0 / 1 the breasts, 2 / 3 the butt.</summary>
+            public required sbyte[] Side;
+
+            /// <summary>The points of one part (its first side: 0 the breasts, 2 the butt).</summary>
+            public (Vector3[] Rest, Vector3[] Now) Of(int part)
+            {
+                var rest = new List<Vector3>();
+                var now = new List<Vector3>();
+                for (int i = 0; i < Side.Length; i++)
+                    if ((Side[i] & ~1) == part)
+                    {
+                        rest.Add(Rest[i]);
+                        now.Add(Now[i]);
+                    }
+                return (rest.ToArray(), now.ToArray());
+            }
         }
         public volatile SkinShot? Skin;
         private const int SkinEvery = 3;
@@ -195,15 +211,17 @@ public static unsafe partial class LiveSoftBody
                 count += (posed.Length + SkinEvery - 1) / SkinEvery;
             var rest = new Vector3[count];
             var now = new Vector3[count];
+            var sides = new sbyte[count];
             int at = 0;
             for (int mi = 0; mi < posedAll.Length; mi++)
                 for (int g = 0; g < posedAll[mi].Length; g += SkinEvery)
                 {
                     rest[at] = Vector3.Transform(posedAll[mi][g], world);
                     now[at] = offsets?[mi] is { } off && g < off.Length ? Vector3.Transform(posedAll[mi][g] + off[g], world) : rest[at];
+                    sides[at] = (sbyte)_meshes[mi].Groups[g].Side;
                     at++;
                 }
-            Skin = new SkinShot { Rest = rest, Now = now };
+            Skin = new SkinShot { Rest = rest, Now = now, Side = sides };
         }
         private int _busy, _quiet = int.MaxValue / 2;
         private readonly int _slots;            // the highest bone slot used + 1
@@ -429,6 +447,7 @@ public static unsafe partial class LiveSoftBody
             var posedAll = new Vector3[_meshes.Length][];
             var facingAll = new Vector3[_meshes.Length][];
             Vector3 lo = new(float.MaxValue), hi = new(float.MinValue);
+            Vector3 breastLo = new(float.MaxValue), breastHi = new(float.MinValue); // (the breasts by themselves: what a camera is aimed at)
             for (int mi = 0; mi < _meshes.Length; mi++)
             {
                 var groups = _meshes[mi].Groups;
@@ -450,6 +469,11 @@ public static unsafe partial class LiveSoftBody
                     facing[g] = nn.LengthSquared() > 1e-20f ? Vector3.Normalize(nn) : grp.RestNormal;
                     lo = Vector3.Min(lo, posed[g]);
                     hi = Vector3.Max(hi, posed[g]);
+                    if (grp.Side < 2)
+                    {
+                        breastLo = Vector3.Min(breastLo, posed[g]);
+                        breastHi = Vector3.Max(breastHi, posed[g]);
+                    }
                 }
                 posedAll[mi] = posed;
                 facingAll[mi] = facing;
@@ -459,8 +483,9 @@ public static unsafe partial class LiveSoftBody
             // nothing to do, the skin is where the lattice puts it.
             bool near = false;
             var centre = (lo + hi) * 0.5f;
-            Centre = centre;
-            Radius = (hi - lo).Length() * 0.5f;
+            bool anyBreast = breastLo.X <= breastHi.X;
+            Centre = anyBreast ? (breastLo + breastHi) * 0.5f : centre;
+            Radius = (anyBreast ? breastHi - breastLo : hi - lo).Length() * 0.5f;
             var half = (hi - lo) * 0.5f + new Vector3(0.06f);
             for (int k = 0; k < colliders.Length && !near; k++)
             {
