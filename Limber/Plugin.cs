@@ -516,11 +516,19 @@ public sealed class Plugin : IDalamudPlugin
                     {
                         case "bones":
                         {
-                            var me = ObjectTable[0];
+                            // (clip bones [#INDEX] [NAMES]: another character's, e.g. #201 for an added actor)
+                            var whoArgs = args.Skip(1).ToList();
+                            int whoIndex = 0;
+                            if (whoArgs.Count > 0 && whoArgs[0].StartsWith('#') && int.TryParse(whoArgs[0][1..], out int wi))
+                            {
+                                whoIndex = wi;
+                                whoArgs.RemoveAt(0);
+                            }
+                            var me = ObjectTable[whoIndex];
                             if (me == null || !ActorSkeleton.TryGet(me.Address, me.ObjectIndex, clipCache, out var sk))
                                 return "  no character";
                             var sb = new System.Text.StringBuilder($"  {me.Name}: bones relative to the root (cm; turn x y z w)\n");
-                            foreach (string name in args.Length > 1 ? args.Skip(1) : new[] { "j_te_l", "j_te_r", "j_ude_b_l", "j_ude_b_r", "j_naka_a_l", "j_naka_a_r", "j_oya_a_l", "j_ko_a_l", "j_mune_l", "j_mune_r", "j_sebo_c", "j_kubi" })
+                            foreach (string name in whoArgs.Count > 0 ? whoArgs : new[] { "j_te_l", "j_te_r", "j_ude_b_l", "j_ude_b_r", "j_naka_a_l", "j_naka_a_r", "j_oya_a_l", "j_ko_a_l", "j_mune_l", "j_mune_r", "j_sebo_c", "j_kubi" })
                             {
                                 int bone = sk.Info.IndexOf(name);
                                 if (bone < 0)
