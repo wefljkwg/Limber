@@ -448,6 +448,13 @@ public sealed class Plugin : IDalamudPlugin
             // reference clip can be put on the character's own hands and tried without the window)
             {
                 var clipCache = new SkeletonInfoCache();
+                // (and a page of the window opened, to be looked at in a picture)
+                Limber.Gpu.ResearchConsole.Page = page =>
+                {
+                    _mainWindow.IsOpen = page.Length > 0;
+                    if (page.Length > 0)
+                        _mainWindow.CurrentPage = page;
+                };
                 Limber.Gpu.ResearchConsole.Clip = args =>
                 {
                     var timeline = _timeline;

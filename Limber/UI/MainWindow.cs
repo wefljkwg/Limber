@@ -519,7 +519,7 @@ public sealed class MainWindow : Window
         }
     }
 
-    private string CurrentPage
+    internal string CurrentPage
     {
         get => Cfg.Ik.UiPage ?? "start";
         set

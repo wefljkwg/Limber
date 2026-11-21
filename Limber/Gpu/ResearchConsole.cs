@@ -41,6 +41,8 @@ public static unsafe class ResearchConsole
     private static string Dir => Path.Combine(Plugin.PluginInterface.GetPluginConfigDirectory(), "research");
     /// <summary>"clip ...": Timeline clips loaded from a file and played, and where bones are (set by the plugin).</summary>
     public static Func<string[], string>? Clip;
+    /// <summary>"page ID": the window opened on that page ("page" alone: closed), set by the plugin.</summary>
+    public static Action<string>? Page;
     public static string Folder => Dir;
     private static string CmdPath => Path.Combine(Dir, "cmd.txt");
     private static string OutPath => Path.Combine(Dir, "out.txt");
@@ -593,6 +595,10 @@ public static unsafe class ResearchConsole
                 Out($"live mesh: running {LiveSoftBody.Running}, preparing {LiveSoftBody.Preparing}, resuming {LiveSoftBody.Resuming}, allowed {LiveSoftBody.Allowed()}, "
                     + $"particles {LiveSoftBody.PhysicsParticles}, touched {LiveSoftBody.LastTouched}, auto start {LiveSoftBody.Settings().AutoStart}, "
                     + $"physics {LiveSoftBody.UsePhysics}; status: {LiveSoftBody.AutoStatus}; last error: {LiveSoftBody.LastError}");
+                return false;
+            case "page":
+                Page?.Invoke(parts.Length > 1 ? parts[1] : "");
+                Out(parts.Length > 1 ? $"  the window, on \"{parts[1]}\"" : "  the window closed");
                 return false;
             case "clip":
                 try
