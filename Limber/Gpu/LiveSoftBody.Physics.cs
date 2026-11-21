@@ -1226,6 +1226,11 @@ public static unsafe partial class LiveSoftBody
                         // No side yet (it arrived inside, e.g. placed between the breasts): out toward its own side,
                         // where the body puts it, never through to the other breast.
                         var way = have ? was : OwnWay(_target[i], shape, normal);
+                        // (A box it's well inside, by a way it remembers that runs the long way through it: the nearest face instead.
+                        // Flesh a board came down on from above, that remembered being behind it, was held in it and worked back
+                        // out the far end a little each pass, and took its whole breast 12 cm back into the chest with it.)
+                        if (have && shape.Box && d < reach && normal.LengthSquared() > 0.5f && shape.Exit(x, way, reach) > (reach - d) * 3f + 0.01f)
+                            way = normal;
                         bool across = false;
                         // Under it, not along ahead of it: whatever of the way out runs along the skin is turned into
                         // the body (and nothing of it lifts the skin off the body), so a collider moving across the
