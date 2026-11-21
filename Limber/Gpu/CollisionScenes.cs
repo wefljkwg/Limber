@@ -266,7 +266,9 @@ public static unsafe class CollisionScenes
                     // (the palm against the side, the fingers under)
                     list.Add(Board(hand * 2, At(outer + sign * (inBy - 0.015f), lap + 0.085f + raise, depthAt), new Vector3(0.03f, 0.14f, 0.16f)));
                     if(away < 0.5f)
-                        list.Add(Board(hand * 2 + 1, At(outer + sign * (inBy + 0.05f), lap + 0.014f + raise, depthAt), new Vector3(0.11f, 0.025f, 0.16f)));
+                        // (its top just proud of the lap, so the breast lying there lies on the hand too and the hand comes in under
+                        // it; a hand put at once inside the flesh pushed it aside and came up through it)
+                        list.Add(Board(hand * 2 + 1, At(outer + sign * (inBy + 0.05f), lap + 0.005f - 0.02f + raise, depthAt), new Vector3(0.11f, 0.04f, 0.18f)));
                 }
                 list.Add(Board(4, At(s.Middle, lap - 0.01f, midDepth + 0.02f), new Vector3(width + 0.3f, 0.02f, (s.Front - s.Back) + 0.3f)));
                 if(s.Radius > 0.001f)
