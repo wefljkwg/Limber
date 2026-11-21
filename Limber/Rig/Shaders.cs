@@ -331,7 +331,7 @@ public sealed unsafe class Shaders : IDisposable
         string real = path;
         try
         {
-            real = Plugin.PluginInterface.GetIpcSubscriber<string, int, string>("Penumbra.ResolveGameObjectPath.V5").InvokeFunc(path, index);
+            real = Plugin.PluginInterface.GetIpcSubscriber<string, int, string>("Penumbra.ResolveGameObjectPath").InvokeFunc(path, index);
         }
         catch
         {

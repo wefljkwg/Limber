@@ -46,9 +46,9 @@ public static class ShaderProbe
                         try { sb.AppendLine($"    {label}: {f()}"); }
                         catch (Exception e) { sb.AppendLine($"    {label}: {e.GetType().Name}: {e.Message}"); }
                     }
-                    Try("object (V5)", () => pi.GetIpcSubscriber<string, int, string>("Penumbra.ResolveGameObjectPath.V5").InvokeFunc(rest, index));
-                    Try("player (V5)", () => pi.GetIpcSubscriber<string, string>("Penumbra.ResolvePlayerPath.V5").InvokeFunc(rest));
-                    Try("default (V5)", () => pi.GetIpcSubscriber<string, string>("Penumbra.ResolveDefaultPath.V5").InvokeFunc(rest));
+                    Try("object", () => pi.GetIpcSubscriber<string, int, string>("Penumbra.ResolveGameObjectPath").InvokeFunc(rest, index));
+                    Try("player", () => pi.GetIpcSubscriber<string, string>("Penumbra.ResolvePlayerPath").InvokeFunc(rest));
+                    Try("default", () => pi.GetIpcSubscriber<string, string>("Penumbra.ResolveDefaultPath").InvokeFunc(rest));
                     return sb.ToString().TrimEnd();
                 }
                 case "redraw":
@@ -171,6 +171,16 @@ public static class ShaderProbe
                         {
                             var designs = pi.GetIpcSubscriber<Dictionary<Guid, string>>("Glamourer.GetDesignList.V2").InvokeFunc();
                             return $"  {designs.Count} designs: " + string.Join(", ", designs.Values.OrderBy(v => v).Where(v => arg.Length == 0 || v.Contains(arg, StringComparison.OrdinalIgnoreCase)).Take(80));
+                        }
+                        case "version":
+                        {
+                            var sb = new StringBuilder();
+                            try { sb.Append("  ApiVersion.V2: " + pi.GetIpcSubscriber<(int, int)>("Glamourer.ApiVersion.V2").InvokeFunc()); }
+                            catch (Exception e) { sb.Append("  ApiVersion.V2: " + e.Message); }
+                            try { sb.Append("\n  ApiVersions: " + pi.GetIpcSubscriber<(int, int)>("Glamourer.ApiVersions").InvokeFunc()); }
+                            catch (Exception e) { sb.Append("\n  ApiVersions: " + e.Message); }
+                            sb.Append("\n  loaded: " + string.Join(", ", pi.InstalledPlugins.Where(x => x.IsLoaded && (x.InternalName.Contains("lamour") || x.InternalName.Contains("enumbra"))).Select(x => x.InternalName + " " + x.Version)));
+                            return sb.ToString();
                         }
                         case "save":
                         {

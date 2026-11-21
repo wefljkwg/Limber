@@ -1,4 +1,4 @@
-using System;
+﻿using System;
 using System.Collections.Generic;
 using System.Linq;
 using Limber.Core;
@@ -655,7 +655,7 @@ public static unsafe class BodySwap
                 string real = key.Path;
                 try
                 {
-                    real = Plugin.PluginInterface.GetIpcSubscriber<string, int, string>("Penumbra.ResolveGameObjectPath.V5").InvokeFunc(key.Path, key.Index);
+                    real = Plugin.PluginInterface.GetIpcSubscriber<string, int, string>("Penumbra.ResolveGameObjectPath").InvokeFunc(key.Path, key.Index);
                 }
                 catch
                 {
