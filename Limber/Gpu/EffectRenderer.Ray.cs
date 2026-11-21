@@ -577,7 +577,7 @@ float RainLayer(float3 W, float3 dir, float dist, float layer)
     float speed = Rn.z;
     float3 p = W;
     p.xz -= float2(Rn.w, Rn2.x) * (p.y / speed);
-    float cell = 0.2 + dist * 0.05;
+    float cell = 0.06 + dist * 0.02;
     float2 c = floor(p.xz / cell);
     float2 f = p.xz / cell - c;
     float h = Hash2(c + layer * 17.13);
@@ -587,13 +587,13 @@ float RainLayer(float3 W, float3 dir, float dist, float layer)
     // slab of rain that deep)
     float2 side = normalize(float2(-dir.z, dir.x) + float2(0.0001, 0));
     float across = abs(dot((f - at) * cell, side)) / max(dist * Rn4.x, 0.0001);
-    if (across > 1.5) return 0;
-    float L = Rn.y * (0.6 + h * 0.8);
-    float period = 3 + Hash2(c + 5.5) * 4;
+    if (across > 2.2) return 0;
+    float L = Rn.y * (0.6 + h * 0.8) * 1.4;
+    float period = 0.8 + Hash2(c + 5.5) * 1.6;
     float y = p.y + Cam.w * speed + Hash2(c + 11.3) * 50;
     float fy = frac(y / period) * period;
     if (fy > L) return 0;
-    return saturate(1.5 - across) * (1 - fy / L) * (0.5 + h);
+    return saturate(1 - across / 2.2) * (1 - fy / L) * (0.6 + h * 0.6);
 }
 float Splashes(float3 P)
 {
@@ -654,16 +654,17 @@ float3 RainOver(float3 c, float2 uv, float sceneDist, float2 px)
     float3 a = WorldAt(uv, 0.5);
     float3 dir = normalize(a - Cam.xyz);
     float drops = 0;
-    float layers[6] = { 0.8, 1.6, 3.0, 5.5, 10.0, 18.0 };
-    [loop] for (int i = 0; i < 6; i++)
+    float layers[8] = { 0.6, 1.2, 2.0, 3.0, 4.5, 7.0, 11.0, 17.0 };
+    [loop] for (int i = 0; i < 8; i++)
     {
         float dl = layers[i];
         if (dl >= sceneDist) break;
-        drops += RainLayer(Cam.xyz + dir * dl, dir, dl, i) * (1 - i * 0.1);
+        drops += RainLayer(Cam.xyz + dir * dl, dir, dl, i) * (1 - i * 0.07);
     }
     float sky = Lum(Src.SampleLevel(Lin, float2(0.5, 0.1), 0).rgb);
     float3 rainLight = float3(0.8, 0.84, 0.9) * (0.35 + sky * 0.8) * Rn3.y;
-    c = lerp(c, max(c, rainLight), saturate(drops * 0.55));
+    drops = saturate(drops * 0.6);
+    c = lerp(c, max(c, rainLight), drops) + rainLight * drops * 0.18;
     float haze = (1 - exp(-min(sceneDist, 300) * 0.012 * Rn3.w * (0.3 + Rn.x))) * 0.8;
     c = lerp(c, float3(0.55, 0.58, 0.62) * (0.5 + sky * 0.6), haze);
     return c;
