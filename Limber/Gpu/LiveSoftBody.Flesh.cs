@@ -57,7 +57,7 @@ public static unsafe partial class LiveSoftBody
         public static bool OwnHands = true;         // the character's own forearms and hands press its skin
         public static bool OwnArms = false;         // ...and its upper arms (they rest against the sides of big breasts)
         public static float LimbSize = 1f;          // their thickness (times the built-in sizes)
-        public static float Fall = 7f;              // m/s²: how fast a breast lifted above where it hangs falls back when let go
+        public static float Fall = 10f;             // m/s²: how fast a breast lifted above where it hangs falls back when let go
         public static float PaizuriPull = 1f;       // m/s²: at full Paizuri tightness, how hard each breast is drawn toward the other round what's between them
         public static float PaizuriWrap = 2f;       // ...and how much more the flesh closes over it (times the usual, added)
         public static float MassShare = 0.12f;      // how much of a breast's own weight what touches it has to match to move half of it whole (0: size doesn't matter)
