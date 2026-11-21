@@ -1,4 +1,4 @@
-using Dalamud.Bindings.ImGui;
+﻿using Dalamud.Bindings.ImGui;
 using Dalamud.Game.Command;
 using Dalamud.Interface.Windowing;
 using Dalamud.IoC;
@@ -1474,14 +1474,20 @@ public sealed class Plugin : IDalamudPlugin
             int parent = -2;
             try { parent = pi.GetIpcSubscriber<int, int>("Penumbra.GetCutsceneParentIndex.V5").InvokeFunc(index); } catch { }
             int mods = 0;
+            string modNames = "";
             try
             {
                 var got = pi.GetIpcSubscriber<ushort[], Dictionary<string, HashSet<string>>?[]>("Penumbra.GetGameObjectResourcePaths.V5").InvokeFunc([index]);
                 if(got.Length > 0 && got[0] != null)
-                    mods = got[0]!.Keys.Count(k => System.IO.Path.IsPathRooted(k.TrimStart('|').Split('|').Last()));
+                {
+                    var files = got[0]!.Keys.Select(k => k.TrimStart('|').Split('|').Last()).Where(System.IO.Path.IsPathRooted).ToList();
+                    mods = files.Count;
+                    // (which mods: the folder under the mod library's)
+                    modNames = string.Join(", ", files.Select(f => { var parts = f.Replace('\\', '/').Split('/'); int u = Array.FindIndex(parts, x => x.Equals("Unsorted", StringComparison.OrdinalIgnoreCase)); return u >= 0 && u + 1 < parts.Length ? parts[u + 1] : parts.Length > 4 ? parts[4] : f; }).Distinct().OrderBy(x => x));
+                }
             }
             catch { }
-            return $"  #{index} {o.Name.TextValue}: collection {coll.Item2} ({(own ? "its own" : "not its own")}, valid {valid}), parent {parent}, own identity {_spawner.HasOwnIdentity(index)}, {mods} files from mods";
+            return $"  #{index} {o.Name.TextValue}: collection {coll.Item2} ({(own ? "its own" : "not its own")}, valid {valid}), parent {parent}, own identity {_spawner.HasOwnIdentity(index)}, {mods} files from mods: {modNames}";
         }
         switch(what)
         {
