@@ -1522,6 +1522,16 @@ public sealed class Plugin : IDalamudPlugin
                 return Info(ushort.Parse(a[1]));
             case "despawn":
                 return _spawner.Despawn(ushort.Parse(a[1])) ? "  removed" : "  not one of Limber's";
+            case "gpose":
+                unsafe
+                {
+                    var ui = FFXIVClientStructs.FFXIV.Client.UI.UIModule.Instance();
+                    if(ui == null)
+                        return "  no UI module";
+                    bool on = !(a.Length > 1 && a[1] == "off");
+                    bool ok = on ? ui->EnterGPose() : ui->ExitGPose();
+                    return $"  {(on ? "entering" : "leaving")} GPose: {ok}";
+                }
         }
         return "  actor spawn | list | coll INDEX NAME|default | info INDEX | despawn INDEX";
     }
