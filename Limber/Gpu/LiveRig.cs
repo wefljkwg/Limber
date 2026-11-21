@@ -243,6 +243,17 @@ public static unsafe class LiveRig
 
     private static volatile bool PressSeen;
 
+    // The character's own limbs as colliders for the soft body on its skin: bone to bone, radius (model units), and
+    // whether it's an upper arm (those hang against the sides of big breasts all the time: off unless asked).
+    private static readonly (string From, string To, float Radius, bool Arm)[] BodyLimbs =
+    [
+        ("j_ude_b_l", "j_te_l", 0.032f, false), ("j_ude_b_r", "j_te_r", 0.032f, false),
+        ("j_te_l", "j_naka_a_l", 0.036f, false), ("j_te_r", "j_naka_a_r", 0.036f, false),
+        ("j_naka_a_l", "j_naka_b_l", 0.03f, false), ("j_naka_a_r", "j_naka_b_r", 0.03f, false),
+        ("j_ude_a_l", "j_ude_b_l", 0.042f, true), ("j_ude_a_r", "j_ude_b_r", 0.042f, true),
+    ];
+    private static readonly Guid[] BodyLimbIds = Enumerable.Range(0, 8).Select(i => new Guid(0x4c696d62, 0x6c69, 0x6d62, 0, 0, 0, 0, 0, 0, 1, (byte)i)).ToArray();
+
     private sealed class Snapshot
     {
         public required Plan Plan;
@@ -454,6 +465,22 @@ public static unsafe class LiveRig
                     own.Add(strength);
                     cling.Add(grabbing ? MathF.Max(prop.Cling, LiveSoftBody.GrabCling) : prop.Cling);
                     share.Add(grabbing ? 0.5f : 1f);
+                }
+                // The character's own forearms and hands (and upper arms, if asked): they press its skin too. (They
+                // only pushed the lattice's bones: hands cupping the breasts or arms hugging them went into the skin.)
+                for (int limb = 0; limb < BodyLimbs.Length; limb++)
+                {
+                    var (boneA, boneB, limbRadius, arm) = BodyLimbs[limb];
+                    if (arm ? !LiveSoftBody.FleshTune.OwnArms : !LiveSoftBody.FleshTune.OwnHands)
+                        continue;
+                    int a = sk.Info.IndexOf(boneA), b = sk.Info.IndexOf(boneB);
+                    if (a < 0 || b < 0)
+                        continue;
+                    shapes.Add(new Shape(sk.GetModelPosition(a), sk.GetModelPosition(b), limbRadius * LiveSoftBody.FleshTune.LimbSize));
+                    ids.Add(BodyLimbIds[limb]);
+                    own.Add(1f);
+                    cling.Add(0f);
+                    share.Add(1f);
                 }
                 flesh.Queue(skin, shapes.ToArray(), ids.ToArray(), own.ToArray(), cling.ToArray(), share.ToArray(), sk.ModelToWorld);
                 LiveSoftBody.LastTouched = flesh.Touched;
