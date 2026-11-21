@@ -257,20 +257,22 @@ public static unsafe class CollisionScenes
                 float inBy = 0.02f + 0.03f * lift - 0.06f * away;
                 float raise = s.Depth * lift;
                 float depthAt = midDepth + 0.04f;
+                // (the lap: in the clip the breasts lie on it, spread; "table" is how far up into where they hang it is)
+                float lap = s.Bottom + (s.Table >= 0f ? s.Table : 0.06f);
                 for(int hand = 0; hand < 2; hand++)
                 {
                     float sign = hand == 0 ? 1f : -1f;
                     float outer = hand == 0 ? s.OuterLeft : s.OuterRight;
                     // (the palm against the side, the fingers under)
-                    list.Add(Board(hand * 2, At(outer + sign * (inBy - 0.015f), s.Bottom + 0.07f + raise, depthAt), new Vector3(0.03f, 0.14f, 0.16f)));
+                    list.Add(Board(hand * 2, At(outer + sign * (inBy - 0.015f), lap + 0.085f + raise, depthAt), new Vector3(0.03f, 0.14f, 0.16f)));
                     if(away < 0.5f)
-                        list.Add(Board(hand * 2 + 1, At(outer + sign * (inBy + 0.05f), s.Bottom - 0.012f + raise, depthAt), new Vector3(0.11f, 0.025f, 0.16f)));
+                        list.Add(Board(hand * 2 + 1, At(outer + sign * (inBy + 0.05f), lap + 0.014f + raise, depthAt), new Vector3(0.11f, 0.025f, 0.16f)));
                 }
-                list.Add(Board(4, At(s.Middle, s.Bottom - 0.05f, midDepth + 0.02f), new Vector3(width + 0.3f, 0.02f, (s.Front - s.Back) + 0.3f)));
+                list.Add(Board(4, At(s.Middle, lap - 0.01f, midDepth + 0.02f), new Vector3(width + 0.3f, 0.02f, (s.Front - s.Back) + 0.3f)));
                 if(s.Radius > 0.001f)
                 {
                     float f2 = s.Back + (s.Front - s.Back) * 0.45f;
-                    var foot = At((s.OuterLeft + s.OuterRight) * 0.5f, s.Bottom - 0.05f, f2);
+                    var foot = At((s.OuterLeft + s.OuterRight) * 0.5f, lap, f2);
                     var tip = foot + up * (s.Length > 0.02f ? s.Length : 0.22f);
                     list.Add(new PropWorld(Ids[5], foot, tip, s.Radius, new Limber.Core.Frame((foot + tip) * 0.5f, Quaternion.Identity), Limber.Core.Frame.Identity, 1f, true, bones: true, mesh: true));
                 }
