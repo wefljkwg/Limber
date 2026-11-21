@@ -804,10 +804,13 @@ public static unsafe partial class LiveSoftBody
                 held.Clear();
                 weight.Clear();
                 for (int i = 0; i < _n; i++)
-                    if (_side[i] < Sides && _lift[i] > 0f && _touch[i])
+                    if (_side[i] < Sides && _lift[i] > 0.05f && _touch[i])
                     {
-                        held[_side[i]] += (_x[i] - _targetEnd[i]) * _lift[i];
-                        weight[_side[i]] += _lift[i];
+                        // (how far what's touched is from where the body itself puts it: the whole breast goes that far,
+                        // on average. Not "the bulk so far plus what's left": each particle takes only its share of the
+                        // bulk, so that overshot to twice the push.)
+                        held[_side[i]] += _x[i] - _body[i];
+                        weight[_side[i]] += 1f;
                     }
                 for (int k = 0; k < Sides; k++)
                 {
@@ -815,12 +818,12 @@ public static unsafe partial class LiveSoftBody
                         continue;
                     float heft = FleshTune.HeftOn ? _heft[k] : 1f;
                     Vector3 force;
-                    if (weight[k] > 0.5f && _objectLitres[k] > 0f)
+                    if (weight[k] >= 3f && _objectLitres[k] > 0f)
                     {
                         float against = FleshTune.MassShare <= 0f ? 1f
                             : _objectLitres[k] / MathF.Max(_objectLitres[k] + _litres[k] * FleshTune.MassShare, 1e-4f);
                         float carry = MathF.Pow(Math.Clamp(against, 0f, 1f), MathF.Max(FleshTune.CarryPower, 0.1f));
-                        var want = (_bulk[k] + held[k] / weight[k]) * carry;
+                        var want = held[k] / weight[k] * carry;
                         // Paizuri: with something between the two breasts, each is drawn in toward the other round it.
                         if (_between && _paizuri > 0f && k < 2 && _sideCount[0] > 0 && _sideCount[1] > 0)
                         {
