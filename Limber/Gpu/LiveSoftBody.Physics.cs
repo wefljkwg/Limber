@@ -123,6 +123,18 @@ public static unsafe partial class LiveSoftBody
         public float Touching => MathF.Max(_objectLitres[0], _objectLitres[1]);
         /// <summary>(measuring) What decided each side's bulk last step.</summary>
         public string BulkNote = "";
+        /// <summary>How many particles each part has.</summary>
+        public string PartCounts
+        {
+            get
+            {
+                var n = new int[Sides];
+                for (int i = 0; i < _n; i++)
+                    if (_side[i] < Sides)
+                        n[_side[i]]++;
+                return $"breasts {n[0] + n[1]}, butt {n[2] + n[3]}, testicles {n[4] + n[5]}, belly {n[6] + n[7]}, thighs {n[8] + n[9]}; busy: {string.Join(" ", _sideBusy.Select((b, k) => b ? k.ToString() : "")).Trim()}";
+            }
+        }
         public string Weights => $"left {_litres[0]:0.00} l (heft {_heft[0]:0.00}), right {_litres[1]:0.00} l (heft {_heft[1]:0.00})";
         private readonly Vector3[] _body;   // where the body itself puts each particle (before the bulk moves it)
         private readonly float[] _lift;     // how much of its side's bulk each particle takes (0 at the chest, 1 furthest from it)
@@ -373,7 +385,9 @@ public static unsafe partial class LiveSoftBody
             var taken = new HashSet<(int, int, int)>();
             foreach (var g in skin)
             {
-                var key = ((int)MathF.Floor(g.Rest.X / ShellSpacing), (int)MathF.Floor(g.Rest.Y / ShellSpacing), (int)MathF.Floor(g.Rest.Z / ShellSpacing));
+                // (a thigh's skin is firm and all much the same: coarser than a breast's)
+                float box = side >= ThighSide ? ShellSpacing * 1.6f : ShellSpacing;
+                var key = ((int)MathF.Floor(g.Rest.X / box), (int)MathF.Floor(g.Rest.Y / box), (int)MathF.Floor(g.Rest.Z / box));
                 if (!taken.Add(key))
                     continue;
                 particles.Add(new Particle { Rest = g.Rest, Bone = g.Bone, Weight = g.Weight, Pin = MathF.Max(Math.Clamp(1f - (g.Mask - 0.15f) / 0.45f, 0f, 1f), side >= ThighSide ? FleshTune.ThighHold : 0f), Side = side, Normal = g.RestNormal, OnSkin = true });
@@ -702,7 +716,7 @@ public static unsafe partial class LiveSoftBody
                     bool near = false;
                     if (_sideOn[k])
                         for (int c = 0; c < colliders.Length && !near; c++)
-                            near = (c >= own.Length || own[c] > 0f) && NearSide(colliders[c], k);
+                            near = (c >= own.Length || own[c] > 0f) && NearSide(colliders[c], k) && CloseToSide(colliders[c], k);
                     _sideQuiet[k] = near ? 0 : Math.Min(_sideQuiet[k] + 1, 100000);
                     // (a second and a half to settle after the last thing near it left)
                     bool was = _sideBusy[k];
@@ -1179,6 +1193,17 @@ public static unsafe partial class LiveSoftBody
             var lo = _sideLo[side] - new Vector3(grow);
             var hi = _sideHi[side] + new Vector3(grow);
             return middle.X >= lo.X && middle.X <= hi.X && middle.Y >= lo.Y && middle.Y <= hi.Y && middle.Z >= lo.Z && middle.Z <= hi.Z;
+        }
+
+        // ...and really close to its flesh (the box round a thigh takes in the hand hanging beside it): within a hand's
+        // width of some of it, looking at every sixth particle where it is now.
+        private bool CloseToSide(in Shape shape, int side)
+        {
+            float within = shape.R + 0.07f;
+            for (int i = side % 6; i < _n; i += 6)
+                if (_side[i] == side && shape.Gap(_x[i]) < within)
+                    return true;
+            return false;
         }
 
         private void Directional(float sideFirm, float maxBulge)
