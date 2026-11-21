@@ -15,6 +15,7 @@ public static class ShaderProbe
     private static AppearanceData? _kept;
     private static string? _glamKept;
     private static List<ShaderLook>? _saved;
+    private static (bool Own, Guid Id)? _collBefore;
 
     private static T Ipc<T>(Func<T> call) => call();
 
@@ -124,6 +125,35 @@ public static class ShaderProbe
                     (list[n].Fx ??= new()).Add(MaterialFx.New(def));
                     return $"  look {n}: {def.Name} added ({list[n].Fx.Count} on it)";
                 }
+                case "coll":
+                {
+                    // shaders coll: the collections and this character's; shaders coll NAME: set as the Appearance page
+                    // does (then drawn again the game's way); shaders coll back: as it was before the first change.
+                    var all = pi.GetIpcSubscriber<Dictionary<Guid, string>>("Penumbra.GetCollections.V5").InvokeFunc();
+                    var (_, individual, effective) = pi.GetIpcSubscriber<int, (bool, bool, (Guid, string))>("Penumbra.GetCollectionForObject.V5").InvokeFunc(index);
+                    if (rest.Length == 0)
+                        return $"  now: {effective.Item2}{(individual ? " (its own)" : " (not its own)")}; collections: " + string.Join(", ", all.Values.OrderBy(v => v));
+                    var set = pi.GetIpcSubscriber<int, Guid?, bool, bool, (int, (Guid, string)?)>("Penumbra.SetCollectionForObject.V5");
+                    Guid? to;
+                    if (rest.Equals("back", StringComparison.OrdinalIgnoreCase))
+                    {
+                        if (_collBefore == null)
+                            return "  nothing to go back to";
+                        to = _collBefore.Value.Own ? _collBefore.Value.Id : null;
+                        _collBefore = null;
+                    }
+                    else
+                    {
+                        var hit = all.Where(c => c.Value.Equals(rest, StringComparison.OrdinalIgnoreCase)).ToList();
+                        if (hit.Count != 1)
+                            return $"  {hit.Count} collections named \"{rest}\"";
+                        _collBefore ??= (individual, effective.Item1);
+                        to = hit[0].Key;
+                    }
+                    var (ec, _) = set.InvokeFunc(index, to, true, true);
+                    Appearance.RedrawNative(index);
+                    return $"  collection {(to == null ? "(its own taken off)" : all[to.Value])}: result {ec}; drawn again";
+                }
                 case "views":
                     Limber.Gpu.EffectRenderer.CheckViews = !rest.Equals("off", StringComparison.OrdinalIgnoreCase);
                     return $"  effects' view check {(Limber.Gpu.EffectRenderer.CheckViews ? "on" : "OFF (as before the fix)")}";
@@ -183,10 +213,15 @@ public static class ShaderProbe
                     if (a.Length < 3)
                         return "  " + string.Join(" ", look.Customize.Select((v, i) => $"{i}:{v}"))
                                + "\n  (" + string.Join(", ", Appearance.CustomizeFields.Select(f => $"{f.Index} {f.Name}")) + ")";
-                    int at = int.Parse(a[1]);
-                    byte old = look.Customize[at];
-                    look.Customize[at] = byte.Parse(a[2]);
-                    return $"  customize {at}: {old} -> {a[2]}; " + Appearance.Apply(address, index, look, true, false, false);
+                    // (pairs: INDEX VALUE [INDEX VALUE...], put on together, as the page does: race and clan go together)
+                    var said = new List<string>();
+                    for (int k = 1; k + 1 < a.Length; k += 2)
+                    {
+                        int at = int.Parse(a[k]);
+                        said.Add($"{at}: {look.Customize[at]} -> {a[k + 1]}");
+                        look.Customize[at] = byte.Parse(a[k + 1]);
+                    }
+                    return $"  customize {string.Join(", ", said)}; " + Appearance.Apply(address, index, look, true, false, false);
                 }
                 case "mtrl":
                 {

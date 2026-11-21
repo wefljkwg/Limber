@@ -185,8 +185,12 @@ public sealed class ShadersTab
         changed |= Slider("Pixelate###sh_fx_pix", look.Pixelate, v => look.Pixelate = v, 0f, 40f, "The censor mosaic: they're drawn in square blocks this many pixels wide (0: off).");
         ImGui.SameLine();
         bool gb = look.GameBoy;
+        // (it colours the mosaic: nothing to colour without Pixelate)
+        ImGui.BeginDisabled(look.Pixelate < 1f);
         if(ImGui.Checkbox("Game Boy colours###sh_fx_gb", ref gb)) { look.GameBoy = gb; changed = true; }
-        Tooltip("The mosaic in the Game Boy's four shades of green.");
+        ImGui.EndDisabled();
+        if(ImGui.IsItemHovered(ImGuiHoveredFlags.AllowWhenDisabled))
+            ImGui.SetTooltip(look.Pixelate < 1f ? "The mosaic in the Game Boy's four shades of green: turn Pixelate up first." : "The mosaic in the Game Boy's four shades of green.");
         bool see = look.SeeThrough;
         if(ImGui.Checkbox("See through walls###sh_fx_see", ref see)) { look.SeeThrough = see; changed = true; }
         Tooltip("Where something's in front of them, a faint silhouette in the rim's colour still shows.");
