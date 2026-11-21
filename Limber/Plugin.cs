@@ -498,7 +498,8 @@ public sealed class Plugin : IDalamudPlugin
                         var rt = _config.Ik.RayFx ??= new();
                         if(what != "ray")
                             rt.On = what == "rayon";
-                        return $"  ray tracing {(rt.On ? "on" : "off")}; {Limber.Gpu.EffectRenderer.RayNote}{(Limber.Gpu.EffectRenderer.RayError.Length > 0 ? "; ERROR: " + Limber.Gpu.EffectRenderer.RayError : "")}";
+                        var who = RayActorNow();
+                        return $"  ray tracing {(rt.On ? "on" : "off")}; {Limber.Gpu.EffectRenderer.RayNote}{(who is { } wh ? $"; mouth at {wh.Mouth.X:0.00} {wh.Mouth.Y:0.00} {wh.Mouth.Z:0.00}, facing {MathF.Atan2(wh.Forward.X, wh.Forward.Z) * 180f / MathF.PI:0}°" : "")}{(Limber.Gpu.EffectRenderer.RayError.Length > 0 ? "; ERROR: " + Limber.Gpu.EffectRenderer.RayError : "")}";
                     }
                     return $"  {(fx.On ? "on" : "off")}{(fx.OnlyInGPose ? ", only in GPose" : "")}; drew: {Limber.Gpu.EffectRenderer.ScreenNote}{(Limber.Gpu.EffectRenderer.ScreenError.Length > 0 ? "; ERROR: " + Limber.Gpu.EffectRenderer.ScreenError : "")}";
                 };
