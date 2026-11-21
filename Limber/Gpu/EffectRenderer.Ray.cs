@@ -26,9 +26,9 @@ public static unsafe partial class EffectRenderer
         public Vector4 Cam, PrevCam, Screen, Depth, Gi, Ao, Rf, Sd, Light, Rn, Rn2, Rn3, Rn4, Pass;
     }
 
-    private static nint _rVs, _rGi, _rTemporal, _rDenoise, _rRefl, _rComposite, _rCb;
+    private static nint _rVs, _rGi, _rTemporal, _rDenoise, _rRefl, _rComposite, _rShadow, _rCb;
     private static bool _rFailed;
-    private static ScreenTarget? _rSrc, _rTrace, _rDen1, _rDen2, _rReflT;
+    private static ScreenTarget? _rSrc, _rTrace, _rDen1, _rDen2, _rReflT, _rSh1, _rSh2;
     private static readonly ScreenTarget?[] _rHist = new ScreenTarget?[2], _rHistD = new ScreenTarget?[2];
     private static int _rFrame, _rPing;
     private static Matrix4x4 _rPrevVP;
@@ -38,9 +38,9 @@ public static unsafe partial class EffectRenderer
 
     public static void RayRetry()
     {
-        foreach(var o in new[] { _rVs, _rGi, _rTemporal, _rDenoise, _rRefl, _rComposite, _rCb })
+        foreach(var o in new[] { _rVs, _rGi, _rTemporal, _rDenoise, _rRefl, _rComposite, _rShadow, _rCb })
             Release(o);
-        _rVs = _rGi = _rTemporal = _rDenoise = _rRefl = _rComposite = _rCb = 0;
+        _rVs = _rGi = _rTemporal = _rDenoise = _rRefl = _rComposite = _rShadow = _rCb = 0;
         _rFailed = false;
         RayError = "";
     }
@@ -56,6 +56,7 @@ public static unsafe partial class EffectRenderer
         _rDenoise = Compile("PsDenoise", "ps_5_0", RayHlsl);
         _rRefl = Compile("PsRefl", "ps_5_0", RayHlsl);
         _rComposite = Compile("PsComposite", "ps_5_0", RayHlsl);
+        _rShadow = Compile("PsShadow", "ps_5_0", RayHlsl);
         var cbDesc = new BufferDesc { ByteWidth = (uint)((sizeof(RayConstants) + 15) / 16 * 16), Usage = UsageDynamic, BindFlags = BindConstant, CpuAccessFlags = CpuWrite };
         nint o = 0;
         _rCb = Check(((delegate* unmanaged[Stdcall]<nint, BufferDesc*, void*, nint*, int>)V(device, 3))(device, &cbDesc, null, &o), o, "ray constants");
@@ -124,6 +125,12 @@ public static unsafe partial class EffectRenderer
             bool refl = traced && s.Reflections > 0.001f;
             if(refl)
                 EnsureTarget(ref _rReflT, tw, th, 10, true);
+            bool shadows = traced && s.Shadows > 0.001f;
+            if(shadows)
+            {
+                EnsureTarget(ref _rSh1, tw, th, 10, true);
+                EnsureTarget(ref _rSh2, tw, th, 10, true);
+            }
 
             var control = FFXIVClientStructs.FFXIV.Client.Game.Control.Control.Instance();
             if(control == null)
@@ -265,8 +272,17 @@ public static unsafe partial class EffectRenderer
                 Pass(_rDen1!.Rtv, 0, tw, th, _rDenoise, _rReflT.Srv, 0, 0, 0, 1f);
                 reflSrv = _rDen1.Srv;
             }
-            // 5. into the picture, with the contact shadows
-            Pass(backRtv, 0, w, h, _rComposite, traced ? _rDen2!.Srv : 0, reflSrv, 0, 0);
+            // 5. contact shadows, smoothed along surfaces
+            nint shadowSrv = 0;
+            if(shadows)
+            {
+                Pass(_rSh1!.Rtv, 0, tw, th, _rShadow, 0, 0, 0, 0);
+                Pass(_rSh2!.Rtv, 0, tw, th, _rDenoise, _rSh1.Srv, 0, 0, 0, 1f);
+                Pass(_rSh1.Rtv, 0, tw, th, _rDenoise, _rSh2.Srv, 0, 0, 0, 2.5f);
+                shadowSrv = _rSh1.Srv;
+            }
+            // 6. into the picture
+            Pass(backRtv, 0, w, h, _rComposite, traced ? _rDen2!.Srv : 0, reflSrv, shadowSrv, 0);
             nint* clear = stackalloc nint[6];
             ((delegate* unmanaged[Stdcall]<nint, uint, uint, nint*, void>)V(c, 8))(c, 0, 6, clear);
             _rPing = prev;
@@ -703,36 +719,15 @@ float3 RainOver(float3 c, float2 uv, float sceneDist, float2 px)
     return c;
 }
 
-// ---- 5. Into the picture: lit by the bounce, shaded by the occlusion and the contact shadows, the reflections over
-float4 PsComposite(float4 pos : SV_Position) : SV_Target0
+// ---- Contact shadows (half size, then smoothed along surfaces): only where something else is in the way (turned
+// away from the light, the game shades it already)
+float4 PsShadow(float4 pos : SV_Position) : SV_Target0
 {
-    float2 uv = pos.xy * Screen.zw;
-    if (Rn4.y > 0.5 && Rn3.x > 0)
-    {
-        // drops on the lens: what's behind bent (and upside down, as a drop does), a dark rim
-        float4 ld = LensDrop(uv);
-        if (ld.w > 0)
-            uv = uv - ld.xy * 0.03 * ld.w;
-    }
-    float3 c = Src.SampleLevel(Lin, uv, 0).rgb;
+    float2 uv = pos.xy * PassSize.zw;
     float d = RawDepth(uv);
-    if (IsSky(d)) return float4(RainOver(c, uv, 100000, pos.xy), 1);
-    float4 g = Rn4.z > 0.5 ? In2.SampleLevel(Lin, uv, 0) : float4(0, 0, 0, 1);
-    float ao = lerp(1, g.a, saturate(Ao.x));
-    // the surface's own colour (the picture with its light taken out, roughly) lit by what bounces onto it
-    float l = Lum(c);
-    float3 albedo = c / max(l + 0.15, 0.25);
-    c = c * ao + albedo * g.rgb * Gi.x * 0.6;
-    if (Rf.x > 0)
-    {
-        float4 r = In3.SampleLevel(Lin, uv, 0);
-        c = lerp(c, r.rgb, saturate(r.a * Rf.x));
-    }
-    if (Sd.x > 0)
-    {
-        // (only a shadow where something else is in the way: turned away from the light, the game shades it already)
-        float3 P = WorldAt(uv, d);
-        float3 N = SmoothNormalAt(uv, P);
+    if (IsSky(d)) return 0;
+    float3 P = WorldAt(uv, d);
+    float3 N = SmoothNormalAt(uv, P);
         // soft: four rays toward a light with some size, thin things casting thin shadows, nothing within a few
         // centimetres counted (a nose doesn't shadow its own cheek)
         float shadow = 0;
@@ -763,6 +758,38 @@ float4 PsComposite(float4 pos : SV_Position) : SV_Target0
             }
             shadow /= 4;
         }
+    return float4(shadow, 0, 0, 1);
+}
+
+// ---- 5. Into the picture: lit by the bounce, shaded by the occlusion and the contact shadows, the reflections over
+float4 PsComposite(float4 pos : SV_Position) : SV_Target0
+{
+    float2 uv = pos.xy * Screen.zw;
+    if (Rn4.y > 0.5 && Rn3.x > 0)
+    {
+        // drops on the lens: what's behind bent (and upside down, as a drop does), a dark rim
+        float4 ld = LensDrop(uv);
+        if (ld.w > 0)
+            uv = uv - ld.xy * 0.03 * ld.w;
+    }
+    float3 c = Src.SampleLevel(Lin, uv, 0).rgb;
+    float d = RawDepth(uv);
+    if (IsSky(d)) return float4(RainOver(c, uv, 100000, pos.xy), 1);
+    float4 g = Rn4.z > 0.5 ? In2.SampleLevel(Lin, uv, 0) : float4(0, 0, 0, 1);
+    float ao = lerp(1, g.a, saturate(Ao.x));
+    // the surface's own colour (the picture with its light taken out, roughly) lit by what bounces onto it
+    float l = Lum(c);
+    float3 albedo = c / max(l + 0.15, 0.25);
+    c = c * ao + albedo * g.rgb * Gi.x * 0.6;
+    if (Rf.x > 0)
+    {
+        float4 r = In3.SampleLevel(Lin, uv, 0);
+        c = lerp(c, r.rgb, saturate(r.a * Rf.x));
+    }
+    if (Sd.x > 0)
+    {
+        // (traced at half size and smoothed along surfaces beforehand)
+        float shadow = In4.SampleLevel(Lin, uv, 0);
         c *= 1 - Sd.x * shadow * 0.5;
     }
     if (Rn4.y > 0.5)
