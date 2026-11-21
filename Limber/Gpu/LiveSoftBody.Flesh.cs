@@ -54,7 +54,7 @@ public static unsafe partial class LiveSoftBody
         public static float HeftMin = 0.7f, HeftMax = 2f;
         public static bool HeftOn = true;
         public static float Fall = 7f;              // m/s²: how fast a breast lifted above where it hangs falls back when let go
-        public static float PaizuriPull = 2.5f;     // m/s²: at full Paizuri tightness, how hard each breast is drawn toward the other round what's between them
+        public static float PaizuriPull = 1f;       // m/s²: at full Paizuri tightness, how hard each breast is drawn toward the other round what's between them
         public static float PaizuriWrap = 2f;       // ...and how much more the flesh closes over it (times the usual, added)
         public static float MassShare = 0.12f;      // how much of a breast's own weight what touches it has to match to move half of it whole (0: size doesn't matter)
         public static float BetweenReach = 0.06f;   // m: how near the middle between the breasts a collider touching both must pass to count as between them
