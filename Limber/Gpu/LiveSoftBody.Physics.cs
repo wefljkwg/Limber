@@ -1196,10 +1196,11 @@ public static unsafe partial class LiveSoftBody
         }
 
         // ...and really close to its flesh (the box round a thigh takes in the hand hanging beside it): within a hand's
-        // width of some of it, looking at every sixth particle where it is now.
+        // width of some of it, looking at every sixth particle where it is now. (The firm parts wake later: a hand
+        // hanging a couple of centimetres off a thigh or the butt all day shouldn't keep them worked out.)
         private bool CloseToSide(in Shape shape, int side)
         {
-            float within = shape.R + 0.03f;
+            float within = shape.R + (side < 2 ? 0.03f : 0.012f);
             for (int i = side % 6; i < _n; i += 6)
                 if (_side[i] == side && shape.Gap(_x[i]) < within)
                     return true;
