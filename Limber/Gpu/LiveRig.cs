@@ -241,6 +241,8 @@ public static unsafe class LiveRig
         return merged.ToArray();
     }
 
+    private static volatile bool PressSeen;
+
     private sealed class Snapshot
     {
         public required Plan Plan;
@@ -699,7 +701,11 @@ public static unsafe class LiveRig
             bool press = false;
             try
             {
-                press = Props()?.Any(p => p.Mesh && p.MeshStrength > 0f) ?? false;
+                press = PressSeen || (Props()?.Any(p => p.Mesh && p.MeshStrength > 0f) ?? false);
+                // (once there has been one, for good: the plan was made anew each time the last such prop went away or the
+                // first came back, the game's models put back and found again, and the soft body on the skin started
+                // over: a breast let go by the only collider there was snapped back instead of falling)
+                PressSeen |= press;
             }
             catch
             {
