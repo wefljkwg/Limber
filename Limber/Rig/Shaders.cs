@@ -29,7 +29,7 @@ public sealed class ShaderLook
     public float[] Rim { get; set; } = [0.55f, 0.8f, 1f];
     public float RimStrength { get; set; }
     public float RimTightness { get; set; } = 3f;
-    public float Roundness { get; set; } = 2f;      // cm: how far round the effects read the body's surface (0: every triangle flat)
+    public float Roundness { get; set; } = 0.75f;      // cm: how far round the effects read the body's surface (0: every triangle flat)
     public float[] Outline { get; set; } = [0f, 0f, 0f];
     public float OutlineWidth { get; set; }         // mm
     public bool SeeThrough { get; set; }
