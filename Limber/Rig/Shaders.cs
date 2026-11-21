@@ -240,7 +240,7 @@ public sealed unsafe class Shaders : IDisposable
             if (!chars.Contains(k))
                 Characters.TryRemove(k, out _);
 
-        if (now - _checked > 1000)
+        if (CheckOn && now - _checked > 1000)
         {
             _checked = now;
             CheckCopies(redraw);
@@ -248,6 +248,60 @@ public sealed unsafe class Shaders : IDisposable
         MakeCopies(redraw);
         foreach (var index in redraw)
             Appearance.RedrawNative(index);
+        Redraws += redraw.Count;
+    }
+
+    // ---- For the research console's tests
+
+    /// <summary>The once-a-second check of the copies (off: as it was before, to see the fault it mends).</summary>
+    public static bool CheckOn = true;
+    public static int Remade, Redraws;
+
+    /// <summary>Every copy marked as made from another file (the check then makes them all again).</summary>
+    public static int Spoil()
+    {
+        int n = 0;
+        foreach (var (at, copy) in Made.ToList())
+        {
+            Made[at] = copy with { Stamp = copy.Stamp ^ 0x5555 };
+            n++;
+        }
+        return n;
+    }
+
+    /// <summary>The looks in force and every copy: what it was made from, and whether its character still draws that.</summary>
+    public string Describe()
+    {
+        var sb = new System.Text.StringBuilder();
+        var active = _active;
+        sb.AppendLine($"  check {(CheckOn ? "on" : "OFF")}; {Made.Count} copies, {Wanted.Count} waiting, made again {Remade}, redraws {Redraws}; \"{Status}\"");
+        foreach (var (name, looks) in active)
+            sb.AppendLine($"  look on {name}: " + string.Join(" | ", looks.Select(l => $"{l.Part} tint {string.Join(",", (l.Tint ?? []).Select(v => v.ToString("0.##")))} bright {l.Brightness:0.##} glow {l.GlowStrength:0.##} body {l.MaterialBody} outfit {l.MaterialOutfit}")));
+        var keys = active.ToDictionary(a => a.Key, a => a.Value.Select(l => l.Key()).ToHashSet(), StringComparer.OrdinalIgnoreCase);
+        int stale = 0, old = 0;
+        foreach (var (at, copy) in Made.OrderBy(m => m.Key.Index).ThenBy(m => m.Key.Path))
+        {
+            bool current = keys.TryGetValue(copy.Name, out var k) && k.Contains(at.Key);
+            if (!current)
+            {
+                old++;
+                continue;
+            }
+            var (real, stamp) = Source(at.Path, at.Index);
+            bool same = real.Equals(copy.Real, StringComparison.OrdinalIgnoreCase) && stamp == copy.Stamp;
+            if (!same)
+                stale++;
+            string from = System.IO.Path.IsPathRooted(copy.Real) ? "mod " + Short(copy.Real) : "game";
+            sb.AppendLine($"    {at.Index} {copy.Name} {copy.Part,-4} {System.IO.Path.GetFileName(at.Path)} <- {from}{(same ? "" : "  STALE: now " + (System.IO.Path.IsPathRooted(real) ? Short(real) : "game " + real))}");
+        }
+        sb.Append($"  {stale} stale; {old} for looks no longer on");
+        return sb.ToString();
+    }
+
+    private static string Short(string path)
+    {
+        var parts = path.Replace('\\', '/').Split('/');
+        return parts.Length <= 3 ? path : ".../" + string.Join("/", parts[^3..]);
     }
 
     // The copies the hook asked for, made from the file each character really draws; they're drawn again to take them.
@@ -373,6 +427,7 @@ public sealed unsafe class Shaders : IDisposable
             Drop(at, copy);
             if (Make(at.Index, at.Path, at.Key, copy.Part, copy.Look))
             {
+                Remade++;
                 redraw.Add(at.Index);
                 any = true;
                 Status = $"{copy.Name}'s appearance changed: their material copies made again.";

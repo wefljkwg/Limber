@@ -455,6 +455,7 @@ public sealed class Plugin : IDalamudPlugin
                     if (page.Length > 0)
                         _mainWindow.CurrentPage = page;
                 };
+                Limber.Gpu.ResearchConsole.Shaders = args => Limber.Rig.ShaderProbe.Run(args, ObjectTable, _shaders);
                 Limber.Gpu.ResearchConsole.Clip = args =>
                 {
                     var timeline = _timeline;
