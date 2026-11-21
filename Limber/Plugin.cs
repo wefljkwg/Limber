@@ -1745,6 +1745,7 @@ public sealed class Plugin : IDalamudPlugin
             if(o == null)
                 return $"  #{index}: not there";
             var (valid, own, coll) = pi.GetIpcSubscriber<int, (bool, bool, (Guid, string))>("Penumbra.GetCollectionForObject.V5").InvokeFunc(index);
+            var at = System.FormattableString.Invariant($" at {o.Position.X:0.00} {o.Position.Y:0.00} {o.Position.Z:0.00}, facing {o.Rotation * 180f / MathF.PI:0}°");
             int parent = -2;
             try { parent = pi.GetIpcSubscriber<int, int>("Penumbra.GetCutsceneParentIndex.V5").InvokeFunc(index); } catch { }
             int mods = 0;
@@ -1761,7 +1762,7 @@ public sealed class Plugin : IDalamudPlugin
                 }
             }
             catch { }
-            return $"  #{index} {o.Name.TextValue}: collection {coll.Item2} ({(own ? "its own" : "not its own")}, valid {valid}), parent {parent}, own identity {_spawner.HasOwnIdentity(index)}, {mods} files from mods: {modNames}";
+            return $"  #{index} {o.Name.TextValue}{at}: collection {coll.Item2} ({(own ? "its own" : "not its own")}, valid {valid}), parent {parent}, own identity {_spawner.HasOwnIdentity(index)}, {mods} files from mods: {modNames}";
         }
         switch(what)
         {
