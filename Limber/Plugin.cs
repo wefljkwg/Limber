@@ -1522,7 +1522,11 @@ public sealed class Plugin : IDalamudPlugin
         try
         {
             if(Limber.Core.ActorSkeleton.TryGet(actor.Address, actor.ObjectIndex, _rayCache, out var sk) && sk.TryGetDrawnWorldFrame("j_kao", _rayCache, out var head))
-                mouth = head.Position + forward * 0.06f + new System.Numerics.Vector3(0f, 0.02f, 0f);
+            {
+                // (the head bone sits at the head's base: the mouth a little above it, in proportion to their height)
+                float up = head.Position.Y - feet.Y;
+                mouth = new System.Numerics.Vector3(head.Position.X, feet.Y + up * 1.09f, head.Position.Z) + forward * (0.045f * up);
+            }
         }
         catch
         {
