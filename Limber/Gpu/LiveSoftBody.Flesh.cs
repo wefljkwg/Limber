@@ -586,12 +586,12 @@ public static unsafe partial class LiveSoftBody
                             statJitterMax = MathF.Max(statJitterMax, change);
                         }
                         // (where the skin that's drawn has gone, each side's own average: is what's shown what was worked out?)
-                        if (grp.Mask > 0.8f && grp.Side == 0)
+                        if (grp.Mask > 0.5f && grp.Side == 0)
                         {
                             shownL += offsets[g];
                             shownCountL++;
                         }
-                        else if (grp.Mask > 0.8f && grp.Side == 1)
+                        else if (grp.Mask > 0.5f && grp.Side == 1)
                         {
                             shownR += offsets[g];
                             shownCountR++;
