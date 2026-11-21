@@ -214,7 +214,7 @@ public static unsafe partial class EffectRenderer
             float groundY = actor?.Feet.Y ?? cam.Y - 1.6f;
             k.Sn = new Vector4(s.Snow ? 1f : 0f, Math.Clamp(s.SnowAmount, 0f, 1f), s.Snow ? Math.Clamp(s.SnowSettle, 0f, 1f) : 0f, Math.Clamp(s.SnowSize, 0.3f, 3f));
             bool breath = actor != null && s.Breath && (s.Snow || s.BreathAlways);
-            k.Br = actor is { } ac ? new Vector4(ac.Mouth, breath ? Math.Clamp(s.BreathAmount, 0f, 1f) : 0f) : Vector4.Zero;
+            k.Br = actor is { } ac ? new Vector4(ac.Mouth, breath ? Math.Clamp(s.BreathAmount, 0f, 2f) : 0f) : Vector4.Zero;
             k.Bf = actor is { } af ? new Vector4(af.Forward, breath ? 1f : 0f) : Vector4.Zero;
             Vector4 C(float[]? v, Vector3 f) => v is { Length: >= 3 } ? new Vector4(v[0], v[1], v[2], 0f) : new Vector4(f, 0f);
             k.Gr = new Vector4(Math.Clamp(s.GodRays, 0f, 3f), Math.Clamp(s.GodRayLength, 0.1f, 1f), 0f, 0f);
@@ -1018,6 +1018,12 @@ float3 UnderwaterOver(float3 c, float sceneDist, float3 dir, float sky)
 float3 BreathOver(float3 c, float sceneDist, float3 dir, float sky)
 {
     if (Bf.w < 0.5 || Br.w <= 0) return c;
+    if (Br.w > 1.5)
+    {
+        // (test: a red disc where the mouth is)
+        float tm = dot(Br.xyz - Cam.xyz, dir);
+        if (tm > 0 && length(Cam.xyz + dir * tm - Br.xyz) < 0.02) return float3(1, 0, 0);
+    }
     float period = 3.4;
     float age = fmod(Cam.w, period);
     if (age > 1.8) return c;
