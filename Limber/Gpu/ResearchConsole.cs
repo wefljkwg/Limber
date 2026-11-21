@@ -44,6 +44,8 @@ public static unsafe class ResearchConsole
     /// <summary>"shaders ...": the Shaders page's material copies looked at, and the character's appearance changed
     /// (gear, customize, mods, Glamourer designs) to test them; set by the plugin.</summary>
     public static Func<string[], string>? Shaders;
+    /// <summary>"minion ...": the Extras page's following minions (add, clear, goal moved, floor check), set by the plugin.</summary>
+    public static Func<string[], string>? Minion;
     /// <summary>"page ID": the window opened on that page ("page" alone: closed), set by the plugin.</summary>
     public static Action<string>? Page;
     public static string Folder => Dir;
@@ -608,6 +610,16 @@ public static unsafe class ResearchConsole
             case "page":
                 Page?.Invoke(parts.Length > 1 ? parts[1] : "");
                 Out(parts.Length > 1 ? $"  the window, on \"{parts[1]}\"" : "  the window closed");
+                return false;
+            case "minion":
+                try
+                {
+                    Out(Minion?.Invoke(parts.Skip(1).ToArray()) ?? "  not ready");
+                }
+                catch(Exception e)
+                {
+                    Out("  " + e.Message);
+                }
                 return false;
             case "shaders":
                 try

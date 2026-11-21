@@ -268,6 +268,13 @@ public sealed unsafe class Followers
     // Which actor each wanted follower is now (index), by its place in the list.
     private readonly Dictionary<int, ushort> _made = new();
     private readonly Dictionary<ushort, (Vector3 Velocity, bool Walking)> _motion = new();
+    private readonly Dictionary<ushort, float> _floor = new();
+    private readonly Dictionary<ushort, (Vector3 Pos, Vector3 You, bool Found)> _lastSeen = new();
+
+    /// <summary>On the floor under them (off: your height, as before; for the research console).</summary>
+    public static bool GroundOn = true;
+    /// <summary>Where they go, moved this far (research console tests: sending one up a stair without moving you).</summary>
+    public static Vector3 TestOffset;
     private int _retry;
     public string Status { get; private set; } = "";
 
@@ -336,7 +343,7 @@ public sealed unsafe class Followers
             float side = col == 0 ? 0f : col == 1 ? -1f : 1f;
             if(count == 2)
                 side = slot == 0 ? -0.6f : 0.6f;
-            var goal = at - forward * (spacing * (1.2f + row)) + right * (side * spacing);
+            var goal = at - forward * (spacing * (1.2f + row)) + right * (side * spacing) + TestOffset;
             Vector3 pos = obj->Position;
             var to = goal - pos;
             to.Y = 0f;
@@ -353,7 +360,25 @@ public sealed unsafe class Followers
             }
             else
                 pos += velocity * dt;
-            pos.Y += (at.Y - pos.Y) * MathF.Min(1f, dt * 8f); // (keeps to your height: no floor check)
+            // On the ground under it: looked for from a little above the higher of it and you, down past the lower
+            // (stairs, slopes, a step down), so it walks up and down with the floor rather than keeping one height.
+            // No floor found (out of reach, or the checks used up this frame): the last one, else your height.
+            float floorY = at.Y;
+            bool found = false;
+            if(GroundOn)
+            {
+                float top = MathF.Max(at.Y, pos.Y) + 0.9f;
+                if(WorldCollision.GroundBelow(new Vector3(pos.X, top, pos.Z), out float gy, out _, top - MathF.Min(at.Y, pos.Y) + 4f))
+                {
+                    floorY = gy;
+                    found = true;
+                    _floor[index] = gy;
+                }
+                else if(_floor.TryGetValue(index, out float last))
+                    floorY = last;
+            }
+            pos.Y = dist > 25f ? floorY : pos.Y + (floorY - pos.Y) * MathF.Min(1f, dt * 14f);
+            _lastSeen[index] = (pos, at, found);
             obj->SetPosition(pos.X, pos.Y, pos.Z);
             float moving = new Vector2(velocity.X, velocity.Z).Length();
             if(moving > 0.3f)
@@ -380,6 +405,46 @@ public sealed unsafe class Followers
     // The game's own walk (each creature plays its own version of it).
     private const ushort WalkTimeline = 13;
     public const int MaxFollowers = 12;
+
+    /// <summary>The research console's "minion" command.</summary>
+    public string Probe(string[] a)
+    {
+        string what = a.Length > 0 ? a[0].ToLowerInvariant() : "";
+        var list = _config.Followers ??= new();
+        var inv = System.Globalization.CultureInfo.InvariantCulture;
+        switch(what)
+        {
+            case "add":
+            {
+                string name = string.Join(' ', a.Skip(1));
+                var e = Entities.All.Where(x => x.Kind == "Minions").FirstOrDefault(x => x.Name.Equals(name, StringComparison.OrdinalIgnoreCase))
+                        ?? Entities.All.Where(x => x.Kind == "Minions").FirstOrDefault(x => x.Name.Contains(name, StringComparison.OrdinalIgnoreCase));
+                if(e == null)
+                    return Entities.Ready ? $"  no minion \"{name}\"" : "  the creature list is still loading: try again";
+                list.Add(new FollowerSettings { Model = e.Id, Name = e.Name });
+                _config.FollowersOn = true;
+                return $"  {e.Name} added ({list.Count} following)";
+            }
+            case "clear":
+                list.Clear();
+                TestOffset = Vector3.Zero;
+                return "  none following";
+            case "at":
+                TestOffset = new Vector3(a.Length > 1 ? float.Parse(a[1], inv) : 0f, 0f, a.Length > 2 ? float.Parse(a[2], inv) : 0f);
+                return $"  goal moved by {TestOffset.X:0.##}, {TestOffset.Z:0.##}";
+            case "ground":
+                GroundOn = !(a.Length > 1 && a[1] == "off");
+                return $"  floor check {(GroundOn ? "on" : "OFF (your height, as before)")}";
+        }
+        var sb = new System.Text.StringBuilder($"  {list.Count} wanted, {_made.Count} made, floor check {(GroundOn ? "on" : "OFF")}, goal moved {TestOffset.X:0.##}, {TestOffset.Z:0.##}; {Status}");
+        foreach(var (slot, index) in _made)
+            if(_lastSeen.TryGetValue(index, out var l))
+            {
+                float g = WorldCollision.GroundBelow(new Vector3(l.Pos.X, MathF.Max(l.Pos.Y, l.You.Y) + 0.9f, l.Pos.Z), out float gy, out _, 8f) ? gy : float.NaN;
+                sb.Append($"\n    #{index} {list.ElementAtOrDefault(slot)?.Name}: at {l.Pos.X:0.00} {l.Pos.Y:0.000} {l.Pos.Z:0.00}; you {l.You.Y:0.000}; floor under it {g:0.000} ({(l.Found ? "found" : "not found this frame")}); {(float.IsNaN(g) ? "" : $"{(l.Pos.Y - g) * 100:0.0} cm above it")}");
+            }
+        return sb.ToString();
+    }
 
     public void RemoveAll()
     {
