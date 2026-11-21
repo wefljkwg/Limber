@@ -35,5 +35,22 @@ public sealed class RayFxSettings
     public float LightYaw { get; set; } = 30f;      // degrees: round from the camera's left (or the world's north)
     public float LightPitch { get; set; } = 50f;    // degrees above the horizon
 
+    // Rain: falling drops (hidden behind what's nearer), splashes and rings on what faces up, wet surfaces, puddles
+    // that mirror and ripple, drops on the lens and haze; sheltered places (something above them on screen) stay dry.
+    public bool Rain { get; set; }
+    public float RainAmount { get; set; } = 0.6f;     // 0 drizzle .. 1 downpour
+    public float RainDropLength { get; set; } = 0.35f; // metres (a falling drop's streak)
+    public float RainSpeed { get; set; } = 9f;        // metres a second
+    public float Wind { get; set; } = 1f;             // metres a second sideways
+    public float WindAngle { get; set; } = 30f;       // degrees, round from north
+    public float RainBrightness { get; set; } = 1f;
+    public float Splashes { get; set; } = 0.7f;
+    public float Wetness { get; set; } = 0.7f;
+    public float Puddles { get; set; } = 0.4f;
+    public float LensDrops { get; set; }
+    public float RainHaze { get; set; } = 0.3f;
+    public bool Sheltered { get; set; } = true;
+    public bool GameRain { get; set; }
+
     public RayFxSettings Clone() => (RayFxSettings)MemberwiseClone();
 }

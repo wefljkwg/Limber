@@ -23,7 +23,7 @@ public static unsafe partial class EffectRenderer
     private struct RayConstants
     {
         public Matrix4x4 VP, IVP, PrevVP;
-        public Vector4 Cam, PrevCam, Screen, Depth, Gi, Ao, Rf, Sd, Light, Pass;
+        public Vector4 Cam, PrevCam, Screen, Depth, Gi, Ao, Rf, Sd, Light, Rn, Rn2, Rn3, Rn4, Pass;
     }
 
     private static nint _rVs, _rGi, _rTemporal, _rDenoise, _rRefl, _rComposite, _rCb;
@@ -65,7 +65,7 @@ public static unsafe partial class EffectRenderer
     public static void DrawRay()
     {
         var s = RaySettings?.Invoke();
-        if(s == null || !s.On || _rFailed)
+        if(s == null || (!s.On && !s.Rain) || _rFailed)
         {
             RayNote = "";
             return;
@@ -120,7 +120,8 @@ public static unsafe partial class EffectRenderer
                 EnsureTarget(ref _rHist[i], tw, th, 10, true);
                 EnsureTarget(ref _rHistD[i], tw, th, 41 /* R32_FLOAT */, true);
             }
-            bool refl = s.Reflections > 0.001f;
+            bool traced = s.On;
+            bool refl = traced && s.Reflections > 0.001f;
             if(refl)
                 EnsureTarget(ref _rReflT, tw, th, 10, true);
 
@@ -173,6 +174,35 @@ public static unsafe partial class EffectRenderer
                 Sd = new Vector4(Math.Clamp(s.Shadows, 0f, 1f), Math.Clamp(s.ShadowLength, 0.02f, 2f), 0f, 0f),
                 Light = new Vector4(toLight, 0f),
             };
+            if(!traced)
+            {
+                k.Rf.X = 0f;
+                k.Sd.X = 0f;
+            }
+            // rain
+            if(s.Rain)
+            {
+                float wa = s.WindAngle * MathF.PI / 180f;
+                float wind = Math.Clamp(s.Wind, 0f, 20f);
+                // (one picture pixel's width at a metre away, so drops stay a pixel or two wide at any distance)
+                var mid = Vector4.Transform(new Vector4(0, 0, 0.5f, 1), ivp);
+                var edge = Vector4.Transform(new Vector4(2f / w, 0, 0.5f, 1), ivp);
+                float pixAngle = 0.001f;
+                if(MathF.Abs(mid.W) > 1e-12f && MathF.Abs(edge.W) > 1e-12f)
+                {
+                    var a = new Vector3(mid.X, mid.Y, mid.Z) / mid.W;
+                    var b = new Vector3(edge.X, edge.Y, edge.Z) / edge.W;
+                    float away = Vector3.Distance(a, cam);
+                    if(away > 1e-6f)
+                        pixAngle = Vector3.Distance(a, b) / away;
+                }
+                k.Rn = new Vector4(Math.Clamp(s.RainAmount, 0f, 1f), Math.Clamp(s.RainDropLength, 0.05f, 2f), Math.Clamp(s.RainSpeed, 1f, 30f), MathF.Sin(wa) * wind);
+                k.Rn2 = new Vector4(MathF.Cos(wa) * wind, Math.Clamp(s.Splashes, 0f, 1f), Math.Clamp(s.Wetness, 0f, 1f), Math.Clamp(s.Puddles, 0f, 1f));
+                k.Rn3 = new Vector4(Math.Clamp(s.LensDrops, 0f, 1f), Math.Clamp(s.RainBrightness, 0f, 3f), s.Sheltered ? 1f : 0f, Math.Clamp(s.RainHaze, 0f, 1f));
+                k.Rn4 = new Vector4(pixAngle, 1f, traced ? 1f : 0f, 0f);
+            }
+            else
+                k.Rn4 = new Vector4(0f, 0f, traced ? 1f : 0f, 0f);
             _rPrevVP = vp;
             _rPrevCam = cam;
 
@@ -216,24 +246,27 @@ public static unsafe partial class EffectRenderer
             }
 
             int cur = _rPing, prev = 1 - _rPing;
-            // 1. bounce light and occlusion traced
-            Pass(_rTrace!.Rtv, 0, tw, th, _rGi, 0, 0, 0, 0);
-            // 2. blended with the last frames (where they still match), and the distances kept for the next
-            Pass(_rHist[cur]!.Rtv, _rHistD[cur]!.Rtv, tw, th, _rTemporal, _rTrace.Srv, _rHist[prev]!.Srv, _rHistD[prev]!.Srv, 0);
-            // 3. smoothed along surfaces (twice, wider the second time)
-            Pass(_rDen1!.Rtv, 0, tw, th, _rDenoise, _rHist[cur]!.Srv, 0, 0, 0, 1f);
-            Pass(_rDen2!.Rtv, 0, tw, th, _rDenoise, _rDen1.Srv, 0, 0, 0, 2.5f);
+            if(traced)
+            {
+                // 1. bounce light and occlusion traced
+                Pass(_rTrace!.Rtv, 0, tw, th, _rGi, 0, 0, 0, 0);
+                // 2. blended with the last frames (where they still match), and the distances kept for the next
+                Pass(_rHist[cur]!.Rtv, _rHistD[cur]!.Rtv, tw, th, _rTemporal, _rTrace.Srv, _rHist[prev]!.Srv, _rHistD[prev]!.Srv, 0);
+                // 3. smoothed along surfaces (twice, wider the second time)
+                Pass(_rDen1!.Rtv, 0, tw, th, _rDenoise, _rHist[cur]!.Srv, 0, 0, 0, 1f);
+                Pass(_rDen2!.Rtv, 0, tw, th, _rDenoise, _rDen1.Srv, 0, 0, 0, 2.5f);
+            }
             // 4. reflections
             nint reflSrv = 0;
             if(refl)
             {
                 Pass(_rReflT!.Rtv, 0, tw, th, _rRefl, 0, 0, 0, 0);
                 // (smoothed along surfaces too: the bounce light is done with this target)
-                Pass(_rDen1.Rtv, 0, tw, th, _rDenoise, _rReflT.Srv, 0, 0, 0, 1f);
+                Pass(_rDen1!.Rtv, 0, tw, th, _rDenoise, _rReflT.Srv, 0, 0, 0, 1f);
                 reflSrv = _rDen1.Srv;
             }
             // 5. into the picture, with the contact shadows
-            Pass(backRtv, 0, w, h, _rComposite, _rDen2.Srv, reflSrv, 0, 0);
+            Pass(backRtv, 0, w, h, _rComposite, traced ? _rDen2!.Srv : 0, reflSrv, 0, 0);
             nint* clear = stackalloc nint[6];
             ((delegate* unmanaged[Stdcall]<nint, uint, uint, nint*, void>)V(c, 8))(c, 0, 6, clear);
             _rPing = prev;
@@ -241,7 +274,7 @@ public static unsafe partial class EffectRenderer
             ((delegate* unmanaged[Stdcall]<nint, uint, uint, nint*, void>)V(c, 10))(c, 0, 1, &oldSampler);
             Restore(c);
             saved = false;
-            RayNote = $"traced at {tw} x {th}, {Math.Clamp(s.GiRays, 1, 6)} ray(s) a pixel{(s.Settle ? ", settling over frames" : "")}{(refl ? ", reflections" : "")}{(s.Shadows > 0 ? ", contact shadows" : "")}";
+            RayNote = (s.Rain ? "rain; " : "") + (!traced ? "" : $"traced at {tw} x {th}, {Math.Clamp(s.GiRays, 1, 6)} ray(s) a pixel{(s.Settle ? ", settling over frames" : "")}{(refl ? ", reflections" : "")}{(s.Shadows > 0 ? ", contact shadows" : "")}");
             RayError = "";
         }
         catch(Exception e)
@@ -278,7 +311,7 @@ cbuffer R : register(b0)
 {
     row_major float4x4 VP; row_major float4x4 IVP; row_major float4x4 PrevVP;
     float4 Cam; float4 PrevCam; float4 Screen; float4 Depth;
-    float4 Gi; float4 Ao; float4 Rf; float4 Sd; float4 Light; float4 PassSize;
+    float4 Gi; float4 Ao; float4 Rf; float4 Sd; float4 Light; float4 Rn; float4 Rn2; float4 Rn3; float4 Rn4; float4 PassSize;
 };
 Texture2D<float4> Src : register(t0);
 Texture2D<float> SceneDepth : register(t1);
@@ -529,14 +562,125 @@ float4 PsRefl(float4 pos : SV_Position) : SV_Target0
     return float4(c, weight * edge * saturate(fresnel * 2 + 0.15));
 }
 
+// ---- Rain
+float Hash2(float2 p) { return frac(sin(dot(p, float2(127.1, 311.7))) * 43758.5453); }
+float Noise2(float2 p)
+{
+    float2 i = floor(p), f = frac(p);
+    f = f * f * (3 - 2 * f);
+    return lerp(lerp(Hash2(i), Hash2(i + float2(1, 0)), f.x), lerp(Hash2(i + float2(0, 1)), Hash2(i + float2(1, 1)), f.x), f.y);
+}
+// One layer of falling drops where the view ray is this far out: columns on a grid across the ground, each with drops
+// falling down it (slanted by the wind), drawn as streaks a pixel or two wide.
+float RainLayer(float3 W, float dist, float layer)
+{
+    float speed = Rn.z;
+    float3 p = W;
+    p.xz -= float2(Rn.w, Rn2.x) * (p.y / speed);
+    float cell = 0.2 + dist * 0.05;
+    float2 c = floor(p.xz / cell);
+    float2 f = p.xz / cell - c;
+    float h = Hash2(c + layer * 17.13);
+    if (h > Rn.x * 0.9 + 0.05) return 0;
+    float2 at = float2(Hash2(c + 3.1), Hash2(c + 7.7)) * 0.8 + 0.1;
+    float across = length((f - at) * cell) / max(dist * Rn4.x, 0.0001);
+    if (across > 1.5) return 0;
+    float L = Rn.y * (0.6 + h * 0.8);
+    float period = 3 + Hash2(c + 5.5) * 4;
+    float y = p.y + Cam.w * speed + Hash2(c + 11.3) * 50;
+    float fy = frac(y / period) * period;
+    if (fy > L) return 0;
+    return saturate(1.5 - across) * (1 - fy / L) * (0.5 + h);
+}
+float Splashes(float3 P)
+{
+    float cell = 0.16;
+    float2 c = floor(P.xz / cell);
+    float s = 0;
+    [unroll] for (int z = -1; z <= 1; z++)
+        [unroll] for (int x = -1; x <= 1; x++)
+        {
+            float2 cc = c + float2(x, z);
+            float h = Hash2(cc * 1.31 + 0.7);
+            if (h > Rn2.y * Rn.x * 1.2) continue;
+            float2 at = (cc + float2(Hash2(cc + 1.1), Hash2(cc + 2.3))) * cell;
+            float life = 0.3;
+            float period = life * (2 + Hash2(cc + 9.1) * 4);
+            float age = fmod(Cam.w + Hash2(cc + 4.4) * period, period);
+            if (age > life) continue;
+            float k = age / life;
+            float r = length(P.xz - at);
+            float ring = exp(-pow((r - k * 0.07) / 0.007, 2)) * (1 - k);
+            float hit = exp(-pow(r / 0.012, 2)) * saturate(1 - k * 5);
+            s += ring + hit * 1.5;
+        }
+    return s;
+}
+// the ripples' slope at a point (for a puddle's mirror)
+float2 Ripples(float3 P)
+{
+    float e = 0.004;
+    float a = Splashes(P), bx = Splashes(P + float3(e, 0, 0)), bz = Splashes(P + float3(0, 0, e));
+    return float2(bx - a, bz - a) * 0.6;
+}
+// drops on the lens: round blobs that bend what's behind them, appearing and running off over time
+float4 LensDrop(float2 uv)
+{
+    float aspect = Screen.x * Screen.w;
+    float2 g = float2(uv.x * aspect, uv.y) * 9;
+    float2 c = floor(g);
+    float h = Hash2(c + 0.37);
+    if (h > Rn3.x * 0.8) return 0;
+    float life = 4 + h * 6;
+    float age = fmod(Cam.w + Hash2(c + 2.2) * life, life);
+    float fall = max(age - life * 0.6, 0) * 0.15;
+    float2 at = c + float2(Hash2(c + 5.1), Hash2(c + 6.3)) * 0.6 + 0.2 + float2(0, fall);
+    float r = 0.12 + h * 0.18;
+    float2 d = g - at;
+    d.y *= 1 + fall * 3;
+    float l = length(d);
+    if (l > r) return 0;
+    float fade = saturate(age / 0.3) * saturate((life - age) / 0.5);
+    return float4(d / r, l / r, fade);
+}
+
+// The falling rain and the haze over the picture, up to what's this far away.
+float3 RainOver(float3 c, float2 uv, float sceneDist, float2 px)
+{
+    if (Rn4.y < 0.5) return c;
+    float3 a = WorldAt(uv, 0.5);
+    float3 dir = normalize(a - Cam.xyz);
+    float drops = 0;
+    float layers[6] = { 0.8, 1.6, 3.0, 5.5, 10.0, 18.0 };
+    [loop] for (int i = 0; i < 6; i++)
+    {
+        float dl = layers[i];
+        if (dl >= sceneDist) break;
+        drops += RainLayer(Cam.xyz + dir * dl, dl, i) * (1 - i * 0.1);
+    }
+    float sky = Lum(Src.SampleLevel(Lin, float2(0.5, 0.1), 0).rgb);
+    float3 rainLight = float3(0.8, 0.84, 0.9) * (0.35 + sky * 0.8) * Rn3.y;
+    c = lerp(c, max(c, rainLight), saturate(drops * 0.55));
+    float haze = (1 - exp(-min(sceneDist, 300) * 0.012 * Rn3.w * (0.3 + Rn.x))) * 0.8;
+    c = lerp(c, float3(0.55, 0.58, 0.62) * (0.5 + sky * 0.6), haze);
+    return c;
+}
+
 // ---- 5. Into the picture: lit by the bounce, shaded by the occlusion and the contact shadows, the reflections over
 float4 PsComposite(float4 pos : SV_Position) : SV_Target0
 {
     float2 uv = pos.xy * Screen.zw;
+    if (Rn4.y > 0.5 && Rn3.x > 0)
+    {
+        // drops on the lens: what's behind bent (and upside down, as a drop does), a dark rim
+        float4 ld = LensDrop(uv);
+        if (ld.w > 0)
+            uv = uv - ld.xy * 0.03 * ld.w;
+    }
     float3 c = Src.SampleLevel(Lin, uv, 0).rgb;
     float d = RawDepth(uv);
-    if (IsSky(d)) return float4(c, 1);
-    float4 g = In2.SampleLevel(Lin, uv, 0);
+    if (IsSky(d)) return float4(RainOver(c, uv, 100000, pos.xy), 1);
+    float4 g = Rn4.z > 0.5 ? In2.SampleLevel(Lin, uv, 0) : float4(0, 0, 0, 1);
     float ao = lerp(1, g.a, saturate(Ao.x));
     // the surface's own colour (the picture with its light taken out, roughly) lit by what bounces onto it
     float l = Lum(c);
@@ -563,6 +707,45 @@ float4 PsComposite(float4 pos : SV_Position) : SV_Target0
         else
             shadow = saturate(-facing * 2) * 0.5;
         c *= 1 - Sd.x * shadow * 0.6;
+    }
+    if (Rn4.y > 0.5)
+    {
+        float3 P = WorldAt(uv, d);
+        float3 N = NormalAt(uv, P);
+        float dist = length(P - Cam.xyz);
+        // under a roof (something above it on screen): dry
+        float open = 1;
+        if (Rn3.z > 0.5)
+        {
+            float2 hh;
+            float tt;
+            if (Trace(P + N * 0.05, float3(0, 1, 0), 4, 10, 0.5, hh, tt)) open = 0;
+        }
+        float up = saturate((N.y - 0.55) / 0.3);
+        float wet = open * Rn2.z * Rn.x * lerp(0.35, 1, up);
+        // wet: darker and a little more saturated
+        float l2 = Lum(c);
+        c = lerp(c, lerp(float3(l2, l2, l2), c, 1.15) * 0.62, wet * 0.8);
+        // puddles: patches of what faces up, mirroring what's above them, rippling where drops land
+        float pud = open * up * Rn2.w * smoothstep(0.55, 0.7, Noise2(P.xz * 0.6) * 0.7 + Noise2(P.xz * 2.3) * 0.3 + Rn2.w * 0.25);
+        if (pud > 0.01)
+        {
+            float2 rip = Ripples(P);
+            float3 Np = normalize(float3(0, 1, 0) + float3(rip.x, 0, rip.y) * Rn2.y);
+            float3 V = normalize(P - Cam.xyz);
+            float2 hh;
+            float tt;
+            float3 R = reflect(V, Np);
+            float3 rc = c * 0.4;
+            if (TraceFine(P + Np * 0.03, R, 25, 24, hh, tt)) rc = Src.SampleLevel(Lin, hh, 0).rgb;
+            else if (R.y > 0.2) rc = lerp(c * 0.5, float3(0.55, 0.6, 0.66) * (0.6 + Lum(c)), 0.6);
+            float fresnel = 0.04 + 0.96 * pow(1 - saturate(dot(-V, Np)), 5);
+            c = lerp(c, rc, pud * saturate(0.35 + fresnel));
+        }
+        // splashes where drops land on what faces up
+        if (Rn2.y > 0 && up > 0 && open > 0 && dist < 25)
+            c += Splashes(P) * up * Rn3.y * 0.35 * saturate(1.2 - dist / 25) * float3(0.85, 0.9, 0.95) * (0.5 + Lum(c));
+        c = RainOver(c, uv, dist, pos.xy);
     }
     return float4(saturate(c), 1);
 }

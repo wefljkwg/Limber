@@ -95,6 +95,34 @@ public sealed class RayTracingTab
                 Slider("Light height (°)###rt_pitch", s.LightPitch, v => s.LightPitch = v, 5f, 89f, "How high the light is.", "%.0f");
             }
         }
+        if(ImGui.CollapsingHeader("Rain###rt_rain", ImGuiTreeNodeFlags.DefaultOpen))
+        {
+            Check("Rain###rt_rain_on", s.Rain, v => s.Rain = v, "Falling rain, drops splashing and rings where they land, wet ground, puddles that mirror and ripple, and haze. Works with the rest of this page off too.");
+            ImGui.SameLine();
+            Check("The game's rain too###rt_game_rain", s.GameRain, v =>
+            {
+                s.GameRain = v;
+                if(v)
+                    Limber.Rig.SkyControl.SetWeather(7);
+                else
+                    Limber.Rig.SkyControl.WeatherOff();
+            }, "The game's own rain weather as well (its clouds, light and sound), as Scene > Weather & time sets it.");
+            using(ImRaii.Disabled(!s.Rain))
+            {
+                Slider("How hard###rt_rain_amt", s.RainAmount, v => s.RainAmount = v, 0f, 1f, "Drizzle (0) to downpour (1).");
+                Slider("Drop length (m)###rt_rain_len", s.RainDropLength, v => s.RainDropLength = v, 0.05f, 1.5f, "How long a falling drop's streak is (longer: it looks faster).");
+                Slider("Fall speed (m/s)###rt_rain_spd", s.RainSpeed, v => s.RainSpeed = v, 1f, 25f, "How fast it falls.", "%.1f");
+                Slider("Wind (m/s)###rt_wind", s.Wind, v => s.Wind = v, 0f, 12f, "How hard the wind blows it sideways.", "%.1f");
+                Slider("Wind from (°)###rt_wind_a", s.WindAngle, v => s.WindAngle = v, -180f, 180f, "Which way the wind blows (round from north).", "%.0f");
+                Slider("Brightness###rt_rain_b", s.RainBrightness, v => s.RainBrightness = v, 0f, 3f, "How bright the drops and splashes are.");
+                Slider("Splashes###rt_splash", s.Splashes, v => s.Splashes = v, 0f, 1f, "Drops splashing and spreading in rings where they land on the ground (and rippling puddles).");
+                Slider("Wetness###rt_wet", s.Wetness, v => s.Wetness = v, 0f, 1f, "Surfaces darkened and richer, the way wet ground and walls look.");
+                Slider("Puddles###rt_pud", s.Puddles, v => s.Puddles = v, 0f, 1f, "Patches of standing water on the ground that mirror what's above them.");
+                Slider("Drops on the lens###rt_lens", s.LensDrops, v => s.LensDrops = v, 0f, 1f, "Drops on the camera that bend what's behind them and run off.");
+                Slider("Haze###rt_haze", s.RainHaze, v => s.RainHaze = v, 0f, 1f, "Grey rain mist over what's far away.");
+                Check("Dry under cover###rt_shelter", s.Sheltered, v => s.Sheltered = v, "No wet ground, puddles or splashes under something (a roof, an awning, a tree) - as far as the picture shows what's above.");
+            }
+        }
         if(ImGui.CollapsingHeader("Quality###rt_q"))
         {
             Check("Half size###rt_half", s.HalfSize, v => s.HalfSize = v, "Traced at half the picture's size (about four times faster), then put over it smoothly.");
