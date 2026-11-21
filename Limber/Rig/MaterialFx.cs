@@ -1,4 +1,4 @@
-using System;
+﻿using System;
 using System.Collections.Generic;
 using System.Linq;
 using System.Numerics;
@@ -95,6 +95,8 @@ public sealed class MaterialFx
              Pr("Opacity", 0, 1, 1, "How solid the slime is: lower lets more of what's behind show plainly.")], true),
         new(14, "Ice / frost", "Looks", "Frozen: icy tint, cracks and glints.", "Ice colour", new(0.7f, 0.9f, 1f), null, Black,
             [Pr("Frost", 0, 1, 0.6f, ""), Pr("Cracks", 0, 1, 0.5f, ""), Pr("Glints", 0, 1, 0.4f, ""), Pr("Crack size", 0.5f, 5, 1.5f, "")], true),
+        new(51, "Wet (rain or sweat)", "Looks", "Wet through: darker, glistening, with drops running down. Rain: many drops, running quickly, streaks behind them; sweat: beads that gather and slowly run.", null, White, null, Black,
+            [Pr("Sweat", 0, 1, 0, "0: rain. 1: sweat (slower, fewer, beading)."), Pr("Drops", 0, 1, 0.5f, "How many drops."), Pr("Gloss", 0, 2, 0.9f, "How shiny."), Pr("Darken", 0, 1, 0.3f, "Wet things look darker."), Pr("Drop size", 0.3f, 3, 1, "")], true),
         new(39, "Wet / oily", "Looks", "Glistening wet or oiled skin.", null, White, null, Black,
             [Pr("Darken", 0, 1, 0.3f, "Wet things look a little darker."), Pr("Gloss", 0, 2, 0.8f, ""), Pr("Gloss sharpness", 2, 200, 60, "")], false),
         new(38, "Snow", "Looks", "Snow settled on everything facing up, with sparkles.", "Snow colour", new(0.95f, 0.97f, 1f), null, Black,

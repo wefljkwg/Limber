@@ -67,5 +67,55 @@ public sealed class RayFxSettings
     public float HeatHaze { get; set; } = 0.4f;
     public float HeatTint { get; set; } = 0.4f;
 
+    // Snow: falling (and blown by the wind), settling white on what faces up, breath showing in the cold
+    public bool Snow { get; set; }
+    public float SnowAmount { get; set; } = 0.6f;
+    public float SnowSettle { get; set; } = 0.6f;
+    public float SnowSize { get; set; } = 1f;
+    public bool Breath { get; set; } = true;          // (with snow, or on its own below)
+    public bool BreathAlways { get; set; }
+    public float BreathAmount { get; set; } = 0.6f;
+
+    // Light shafts (god rays) from the light (Contact shadows' light direction)
+    public float GodRays { get; set; }
+    public float GodRayLength { get; set; } = 0.6f;
+    public float[] GodRayColour { get; set; } = [1f, 0.92f, 0.75f];
+
+    // Fog banks: low fog drifting along the ground, thicker in hollows
+    public float Fog { get; set; }
+    public float FogHeight { get; set; } = 1.2f;      // metres above where the chosen character stands
+    public float[] FogColour { get; set; } = [0.78f, 0.8f, 0.84f];
+
+    // Thunderstorm: lightning flashes lighting the scene, bolts in the sky
+    public bool Lightning { get; set; }
+    public float LightningRate { get; set; } = 4f;    // flashes a minute
+    public float LightningBrightness { get; set; } = 1f;
+
+    // Glowing particles: fireflies, embers, magic motes
+    public bool Glow { get; set; }
+    public int GlowKind { get; set; }                 // 0 fireflies, 1 embers, 2 magic
+    public float GlowAmount { get; set; } = 0.5f;
+    public float GlowSize { get; set; } = 1f;
+
+    // Underwater: wavering, caustics, deep colour fog, specks drifting and bubbles rising
+    public bool Underwater { get; set; }
+    public float[] WaterColour { get; set; } = [0.1f, 0.45f, 0.55f];
+    public float WaterClarity { get; set; } = 25f;    // metres you can see
+    public float Caustics { get; set; } = 0.6f;
+    public float Waves { get; set; } = 0.5f;
+    public float Bubbles { get; set; } = 0.4f;
+
+    // Wet characters: rain or sweat, drops running down
+    public bool Wet { get; set; }
+    public bool WetSweat { get; set; }
+    public bool WetEveryone { get; set; }
+    public float WetDrops { get; set; } = 0.5f;
+    public float WetGloss { get; set; } = 0.9f;
+    public float WetDarken { get; set; } = 0.3f;
+    public float WetDropSize { get; set; } = 1f;
+
     public RayFxSettings Clone() => (RayFxSettings)MemberwiseClone();
+
+    /// <summary>Anything on this page that draws over the picture.</summary>
+    public bool AnyDrawn => On || Rain || WindOn || Heat || Snow || (Breath && BreathAlways) || GodRays > 0 || Fog > 0 || Lightning || Glow || Underwater;
 }

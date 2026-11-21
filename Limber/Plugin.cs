@@ -442,6 +442,15 @@ public sealed class Plugin : IDalamudPlugin
             _mainWindow.ScreenShadersTab = new ScreenShadersTab(_config.Ik);
             _mainWindow.RayTracingTab = new RayTracingTab(_config.Ik);
             Limber.Gpu.EffectRenderer.RaySettings = () => _config.Ik.RayFx;
+            Limber.Gpu.EffectRenderer.RayActor = RayActorNow;
+            Limber.Rig.Shaders.Wet = () =>
+            {
+                var r = _config.Ik.RayFx;
+                if(r == null || !r.Wet)
+                    return null;
+                return new Limber.Rig.Shaders.WetRequest(r.WetEveryone, _selection.Actor.IsSet ? _selection.Actor.Name ?? "" : "", r.WetSweat ? 1f : 0f,
+                    r.WetDrops, r.WetGloss, r.WetDarken, r.WetDropSize);
+            };
             Limber.Gpu.EffectRenderer.ScreenSettings = () => _config.Ik.ScreenFx;
             Limber.Gpu.EffectRenderer.ScreenFocus = ScreenFocusPoint;
             _mainWindow.EngineLayerTab = new EngineLayerTab(_selection, _config.Ik, _engineLayer);
@@ -1493,6 +1502,31 @@ public sealed class Plugin : IDalamudPlugin
         _softBodyTesticles.Candidates = candidates;
         _softBodyButt.Candidates = candidates;
         _softBodyBelly.Candidates = candidates;
+    }
+
+    // The chosen character for the ray tracing page's fog (where they stand) and breath (their mouth, which way they face).
+    private readonly Limber.Core.SkeletonInfoCache _rayCache = new();
+    private unsafe (System.Numerics.Vector3 Feet, System.Numerics.Vector3 Mouth, System.Numerics.Vector3 Forward)? RayActorNow()
+    {
+        var actor = _selection.Actor;
+        if(!actor.IsSet)
+            return null;
+        var obj = (FFXIVClientStructs.FFXIV.Client.Game.Object.GameObject*)actor.Address;
+        if(obj == null || obj->DrawObject == null)
+            return null;
+        var feet = (System.Numerics.Vector3)obj->DrawObject->Object.Position;
+        float yaw = obj->Rotation;
+        var forward = new System.Numerics.Vector3(MathF.Sin(yaw), 0f, MathF.Cos(yaw));
+        var mouth = feet + new System.Numerics.Vector3(0f, 1.45f * obj->DrawObject->Object.Scale.Y, 0f);
+        try
+        {
+            if(Limber.Core.ActorSkeleton.TryGet(actor.Address, actor.ObjectIndex, _rayCache, out var sk) && sk.TryGetDrawnWorldFrame("j_kao", _rayCache, out var head))
+                mouth = head.Position + forward * 0.06f + new System.Numerics.Vector3(0f, 0.02f, 0f);
+        }
+        catch
+        {
+        }
+        return (feet, mouth, forward);
     }
 
     // Where the chosen character is, for the screen shaders' depth of field: the soft body's middle when it's there (the

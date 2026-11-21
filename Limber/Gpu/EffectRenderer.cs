@@ -682,6 +682,42 @@ float3 ApplyFx(Fx f, float3 c, float2 px, int2 mp, float3 wp, float3 rel, float3
         float edge = smoothstep(th - 0.05, th, nz) - smoothstep(th, th + 0.02, nz);
         o = nz < th ? A : c;
         o += Ba * edge * 3; break; }
+    case 51: { // Wet (rain or sweat): darker, glistening, drops running down with a wet trail behind each
+        float sweat = saturate(P.x);
+        float spec = pow(saturate(dot(reflect(-v, n), L)), lerp(60, 90, sweat)) * P.z * 1.6;
+        float3 wet = c * (1 - P.w * 0.4);
+        // the drops: columns round the body (the character's own place, so they stay on them), each with drops
+        // sliding down it, quicker for rain; a sweat bead grows, then runs
+        float round_ = atan2(rel.z, rel.x) * 0.2;
+        float size = 0.0025 * max(f.Q.x, 0.3);
+        float cw = size * 4.5;
+        float colm = floor(round_ / cw);
+        float hc = Hash1(colm * 7.31 + 1.7);
+        float speed = lerp(0.35, 0.05, sweat) * (0.5 + hc);
+        float period = lerp(0.10, 0.28, sweat) * (0.7 + hc * 0.6);
+        float y = rel.y + Cam.w * speed + hc * 5;
+        float cellY = floor(y / period);
+        float fy = frac(y / period);
+        float there = step(Hash2(float2(colm, cellY)), P.y * lerp(0.7, 0.45, sweat));
+        float dx = (frac(round_ / cw) - 0.5) * cw;
+        float headY = 0.2;
+        float dy = (fy - headY) * period;
+        float r = size * (0.7 + Hash2(float2(cellY, colm + 3.1)) * 0.6);
+        float drop = there * saturate(1 - length(float2(dx, dy * 1.15)) / r) ;
+        drop = smoothstep(0, 0.35, drop);
+        float trailLen = lerp(0.06, 0.02, sweat);
+        float trail = there * step(0, dy) * saturate(1 - dy / trailLen) * saturate(1 - abs(dx) / (r * 0.35)) * 0.6;
+        o = wet + spec * (0.6 + 0.4 * Lum(c)) + trail * spec * 2;
+        if (drop > 0)
+        {
+            // a drop bends what's behind it and catches the light at its top
+            float2 bend = float2(dx, -dy) / r * 6;
+            float3 inside = Pic(px + bend) * 0.85;
+            float hl = saturate(1 - length(float2(dx + r * 0.3, dy + r * 0.35)) / (r * 0.35));
+            o = lerp(o, inside + hl * 1.2 * (0.5 + Lum(c)), drop);
+            o *= 1 - saturate(drop * (1 - drop) * 3) * 0.3;
+        }
+        break; }
     case 50: { // Outline glow inside (fresnel colour)
         o = c + Aa * pow(rim, max(P.x, 0.5)) * P.y * 2; break; }
     case 99: { // (test, research console only) the surface's direction as a colour, against the camera's axes

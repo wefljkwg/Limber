@@ -41,6 +41,16 @@ public sealed class RayTracingTab
         Tooltip(tip);
     }
 
+    private void Colour(string label, float[]? value, Vector3 fallback, Action<float[]> set, string tip)
+    {
+        var c = value is { Length: >= 3 } ? new Vector3(value[0], value[1], value[2]) : fallback;
+        if(ImGui.ColorEdit3(label, ref c, ImGuiColorEditFlags.NoInputs))
+            set([c.X, c.Y, c.Z]);
+        if(ImGui.IsItemDeactivatedAfterEdit())
+            _config.Save();
+        Tooltip(tip);
+    }
+
     public void Draw()
     {
         var s = _config.RayFx ??= new RayFxSettings();
@@ -152,6 +162,142 @@ public sealed class RayTracingTab
                 Slider("Mirage###rt_mirage", s.HeatMirage, v => s.HeatMirage = v, 0f, 1f, "Far flat ground showing the sky, as a hot road does.");
                 Slider("Haze###rt_heathaze", s.HeatHaze, v => s.HeatHaze = v, 0f, 1f, "Bright, warm haze over what's far away.");
                 Slider("Warmth###rt_heattint", s.HeatTint, v => s.HeatTint = v, 0f, 1f, "The whole picture warmer.");
+            }
+        }
+        if(ImGui.CollapsingHeader("Ready-made weather###rt_presets", ImGuiTreeNodeFlags.DefaultOpen))
+        {
+            if(ImGui.Button("Sandstorm###rt_p_sand"))
+            {
+                s.WindOn = true; s.WindKind = 0; s.WindAmount = 1f; s.WindSize = 1.4f; s.Wind = 11f; s.Gusts = 0.8f; s.DustHaze = 1f;
+                s.Heat = true; s.HeatShimmer = 0.4f; s.HeatMirage = 0f; s.HeatHaze = 0.8f; s.HeatTint = 0.6f;
+                s.Rain = s.Snow = s.Underwater = false;
+                _config.Save();
+            }
+            Tooltip("Sand and dust driven hard on the wind, thick warm haze.");
+            ImGui.SameLine();
+            if(ImGui.Button("Blizzard###rt_p_bliz"))
+            {
+                s.Snow = true; s.SnowAmount = 1f; s.SnowSettle = 0.85f; s.SnowSize = 1.2f; s.Wind = 9f; s.Gusts = 0.8f;
+                s.WindOn = true; s.WindKind = 3; s.WindAmount = 0.8f; s.DustHaze = 0f;
+                s.Fog = 0.8f; s.FogHeight = 6f; s.FogColour = [0.86f, 0.89f, 0.94f]; s.Breath = true;
+                s.Rain = s.Heat = s.Underwater = false;
+                _config.Save();
+            }
+            Tooltip("Thick driving snow, snow settled over everything, white-out fog, breath showing.");
+            ImGui.SameLine();
+            if(ImGui.Button("Thunderstorm###rt_p_storm"))
+            {
+                s.Rain = true; s.RainAmount = 0.9f; s.Wind = 5f; s.Lightning = true; s.LightningRate = 5f; s.Puddles = 0.6f; s.Wetness = 0.9f;
+                s.Snow = s.Heat = s.Underwater = false;
+                _config.Save();
+            }
+            Tooltip("Heavy rain, wind and lightning.");
+            ImGui.SameLine();
+            if(ImGui.Button("Clear all weather###rt_p_clear"))
+            {
+                s.Rain = s.WindOn = s.Heat = s.Snow = s.Lightning = s.Glow = s.Underwater = s.Wet = false;
+                s.GodRays = 0f;
+                s.Fog = 0f;
+                _config.Save();
+            }
+            Tooltip("Every weather and atmosphere effect on this page off (the ray tracing itself stays as it is).");
+        }
+        if(ImGui.CollapsingHeader("Snow###rt_snow"))
+        {
+            Check("Snow###rt_snow_on", s.Snow, v => s.Snow = v, "Snow falling (and blown on the wind), settling white on what faces up.");
+            using(ImRaii.Disabled(!s.Snow))
+            {
+                Slider("How heavy###rt_snow_amt", s.SnowAmount, v => s.SnowAmount = v, 0f, 1f, "A few flakes (0) to a heavy fall (1).");
+                Slider("Settled snow###rt_snow_settle", s.SnowSettle, v => s.SnowSettle = v, 0f, 1f, "How much has settled on the ground and everything facing up (not under cover).");
+                Slider("Flake size###rt_snow_size", s.SnowSize, v => s.SnowSize = v, 0.3f, 3f, "How big the flakes are.");
+            }
+            Check("Breath showing###rt_breath", s.Breath, v => s.Breath = v, "The chosen character's breath shows in puffs (with snow on, or always below).");
+            ImGui.SameLine();
+            Check("Without snow too###rt_breath_always", s.BreathAlways, v => s.BreathAlways = v, "Their breath shows whatever the weather (a cold morning).");
+            Slider("Breath###rt_breath_amt", s.BreathAmount, v => s.BreathAmount = v, 0f, 1f, "How thick the puffs are.");
+        }
+        if(ImGui.CollapsingHeader("Light shafts###rt_rays"))
+        {
+            Slider("Light shafts###rt_gr", s.GodRays, v => s.GodRays = v, 0f, 3f, "Beams of light through gaps (trees, windows, clouds) from the light set under Contact shadows (0: off).");
+            using(ImRaii.Disabled(s.GodRays <= 0f))
+            {
+                Slider("Length###rt_gr_len", s.GodRayLength, v => s.GodRayLength = v, 0.1f, 1f, "How far the beams reach across the picture.");
+                Colour("Colour###rt_gr_col", s.GodRayColour, new Vector3(1f, 0.92f, 0.75f), v => s.GodRayColour = v, "The beams' colour.");
+            }
+            ImGui.TextDisabled("(The light's direction: Contact shadows > Light round / height.)");
+        }
+        if(ImGui.CollapsingHeader("Fog banks###rt_fog"))
+        {
+            Slider("Fog###rt_fog_amt", s.Fog, v => s.Fog = v, 0f, 2f, "Low fog drifting along the ground, thicker in hollows (0: off).");
+            using(ImRaii.Disabled(s.Fog <= 0f))
+            {
+                Slider("Fog height (m)###rt_fog_h", s.FogHeight, v => s.FogHeight = v, 0.1f, 20f, "How high it reaches above where the chosen character stands.", "%.1f");
+                Colour("Fog colour###rt_fog_c", s.FogColour, new Vector3(0.78f, 0.8f, 0.84f), v => s.FogColour = v, "Its colour.");
+            }
+        }
+        if(ImGui.CollapsingHeader("Thunderstorm###rt_thunder"))
+        {
+            Check("Lightning###rt_light_on", s.Lightning, v => s.Lightning = v, "Flashes that light the whole scene, with bolts in the sky.");
+            using(ImRaii.Disabled(!s.Lightning))
+            {
+                Slider("Flashes a minute###rt_light_rate", s.LightningRate, v => s.LightningRate = v, 0.5f, 30f, "How often (on average).", "%.1f");
+                Slider("Brightness###rt_light_b", s.LightningBrightness, v => s.LightningBrightness = v, 0.2f, 3f, "How bright a flash is.");
+            }
+        }
+        if(ImGui.CollapsingHeader("Glowing things###rt_glow"))
+        {
+            Check("Glowing things###rt_glow_on", s.Glow, v => s.Glow = v, "Fireflies, embers or magic motes drifting in the air.");
+            using(ImRaii.Disabled(!s.Glow))
+            {
+                string[] kinds = ["Fireflies", "Embers", "Magic motes"];
+                int kind = Math.Clamp(s.GlowKind, 0, 2);
+                ImGui.SetNextItemWidth(Fit.Label(200f * ImGuiHelpers.GlobalScale));
+                if(ImGui.Combo("Kind###rt_glow_kind", ref kind, kinds, kinds.Length))
+                {
+                    s.GlowKind = kind;
+                    _config.Save();
+                }
+                Slider("How many###rt_glow_amt", s.GlowAmount, v => s.GlowAmount = v, 0f, 1f, "A few (0) to swarms (1).");
+                Slider("Size###rt_glow_size", s.GlowSize, v => s.GlowSize = v, 0.3f, 3f, "How big each glow is.");
+            }
+        }
+        if(ImGui.CollapsingHeader("Underwater###rt_water"))
+        {
+            Check("Underwater###rt_water_on", s.Underwater, v => s.Underwater = v, "As if under water: the picture wavering, light patterns rippling over everything, deep colour in the distance, specks drifting and bubbles rising.");
+            using(ImRaii.Disabled(!s.Underwater))
+            {
+                Colour("Water colour###rt_water_c", s.WaterColour, new Vector3(0.1f, 0.45f, 0.55f), v => s.WaterColour = v, "The water's colour in the distance.");
+                Slider("Clearness (m)###rt_water_clear", s.WaterClarity, v => s.WaterClarity = v, 2f, 150f, "How far you can see through it.", "%.0f");
+                Slider("Light patterns###rt_caustics", s.Caustics, v => s.Caustics = v, 0f, 2f, "Rippling light from the surface over everything (caustics).");
+                Slider("Wavering###rt_waves", s.Waves, v => s.Waves = v, 0f, 2f, "The picture bending as through moving water.");
+                Slider("Bubbles###rt_bubbles", s.Bubbles, v => s.Bubbles = v, 0f, 1f, "Bubbles rising.");
+            }
+        }
+        if(ImGui.CollapsingHeader("Wet characters###rt_wet"))
+        {
+            Check("Wet###rt_wet_on", s.Wet, v => s.Wet = v, "Characters wet through: darker, glistening, with drops running down them (works with the rest of this page off).");
+            using(ImRaii.Disabled(!s.Wet))
+            {
+                int mode = s.WetSweat ? 1 : 0;
+                if(ImGui.RadioButton("Rain###rt_wet_rain", ref mode, 0))
+                {
+                    s.WetSweat = false;
+                    _config.Save();
+                }
+                Tooltip("Many drops running quickly, streaks behind them.");
+                ImGui.SameLine();
+                if(ImGui.RadioButton("Sweat###rt_wet_sweat", ref mode, 1))
+                {
+                    s.WetSweat = true;
+                    _config.Save();
+                }
+                Tooltip("Beads that gather and slowly run.");
+                ImGui.SameLine();
+                Check("Everyone nearby###rt_wet_all", s.WetEveryone, v => s.WetEveryone = v, "Everyone within 40 m. Off: the character chosen at the top of the window.");
+                Slider("Drops###rt_wet_drops", s.WetDrops, v => s.WetDrops = v, 0f, 1f, "How many drops.");
+                Slider("Drop size###rt_wet_size", s.WetDropSize, v => s.WetDropSize = v, 0.3f, 3f, "How big they are.");
+                Slider("Gloss###rt_wet_gloss", s.WetGloss, v => s.WetGloss = v, 0f, 2f, "How shiny they are.");
+                Slider("Darken###rt_wet_dark", s.WetDarken, v => s.WetDarken = v, 0f, 1f, "Wet hair, skin and clothes look darker.");
             }
         }
         if(ImGui.CollapsingHeader("Quality###rt_q"))

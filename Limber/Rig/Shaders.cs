@@ -188,6 +188,40 @@ public sealed unsafe class Shaders : IDisposable
         if (here)
             foreach (var g in looks.Where(l => l.Enabled && l.Character.Length > 0 && l.HasEffects()).GroupBy(l => l.Character, StringComparer.OrdinalIgnoreCase))
                 effectsByName[g.Key] = g.Select(l => l.Clone()).ToArray();
+        // Wet characters (Scene > Ray tracing): the wet effect added to their looks (a look of its own if they have none)
+        if (here && Wet?.Invoke() is { } wet)
+        {
+            var names = new List<string>();
+            if (wet.Everyone)
+            {
+                var me = Plugin.ObjectTable.LocalPlayer;
+                foreach (var o in _objects)
+                    if (o is Dalamud.Game.ClientState.Objects.Types.ICharacter && o.Name.TextValue.Length > 0
+                        && (me == null || System.Numerics.Vector3.Distance(o.Position, me.Position) < 40f))
+                        names.Add(o.Name.TextValue);
+            }
+            else if (wet.Name.Length > 0)
+                names.Add(wet.Name);
+            var def = MaterialFx.Defs.First(d => d.Id == 51);
+            foreach (var name in names.Distinct(StringComparer.OrdinalIgnoreCase))
+            {
+                var fx = MaterialFx.New(def);
+                fx.P = [wet.Sweat, wet.Drops, wet.Gloss, wet.Darken, wet.Size, 0f, 0f, 0f];
+                if (effectsByName.TryGetValue(name, out var have))
+                {
+                    var all = have.FirstOrDefault(l => l.Part.Equals("All", StringComparison.OrdinalIgnoreCase));
+                    if (all != null)
+                    {
+                        (all.Fx ??= new()).Add(fx);
+                        all.EffectBody = all.EffectOutfit = true;
+                    }
+                    else
+                        effectsByName[name] = have.Append(new ShaderLook { Character = name, Part = "All", EffectBody = true, EffectOutfit = true, Fx = [fx] }).ToArray();
+                }
+                else
+                    effectsByName[name] = [new ShaderLook { Character = name, Part = "All", EffectBody = true, EffectOutfit = true, Fx = [fx] }];
+            }
+        }
         if (here)
             foreach (var g in looks.Where(l => l.Enabled && l.Character.Length > 0).GroupBy(l => l.Character, StringComparer.OrdinalIgnoreCase))
                 if (g.Any(l => l.ChangesMaterial()))
@@ -643,6 +677,10 @@ public sealed unsafe class Shaders : IDisposable
             return "Face";
         return "Gear";
     }
+
+    /// <summary>Wet characters (Scene > Ray tracing): who, and how (the plugin sets it; null: off).</summary>
+    public sealed record WetRequest(bool Everyone, string Name, float Sweat, float Drops, float Gloss, float Darken, float Size);
+    public static Func<WetRequest?>? Wet;
 
     /// <summary>The name a look is given for a placed prop (every prop of that item takes it).</summary>
     public static string PropName(Limber.BodyRig.SpawnedProp p) => "Prop: " + p.Item.Name;

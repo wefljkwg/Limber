@@ -16,6 +16,11 @@ namespace Limber.Gpu;
 public static unsafe partial class EffectRenderer
 {
     public static Func<RayFxSettings?>? RaySettings;
+    /// <summary>The chosen character: where they stand, their mouth, and which way they face (for fog and breath).</summary>
+    public static Func<(Vector3 Feet, Vector3 Mouth, Vector3 Forward)?>? RayActor;
+    private static long _flashStart = -100000, _nextFlash;
+    private static float _boltX = 0.5f, _boltSeed;
+    private static readonly Random Rng = new();
     public static string RayError { get; private set; } = "";
     public static string RayNote { get; private set; } = "";
 
@@ -23,7 +28,7 @@ public static unsafe partial class EffectRenderer
     private struct RayConstants
     {
         public Matrix4x4 VP, IVP, PrevVP;
-        public Vector4 Cam, PrevCam, Screen, Depth, Gi, Ao, Rf, Sd, Light, Rn, Rn2, Rn3, Rn4, Wd, Wd2, Ht, Pass;
+        public Vector4 Cam, PrevCam, Screen, Depth, Gi, Ao, Rf, Sd, Light, Rn, Rn2, Rn3, Rn4, Wd, Wd2, Ht, Sn, Br, Bf, Gr, GrC, Fg, FgC, Th, Gl, Uw, UwC, Pass;
     }
 
     private static nint _rVs, _rGi, _rTemporal, _rDenoise, _rRefl, _rComposite, _rShadow, _rCb;
@@ -66,7 +71,7 @@ public static unsafe partial class EffectRenderer
     public static void DrawRay()
     {
         var s = RaySettings?.Invoke();
-        if(s == null || (!s.On && !s.Rain && !s.WindOn && !s.Heat) || _rFailed)
+        if(s == null || !s.AnyDrawn || _rFailed)
         {
             RayNote = "";
             return;
@@ -204,6 +209,39 @@ public static unsafe partial class EffectRenderer
             k.Wd = new Vector4(s.WindOn ? 1f : 0f, Math.Clamp(s.WindAmount, 0f, 1f), Math.Clamp(s.WindKind, 0, 3), Math.Clamp(s.Gusts, 0f, 1f));
             k.Wd2 = new Vector4(Math.Clamp(s.DustHaze, 0f, 1f), Math.Clamp(s.WindSize, 0.25f, 4f), MathF.Sin(wa) * wind, MathF.Cos(wa) * wind);
             k.Ht = new Vector4(s.Heat ? Math.Clamp(s.HeatShimmer, 0f, 2f) : 0f, s.Heat ? Math.Clamp(s.HeatMirage, 0f, 1f) : 0f, s.Heat ? Math.Clamp(s.HeatHaze, 0f, 1f) : 0f, s.Heat ? Math.Clamp(s.HeatTint, 0f, 1f) : 0f);
+            // snow, breath, light shafts, fog, lightning, glowing things, underwater
+            var actor = RayActor?.Invoke();
+            float groundY = actor?.Feet.Y ?? cam.Y - 1.6f;
+            k.Sn = new Vector4(s.Snow ? 1f : 0f, Math.Clamp(s.SnowAmount, 0f, 1f), s.Snow ? Math.Clamp(s.SnowSettle, 0f, 1f) : 0f, Math.Clamp(s.SnowSize, 0.3f, 3f));
+            bool breath = actor != null && s.Breath && (s.Snow || s.BreathAlways);
+            k.Br = actor is { } ac ? new Vector4(ac.Mouth, breath ? Math.Clamp(s.BreathAmount, 0f, 1f) : 0f) : Vector4.Zero;
+            k.Bf = actor is { } af ? new Vector4(af.Forward, breath ? 1f : 0f) : Vector4.Zero;
+            Vector4 C(float[]? v, Vector3 f) => v is { Length: >= 3 } ? new Vector4(v[0], v[1], v[2], 0f) : new Vector4(f, 0f);
+            k.Gr = new Vector4(Math.Clamp(s.GodRays, 0f, 3f), Math.Clamp(s.GodRayLength, 0.1f, 1f), 0f, 0f);
+            k.GrC = C(s.GodRayColour, new Vector3(1f, 0.92f, 0.75f));
+            k.Fg = new Vector4(Math.Clamp(s.Fog, 0f, 2f), Math.Clamp(s.FogHeight, 0.1f, 20f), 0f, groundY);
+            k.FgC = C(s.FogColour, new Vector3(0.78f, 0.8f, 0.84f));
+            // (lightning: when it flashes, chosen here so the whole picture flashes together)
+            float flash = 0f;
+            if(s.Lightning)
+            {
+                if(now >= _nextFlash)
+                {
+                    _flashStart = now;
+                    _boltX = 0.15f + (float)Rng.NextDouble() * 0.7f;
+                    _boltSeed = (float)Rng.NextDouble() * 100f;
+                    double u = Math.Max(1e-3, Rng.NextDouble());
+                    _nextFlash = now + (long)(-Math.Log(u) * 60000.0 / Math.Clamp(s.LightningRate, 0.2f, 60f)) + 400;
+                }
+                float dt = (now - _flashStart) / 1000f;
+                if(dt < 1.2f)
+                    flash = MathF.Max(MathF.Exp(-dt / 0.05f), MathF.Max(dt > 0.12f ? 0.7f * MathF.Exp(-(dt - 0.12f) / 0.06f) : 0f, dt > 0.3f ? 0.9f * MathF.Exp(-(dt - 0.3f) / 0.12f) : 0f));
+            }
+            k.Th = new Vector4(flash * Math.Clamp(s.LightningBrightness, 0f, 3f), _boltX, _boltSeed, s.Lightning ? 1f : 0f);
+            k.Gl = new Vector4(s.Glow ? 1f : 0f, Math.Clamp(s.GlowKind, 0, 2), Math.Clamp(s.GlowAmount, 0f, 1f), Math.Clamp(s.GlowSize, 0.3f, 3f));
+            k.Uw = new Vector4(s.Underwater ? 1f : 0f, Math.Clamp(s.WaterClarity, 2f, 200f), Math.Clamp(s.Caustics, 0f, 2f), Math.Clamp(s.Waves, 0f, 2f));
+            k.UwC = C(s.WaterColour, new Vector3(0.1f, 0.45f, 0.55f));
+            k.UwC.W = Math.Clamp(s.Bubbles, 0f, 1f);
             if(s.Rain)
             {
                 k.Rn = new Vector4(Math.Clamp(s.RainAmount, 0f, 1f), Math.Clamp(s.RainDropLength, 0.05f, 2f), Math.Clamp(s.RainSpeed, 1f, 30f), MathF.Sin(wa) * wind);
@@ -293,7 +331,8 @@ public static unsafe partial class EffectRenderer
             ((delegate* unmanaged[Stdcall]<nint, uint, uint, nint*, void>)V(c, 10))(c, 0, 1, &oldSampler);
             Restore(c);
             saved = false;
-            RayNote = (s.Rain ? "rain; " : "") + (s.WindOn ? "wind; " : "") + (s.Heat ? "heat; " : "") + (!traced ? "" : $"traced at {tw} x {th}, {Math.Clamp(s.GiRays, 1, 6)} ray(s) a pixel{(s.Settle ? ", settling over frames" : "")}{(refl ? ", reflections" : "")}{(s.Shadows > 0 ? ", contact shadows" : "")}");
+            RayNote = (s.Rain ? "rain; " : "") + (s.WindOn ? "wind; " : "") + (s.Heat ? "heat; " : "") + (s.Snow ? "snow; " : "") + (breath ? "breath; " : "")
+                + (s.GodRays > 0 ? "light shafts; " : "") + (s.Fog > 0 ? "fog; " : "") + (s.Lightning ? "lightning; " : "") + (s.Glow ? "glowing things; " : "") + (s.Underwater ? "underwater; " : "") + (!traced ? "" : $"traced at {tw} x {th}, {Math.Clamp(s.GiRays, 1, 6)} ray(s) a pixel{(s.Settle ? ", settling over frames" : "")}{(refl ? ", reflections" : "")}{(s.Shadows > 0 ? ", contact shadows" : "")}");
             RayError = "";
         }
         catch(Exception e)
@@ -330,7 +369,7 @@ cbuffer R : register(b0)
 {
     row_major float4x4 VP; row_major float4x4 IVP; row_major float4x4 PrevVP;
     float4 Cam; float4 PrevCam; float4 Screen; float4 Depth;
-    float4 Gi; float4 Ao; float4 Rf; float4 Sd; float4 Light; float4 Rn; float4 Rn2; float4 Rn3; float4 Rn4; float4 Wd; float4 Wd2; float4 Ht; float4 PassSize;
+    float4 Gi; float4 Ao; float4 Rf; float4 Sd; float4 Light; float4 Rn; float4 Rn2; float4 Rn3; float4 Rn4; float4 Wd; float4 Wd2; float4 Ht; float4 Sn; float4 Br; float4 Bf; float4 Gr; float4 GrC; float4 Fg; float4 FgC; float4 Th; float4 Gl; float4 Uw; float4 UwC; float4 PassSize;
 };
 Texture2D<float4> Src : register(t0);
 Texture2D<float> SceneDepth : register(t1);
@@ -704,9 +743,8 @@ float3 Hash3(float3 p)
 {
     return float3(Hash(p), Hash(p + 17.31), Hash(p + 41.77));
 }
-float4 WindLayer(float3 W, float3 dir, float dist, float layer)
+float4 WindLayer(float3 W, float3 dir, float dist, float layer, float kind, float amount, float sizeMul)
 {
-    float kind = Wd.z;
     float t = Cam.w;
     float2 wv = Wd2.zw;
     float wl = max(length(wv), 0.3);
@@ -714,11 +752,11 @@ float4 WindLayer(float3 W, float3 dir, float dist, float layer)
     float travel = t + Wd.w * 1.2 * sin(t * 0.45 + layer) + Wd.w * 0.6 * sin(t * 1.3 + layer * 2.1);
     float fall = kind > 2.5 ? 1.0 : kind > 0.5 ? 0.45 : 0.05;
     float3 p = W - float3(wv.x, -fall, wv.y) * travel * (kind < 0.5 ? 1 : 0.8);
-    float size = (kind < 0.5 ? 0.004 : kind < 1.5 ? 0.025 : kind < 2.5 ? 0.015 : 0.008) * Wd2.y;
+    float size = (kind < 0.5 ? 0.004 : kind < 1.5 ? 0.025 : kind < 2.5 ? 0.015 : 0.008) * sizeMul;
     float cs = (kind < 0.5 ? 0.14 : 0.3) + dist * 0.05;
     float3 cell = floor(p / cs);
     float3 h = Hash3(cell + layer * 7.13);
-    if (h.x > Wd.y * 0.8 + 0.02) return 0;
+    if (h.x > amount * 0.8 + 0.02) return 0;
     // where in its cell, and tumbling round there
     float3 at = (cell + 0.15 + Hash3(cell + 3.3) * 0.7) * cs;
     at += float3(sin(t * (2 + h.y * 3) + h.z * 6.28), cos(t * (1.5 + h.z * 2) + h.y * 6.28), sin(t * 1.7 + h.x * 6.28)) * cs * 0.12;
@@ -767,7 +805,7 @@ float3 WindOver(float3 c, float2 uv, float sceneDist, float3 dir, float sky)
     {
         float dl = layers[i];
         if (dl >= sceneDist) continue;
-        float4 p = WindLayer(Cam.xyz + dir * dl, dir, dl, i);
+        float4 p = WindLayer(Cam.xyz + dir * dl, dir, dl, i, Wd.z, Wd.y, Wd2.y);
         c = lerp(c, p.rgb * light, p.a);
     }
     // blowing dust: drifting haze low down
@@ -878,14 +916,215 @@ float HorizonY()
     Project(Cam.xyz + flat * 1000, m);
     return m.y;
 }
+// ---- Snow falling (as the wind carries it), glowing things, underwater specks and bubbles, breath, fog, light shafts
+float3 SnowOver(float3 c, float2 uv, float sceneDist, float3 dir, float sky)
+{
+    if (Sn.x < 0.5) return c;
+    float layers[7] = { 1.3, 2.0, 3.0, 4.5, 6.5, 10.0, 16.0 };
+    float around = (Lum(Src.SampleLevel(Lin, uv + float2(0.06, 0), 0).rgb) + Lum(Src.SampleLevel(Lin, uv - float2(0.06, 0), 0).rgb)) * 0.5;
+    float3 light = 0.2 + around * 1.2 + sky * 0.2;
+    [loop] for (int i = 6; i >= 0; i--)
+    {
+        float dl = layers[i];
+        if (dl >= sceneDist) continue;
+        float4 p = WindLayer(Cam.xyz + dir * dl, dir, dl, i + 20, 3, Sn.y, Sn.w);
+        c = lerp(c, p.rgb * light, p.a);
+    }
+    return c;
+}
+
+// one layer of glowing things: fireflies wander and blink, embers rise and flicker, magic motes spiral and twinkle;
+// rgb the light added
+float3 GlowLayer(float3 W, float3 dir, float dist, float layer, float kind, float amount, float sizeMul)
+{
+    float t = Cam.w;
+    float3 p = W;
+    if (kind > 0.5 && kind < 1.5) p.y -= t * 0.6;                       // embers rise
+    if (kind > 1.5) p.xz -= float2(sin(t * 0.3), cos(t * 0.3)) * 0.4;   // magic drifts round
+    float cs = 0.6 + dist * 0.08;
+    float3 cell = floor(p / cs);
+    float3 h = Hash3(cell + layer * 5.7 + 91.3);
+    if (h.x > amount * 0.7 + 0.03) return 0;
+    float3 at = (cell + 0.2 + Hash3(cell + 2.2) * 0.6) * cs;
+    float sp = kind < 0.5 ? 0.5 : kind < 1.5 ? 1.5 : 1.0;
+    at += float3(sin(t * sp * (0.7 + h.y) + h.z * 6.28), sin(t * sp * (0.5 + h.z) + h.x * 6.28) * 0.6, cos(t * sp * (0.6 + h.x) + h.y * 6.28)) * cs * 0.25;
+    float3 off = at - p;
+    float3 perp = off - dir * dot(off, dir);
+    float px = max(dist * Rn4.x, 0.00001);
+    float r = max(0.006 * sizeMul * (0.6 + h.y * 0.8), px);
+    float d = length(perp);
+    float core = saturate(1 - d / r);
+    float halo = exp(-pow(d / (r * 5), 2)) * 0.35;
+    float blink = kind < 0.5 ? smoothstep(0.2, 0.9, sin(t * (1.2 + h.z) + h.x * 20) * 0.5 + 0.5)
+                : kind < 1.5 ? 0.6 + 0.4 * sin(t * 13 + h.z * 40) : 0.5 + 0.5 * pow(sin(t * 3 + h.y * 30) * 0.5 + 0.5, 4);
+    float3 col = kind < 0.5 ? float3(0.75, 1.0, 0.35) : kind < 1.5 ? lerp(float3(1, 0.35, 0.05), float3(1, 0.7, 0.2), h.z) : lerp(float3(0.5, 0.6, 1), float3(0.9, 0.5, 1), h.z);
+    return col * (core * 2 + halo) * blink;
+}
+float3 GlowOver(float3 c, float sceneDist, float3 dir)
+{
+    if (Gl.x < 0.5) return c;
+    float layers[6] = { 1.5, 2.5, 4.0, 6.0, 9.0, 14.0 };
+    [loop] for (int i = 0; i < 6; i++)
+    {
+        float dl = layers[i];
+        if (dl >= sceneDist) break;
+        c += GlowLayer(Cam.xyz + dir * dl, dir, dl, i, Gl.y, Gl.z, Gl.w);
+    }
+    return c;
+}
+
+float3 UnderwaterOver(float3 c, float sceneDist, float3 dir, float sky)
+{
+    if (Uw.x < 0.5) return c;
+    // deep water's colour, the further the more
+    float3 deep = UwC.rgb * (0.35 + sky * 0.6);
+    c = lerp(c, deep, 1 - exp(-min(sceneDist, 1000) / Uw.y));
+    float layers[6] = { 0.8, 1.4, 2.2, 3.5, 5.5, 8.5 };
+    [loop] for (int i = 0; i < 6; i++)
+    {
+        float dl = layers[i];
+        if (dl >= sceneDist) break;
+        float3 W = Cam.xyz + dir * dl;
+        // specks drifting (marine snow)
+        float4 sp = WindLayer(W, dir, dl, i + 40, 0, 0.5, 0.6);
+        c = lerp(c, deep * 1.8 + 0.1, sp.a * 0.5);
+        // bubbles rising: rings, brighter at the top
+        if (UwC.w > 0)
+        {
+            float3 p = W;
+            p.y -= Cam.w * 0.5;
+            float cs = 0.35 + dl * 0.06;
+            float3 cell = floor(p / cs);
+            float3 h = Hash3(cell + i * 3.3 + 7.1);
+            if (h.x < UwC.w * 0.5)
+            {
+                float3 at = (cell + 0.2 + Hash3(cell + 4.4) * 0.6) * cs;
+                at.x += sin(Cam.w * 3 + h.y * 6.28) * cs * 0.06;
+                float3 off = at - p;
+                float3 perp = off - dir * dot(off, dir);
+                float px = max(dl * Rn4.x, 0.00001);
+                float r = max(0.006 * (0.5 + h.z), px * 2);
+                float d = length(perp) / r;
+                float ring = saturate(1 - abs(d - 0.85) / 0.2) * step(d, 1.1);
+                float shine = saturate(1 - length(perp / r - float3(-0.3, 0.3, 0)) / 0.3);
+                c = lerp(c, float3(0.85, 0.95, 1) * (0.5 + sky), saturate(ring * 0.6 + shine * 0.5));
+            }
+        }
+    }
+    return c;
+}
+
+// breath: a puff from the mouth every few seconds, drifting forward and up, spreading and fading
+float3 BreathOver(float3 c, float sceneDist, float3 dir, float sky)
+{
+    if (Bf.w < 0.5 || Br.w <= 0) return c;
+    float period = 3.4;
+    float age = fmod(Cam.w, period);
+    if (age > 1.8) return c;
+    float k = age / 1.8;
+    float3 up = float3(0, 1, 0);
+    float3 centre = Br.xyz + Bf.xyz * (0.03 + k * 0.28) + up * (k * 0.08) - up * 0.02;
+    float radius = 0.025 + k * 0.1;
+    float tc = dot(centre - Cam.xyz, dir);
+    if (tc <= 0 || tc > sceneDist + radius) return c;
+    float3 near = Cam.xyz + dir * tc;
+    float d = length(near - centre) / radius;
+    float wisp = Noise2(near.xy * 40 + Cam.w) * 0.5 + Noise2(near.zy * 70 - Cam.w) * 0.5;
+    float a = exp(-d * d * 2) * (1 - k) * saturate(k * 6) * Br.w * (0.5 + wisp * 0.7);
+    return lerp(c, float3(0.92, 0.95, 1) * (0.35 + sky * 0.6 + Lum(c) * 0.4), saturate(a * 0.7));
+}
+
+// low fog drifting along the ground (thicker low down), marched through
+float3 FogOver(float3 c, float sceneDist, float3 dir, float sky)
+{
+    if (Fg.x <= 0) return c;
+    float far = min(sceneDist, 150);
+    float T = 1;
+    float stepLen = far / 10;
+    float2 drift = Wd2.zw * Cam.w * 0.2 + float2(Cam.w * 0.05, 0);
+    [loop] for (int i = 0; i < 10; i++)
+    {
+        float3 p = Cam.xyz + dir * (stepLen * (i + 0.5));
+        float h = p.y - Fg.w;
+        float low = saturate((Fg.y - h) / max(Fg.y, 0.1));
+        if (low <= 0) continue;
+        float n = Noise2(p.xz * 0.08 + drift * 0.08) * 0.6 + Noise2(p.xz * 0.25 - drift * 0.15) * 0.4;
+        float dens = Fg.x * low * low * saturate(n * 1.6 - 0.2) * 0.12;
+        T *= exp(-dens * stepLen);
+    }
+    float3 fc = FgC.rgb * (0.3 + sky * 0.8);
+    return c * T + fc * (1 - T);
+}
+
+// light shafts: the bright sky toward the light, smeared toward it through gaps
+float3 GodRaysOver(float3 c, float2 uv)
+{
+    if (Gr.x <= 0) return c;
+    float2 sun;
+    float3 L = Light.xyz;
+    float4 sc = mul(float4(Cam.xyz + L * 1000, 1), VP);
+    if (sc.w <= 0.01) return c;
+    sun = float2(sc.x / sc.w * 0.5 + 0.5, 0.5 - sc.y / sc.w * 0.5);
+    float2 delta = (sun - uv) / 32 * Gr.y;
+    float2 q = uv;
+    float decay = 1, sum = 0;
+    float jitter = Hash(float3(uv * 917, Cam.w));
+    q += delta * jitter;
+    [loop] for (int i = 0; i < 32; i++)
+    {
+        q += delta;
+        if (q.x < 0 || q.y < 0 || q.x > 1 || q.y > 1) break;
+        float d = RawDepth(q);
+        float bright = IsSky(d) ? Lum(Src.SampleLevel(Lin, q, 0).rgb) : 0;
+        sum += bright * decay;
+        decay *= 0.94;
+    }
+    // (strongest looking toward the light)
+    float facing = saturate(dot(normalize(WorldAt(uv, 0.5) - Cam.xyz), L) * 0.5 + 0.5);
+    return c + GrC.rgb * sum / 32 * Gr.x * 1.5 * facing;
+}
+
+// lightning: the whole scene lit up for a moment, a bolt in the sky
+float3 LightningOver(float3 c, float2 uv, bool sky)
+{
+    if (Th.w < 0.5 || Th.x <= 0) return c;
+    c += (c * 1.5 + float3(0.1, 0.12, 0.18)) * Th.x * float3(0.85, 0.9, 1.1);
+    if (sky)
+    {
+        float hy = HorizonY();
+        float d = 10;
+        float2 a = float2(Th.y, -0.02);
+        [loop] for (int k = 1; k <= 12; k++)
+        {
+            float f = k / 12.0;
+            float2 b = float2(Th.y + (Hash(float3(k, Th.z, 1)) - 0.5) * 0.08 * f + (Hash(float3(k * 0.5, Th.z, 2)) - 0.5) * 0.03, lerp(-0.02, hy, f));
+            float2 ab = b - a, ap = uv - a;
+            float s = saturate(dot(ap, ab) / max(dot(ab, ab), 1e-6));
+            float2 e = (ap - ab * s) * float2(Screen.x * Screen.w, 1);
+            d = min(d, length(e));
+            a = b;
+        }
+        float bolt = exp(-d * 900) + exp(-d * 120) * 0.35;
+        c += float3(0.85, 0.9, 1) * bolt * saturate(Th.x * 1.5) * 2;
+    }
+    return c;
+}
+
 // Everything in the air over the picture, up to what's this far away: rain, wind, heat haze.
 float3 Over(float3 c, float2 uv, float sceneDist, float2 px)
 {
     float3 dir = normalize(WorldAt(uv, 0.5) - Cam.xyz);
     float sky = Lum(Src.SampleLevel(Lin, float2(0.5, 0.1), 0).rgb);
+    c = FogOver(c, sceneDist, dir, sky);
+    c = UnderwaterOver(c, sceneDist, dir, sky);
     c = RainOver(c, uv, sceneDist, px);
     c = WindOver(c, uv, sceneDist, dir, sky);
+    c = SnowOver(c, uv, sceneDist, dir, sky);
+    c = BreathOver(c, sceneDist, dir, sky);
+    c = GlowOver(c, sceneDist, dir);
     c = HeatOver(c, sceneDist, sky);
+    c = GodRaysOver(c, uv);
+    c = LightningOver(c, uv, sceneDist > 5000);
     return c;
 }
 
@@ -903,6 +1142,8 @@ float4 PsComposite(float4 pos : SV_Position) : SV_Target0
     float d = RawDepth(uv);
     float distHere = IsSky(d) ? 100000 : length(WorldAt(uv, d) - Cam.xyz);
     uv += HeatShift(uv, distHere);
+    if (Uw.x > 0.5 && Uw.w > 0)
+        uv += float2(sin(uv.y * 40 + Cam.w * 1.7) + sin(uv.y * 23 - Cam.w * 1.1) * 0.5, cos(uv.x * 35 + Cam.w * 1.3)) * Uw.w * 0.0015;
     float3 c = Src.SampleLevel(Lin, uv, 0).rgb;
     d = RawDepth(uv);
     if (IsSky(d)) return float4(Over(c, uv, 100000, pos.xy), 1);
@@ -964,6 +1205,35 @@ float4 PsComposite(float4 pos : SV_Position) : SV_Target0
         // splashes where drops land on what faces up
         if (Rn2.y > 0 && up > 0 && open > 0 && dist < 25)
             c += Splashes(P, N) * up * Rn3.y * 0.35 * saturate(1.2 - dist / 25) * float3(0.85, 0.9, 0.95) * (0.5 + Lum(c));
+    }
+    // settled snow and underwater light patterns on surfaces
+    if (Sn.z > 0 || (Uw.x > 0.5 && Uw.z > 0))
+    {
+        float3 P = WorldAt(uv, d);
+        float3 N = SmoothNormalAt(uv, P);
+        float dist = length(P - Cam.xyz);
+        float sky = Lum(Src.SampleLevel(Lin, float2(0.5, 0.1), 0).rgb);
+        if (Sn.z > 0)
+        {
+            float open = 1;
+            float2 hh;
+            float tt;
+            if (Trace(P + N * 0.05, float3(0, 1, 0), 4, 10, 0.5, hh, tt)) open = 0;
+            float cover = Sn.z * open * smoothstep(0.35, 0.8, N.y) * saturate(0.55 + Noise2(P.xz * 1.3) * 0.5 + Noise2(P.xz * 7) * 0.2);
+            float3 snowc = float3(0.93, 0.95, 1) * (0.22 + Lum(c) * 0.8 + sky * 0.25);
+            c = lerp(c, snowc, saturate(cover));
+            // glints
+            float g = step(0.996, Hash(floor(P * 300))) * cover;
+            c += g * 0.6 * (0.3 + sky);
+        }
+        if (Uw.x > 0.5 && Uw.z > 0)
+        {
+            float t = Cam.w;
+            float2 q = P.xz * 1.4 + P.y * 0.3;
+            float n1 = Noise2(q + float2(t * 0.35, t * 0.2)), n2 = Noise2(q * 1.6 - float2(t * 0.25, -t * 0.3) + 7.7);
+            float caust = pow(saturate(1 - abs(n1 + n2 - 1) * 3), 3);
+            c += c * caust * Uw.z * 1.5 * (0.35 + 0.65 * saturate(N.y * 0.5 + 0.5)) * exp(-dist / Uw.y);
+        }
     }
     // a mirage: far flat ground showing the sky (as a hot road does), wavering
     if (Ht.y > 0)
