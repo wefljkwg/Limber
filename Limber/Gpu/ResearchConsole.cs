@@ -538,13 +538,17 @@ public static unsafe class ResearchConsole
                 SnapSlots();
                 return true;
             case "lab":
+            case "labgo":
             {
+                // (labgo: the test is started and the commands go on while it runs: to look at it from several sides)
                 var err = CollisionLab.Start(parts.Skip(1).ToArray());
                 if(err.Length > 0)
                 {
                     Out("  " + err);
                     return false;
                 }
+                if(cmd == "labgo")
+                    return false;
                 _labAsked = true;
                 _labWait = 0;
                 return true;
