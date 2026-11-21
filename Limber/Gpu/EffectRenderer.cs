@@ -741,25 +741,27 @@ float3 ApplyFx(Fx f, float3 c, float2 px, int2 mp, float3 wp, float3 rel, float3
             [unroll] for (int up_ = 0; up_ < 4; up_++)
             {
                 float3 ci = c0 + float3(0, up_, 0);
-                float hb = Hash3(ci + 0.37);
+                float sd0 = dot(ci, float3(17.13, 57.71, 113.37));
+                float hb = Hash1(sd0 * 0.731 + 0.37);
                 float ph = Cam.w / (life * (0.8 + hb * 0.4)) + hb;
                 float cyc = floor(ph), age = frac(ph);
-                float hc = Hash3(ci + cyc * 1.31 + 7.7);
+                float sd = sd0 + cyc * 7.31;
+                float hc = Hash1(sd * 1.13 + 7.7);
                 if (hc > P.y * lerp(0.55, 0.4, sweat)) continue;
-                float big = Hash3(ci + cyc + 2.1);
+                float big = Hash1(sd * 0.917 + 7.77);
                 float rb = size * (0.25 + 0.75 * big) * 0.9;
                 rb *= lerp(smoothstep(0, 0.05, age), 0.35 + 0.65 * smoothstep(0, 0.6, age), sweat) * smoothstep(1, 0.9, age);
                 // how it moves: steps of a few mm with a random hold before each, further for bigger beads
                 float tAge = age * life;
-                float rate = lerp(1.4, 0.45, sweat) * (0.6 + Hash3(ci + cyc + 4.4) * 0.8);
+                float rate = lerp(1.4, 0.45, sweat) * (0.6 + Hash1(sd * 0.917 + 16.28) * 0.8);
                 float sgt = tAge * rate;
                 float seg = floor(sgt);
-                float hold = lerp(0.3, 0.9, Hash3(float3(seg, cyc, 0) + ci * 1.7));
-                float stepLen = size * lerp(0.9, 0.5, sweat) * (0.4 + Hash3(float3(seg, 3, cyc) + ci) * 1.2);
+                float hold = lerp(0.3, 0.9, Hash1(sd * 0.61 + seg * 5.13));
+                float stepLen = size * lerp(0.9, 0.5, sweat) * (0.4 + Hash1(sd * 0.43 + seg * 9.71 + 3.3) * 1.2);
                 float travel = (seg + smoothstep(hold, 1, frac(sgt))) * stepLen;
-                float reach = cell * (up_ + 0.5) * saturate((big - 0.3) * 1.6) * (0.4 + 0.6 * Hash3(ci + cyc + 6.6));
+                float reach = cell * 3.4 * saturate((big - 0.3) * 1.6) * (0.4 + 0.6 * Hash1(sd * 0.917 + 24.42));
                 travel = min(travel, min(reach, cell * 3.4));
-                float3 jit = (float3(Hash3(ci + cyc + 3.3), Hash3(ci + cyc + 5.9), Hash3(ci + cyc + 8.4)) - 0.5) * float3(0.55, 0.8, 0.55);
+                float3 jit = (float3(Hash1(sd * 0.917 + 12.21), Hash1(sd * 0.917 + 21.83), Hash1(sd * 0.917 + 31.08)) - 0.5) * float3(0.55, 0.8, 0.55);
                 float3 pt = (ci + 0.5 + jit) * cell - float3(0, travel, 0);
                 // a slight sideways drift as it goes, the same path each time it moves
                 pt.xz += (float2(Noise3(float3(ci.xz, pt.y * 60)), Noise3(float3(ci.zx + 9.1, pt.y * 60))) - 0.5) * size * 0.8 * saturate(travel / max(cell, 1e-4));
