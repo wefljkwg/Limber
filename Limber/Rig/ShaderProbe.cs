@@ -36,6 +36,16 @@ public static class ShaderProbe
                 case "check":
                     Shaders.CheckOn = !rest.Equals("off", StringComparison.OrdinalIgnoreCase);
                     return $"  check {(Shaders.CheckOn ? "on" : "OFF (as before the fix)")}";
+                case "views":
+                    Limber.Gpu.EffectRenderer.CheckViews = !rest.Equals("off", StringComparison.OrdinalIgnoreCase);
+                    return $"  effects' view check {(Limber.Gpu.EffectRenderer.CheckViews ? "on" : "OFF (as before the fix)")}";
+                case "outfit":
+                    return "  " + Appearance.PutOn(address, index, rest.ToLowerInvariant() switch
+                    {
+                        "npc" => Appearance.Outfit.NpcSmallclothes,
+                        "emperors" or "emperor" => Appearance.Outfit.Emperors,
+                        _ => Appearance.Outfit.Smallclothes,
+                    });
                 case "spoil":
                     return $"  {Shaders.Spoil()} copies marked as made from another file";
                 case "resolve":

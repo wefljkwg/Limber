@@ -1070,7 +1070,23 @@ float4 PsOutline(float4 pos : SV_Position) : SV_Target0
 
     // A bone table's ring buffers -> their shader resource views (found in the game's objects by their class; only views
     // of buffers).
-    private static readonly Dictionary<nint, nint[]> ViewsOf = new();
+    // (with what the table pointed at when its views were found: a table at the same address after an appearance change
+    // is a new model's, often at the old one's address, and its views are new ones; the old ones may be freed)
+    private static readonly Dictionary<nint, (long Sig, nint[] Views, int Seen)> ViewsOf = new();
+    private static int _frame;
+
+    /// <summary>Bone tables' views checked against what the table points at now (off: as before, for the research console).</summary>
+    public static bool CheckViews = true;
+    public static int CachedTables => ViewsOf.Count;
+    public static int Rescans { get; private set; }
+
+    private static long TableSig(nint table)
+    {
+        long sig = 17;
+        for(int k = 0; k < 4; k++)
+            sig = sig * 31 + SafeMemory.ReadPointer(table + 0x90 + k * 8);
+        return sig;
+    }
     private static readonly HashSet<string> Reported = new(StringComparer.OrdinalIgnoreCase);
 
     private static bool IsBufferView(nint view)
@@ -1087,8 +1103,17 @@ float4 PsOutline(float4 pos : SV_Position) : SV_Target0
 
     private static nint[] TableViews(nint table)
     {
-        if(ViewsOf.TryGetValue(table, out var known) && known.Length > 0)
-            return known;
+        long sig = TableSig(table);
+        if(ViewsOf.TryGetValue(table, out var known) && known.Views.Length > 0)
+        {
+            bool good = !CheckViews || known.Sig == sig && known.Views.All(v => SafeMemory.Plausible(v) && SafeMemory.ReadPointer(v) == _srvClass);
+            if(good)
+            {
+                ViewsOf[table] = (known.Sig, known.Views, _frame);
+                return known.Views;
+            }
+            Rescans++;
+        }
         var found = new List<nint>();
         void Scan(nint at, int bytes, int depth)
         {
@@ -1114,7 +1139,7 @@ float4 PsOutline(float4 pos : SV_Position) : SV_Target0
             for(int k = 0; k < 4; k++)
                 Scan(SafeMemory.ReadPointer(table + 0x90 + k * 8), 0x100, 1);
         var views = found.ToArray();
-        ViewsOf[table] = views;
+        ViewsOf[table] = (sig, views, _frame);
         return views;
     }
 
@@ -1150,6 +1175,12 @@ float4 PsOutline(float4 pos : SV_Position) : SV_Target0
     {
         var map = new Dictionary<nint, Entry>();
         var shared = new HashSet<nint>();
+        _frame++;
+        // (tables nobody has had for a few seconds: their models are gone)
+        if(CheckViews && (_frame & 255) == 0)
+            foreach(var (table, known) in ViewsOf.ToArray())
+                if(_frame - known.Seen > 240)
+                    ViewsOf.Remove(table);
         _looks.Clear();
         _hide.Clear();
         _fx.Clear();

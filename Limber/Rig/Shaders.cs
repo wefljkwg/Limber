@@ -295,6 +295,7 @@ public sealed unsafe class Shaders : IDisposable
             sb.AppendLine($"    {at.Index} {copy.Name} {copy.Part,-4} {at.Path} <- {from} [{copy.Real}]{(same ? "" : "  STALE: now " + (System.IO.Path.IsPathRooted(real) ? Short(real) : "game " + real))}");
         }
         sb.Append($"  {stale} stale; {old} for looks no longer on");
+        sb.Append($"\n  effects: {EffectTargets.Count} characters, {Limber.Gpu.EffectRenderer.Views} views marked, {Limber.Gpu.EffectRenderer.Drawn} draws marked last frame, {Limber.Gpu.EffectRenderer.CachedTables} bone tables known, {Limber.Gpu.EffectRenderer.Rescans} found again; view check {(Limber.Gpu.EffectRenderer.CheckViews ? "on" : "OFF")}");
         foreach (var line in Appearance.RedrawLog.ToArray())
             sb.Append("\n  redraw " + line);
         return sb.ToString();
