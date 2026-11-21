@@ -279,9 +279,7 @@ float3 SurfaceNormal(int2 p, float3 c0, float3 v, float roundness, int look)
     if (roundness <= 0) return n;
     float pix = max(sqrt(min(dot(dx, dx), dot(dy, dy))), 1e-5);
     float r = clamp(roundness / pix, 1.5, 48);
-    float reach = roundness * 2 + pix * 3;
-    // (and not far off the surface's own plane: hair a few millimetres off the forehead isn't the forehead)
-    float off = roundness * 0.4 + pix * 2;
+    float reach = roundness * 2.5 + pix * 3;
     float3 acc = n * 0.25;
     [unroll] for (int ring = 0; ring < 2; ring++)
         [unroll] for (int rot = 0; rot < 2; rot++)
@@ -291,10 +289,10 @@ float3 SurfaceNormal(int2 p, float3 c0, float3 v, float roundness, int look)
             float2 b = rot == 0 ? float2(0, 1) : float2(-0.7071, 0.7071);
             int2 oa = (int2)round(a * r * s), ob = (int2)round(b * r * s);
             float3 wa = WorldAt(p + oa), wma = WorldAt(p - oa), wb = WorldAt(p + ob), wmb = WorldAt(p - ob);
-            bool ga = VisibleLook(p + oa) == look && length(wa - c0) < reach && abs(dot(wa - c0, n)) < off * (1 + s);
-            bool gma = VisibleLook(p - oa) == look && length(wma - c0) < reach && abs(dot(wma - c0, n)) < off * (1 + s);
-            bool gb = VisibleLook(p + ob) == look && length(wb - c0) < reach && abs(dot(wb - c0, n)) < off * (1 + s);
-            bool gmb = VisibleLook(p - ob) == look && length(wmb - c0) < reach && abs(dot(wmb - c0, n)) < off * (1 + s);
+            bool ga = VisibleLook(p + oa) == look && length(wa - c0) < reach;
+            bool gma = VisibleLook(p - oa) == look && length(wma - c0) < reach;
+            bool gb = VisibleLook(p + ob) == look && length(wb - c0) < reach;
+            bool gmb = VisibleLook(p - ob) == look && length(wmb - c0) < reach;
             float3 ex = ga && gma ? wa - wma : ga ? wa - c0 : gma ? c0 - wma : float3(0, 0, 0);
             float3 ey = gb && gmb ? wb - wmb : gb ? wb - c0 : gmb ? c0 - wmb : float3(0, 0, 0);
             if (dot(ex, ex) > 0 && dot(ey, ey) > 0)
