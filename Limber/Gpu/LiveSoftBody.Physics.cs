@@ -1175,6 +1175,11 @@ public static unsafe partial class LiveSoftBody
                         _x[i] = d < reach || shape.Box ? x + way * shape.Exit(x, way, reach) : c + way * reach; // (else: right across it, back to its side)
                         // Never all at once: a collider that turns up inside the flesh (placed there, or one the skin
                         // has to go back across) pushes it out over a few steps, not in one jump.
+                        // (Only then. Flesh a collider has been against all along stays out of it, however far that is
+                        // from where the body would have it: limited too, flesh carried a few centimetres was pulled back
+                        // toward its place by more than the limit each pass, the push out was given up, and a hand
+                        // lifting a breast came up through it. That was the ceiling on every lift.)
+                        if (!have || across)
                         {
                             // (measured from where it was when this substep began: every pass of the substep brings it
                             // back out to that limit, so it gets out for good in a few substeps; a limit on each push by

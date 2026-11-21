@@ -259,7 +259,7 @@ public static unsafe class CollisionScenes
                 // (under the breast's weight: the fingertips a few centimetres short of its tip. Set from the middle of all
                 // its skin, which reaches back round the side of the chest, the hands were under its back half only and
                 // the front half hung over the fingers.)
-                float depthAt = s.Front - 0.14f;
+                float depthAt = s.Front - 0.11f;
                 // (the lap: in the clip the breasts lie on it, spread; "table" is how far up into where they hang it is)
                 float lap = s.Bottom + (s.Table >= 0f ? s.Table : 0.06f);
                 for(int hand = 0; hand < 2; hand++)
@@ -271,7 +271,7 @@ public static unsafe class CollisionScenes
                     if(away < 0.5f)
                         // (its top just proud of the lap, so the breast lying there lies on the hand too and the hand comes in under
                         // it; a hand put at once inside the flesh pushed it aside and came up through it)
-                        list.Add(Board(hand * 2 + 1, At(outer + sign * (inBy + 0.05f), lap + 0.005f - 0.02f + raise, depthAt), new Vector3(0.11f, 0.04f, 0.20f)));
+                        list.Add(Board(hand * 2 + 1, At(outer + sign * (inBy + 0.05f), lap + 0.005f - 0.02f + raise, depthAt), new Vector3(0.11f, 0.04f, 0.14f)));
                 }
                 list.Add(Board(4, At(s.Middle, lap - 0.01f, midDepth + 0.02f), new Vector3(width + 0.3f, 0.02f, (s.Front - s.Back) + 0.3f)));
                 if(s.Radius > 0.001f)
