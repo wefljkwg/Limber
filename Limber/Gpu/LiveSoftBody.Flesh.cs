@@ -72,6 +72,7 @@ public static unsafe partial class LiveSoftBody
         public static float TowardMax = 0.012f;     // m: the furthest a breast held from outside goes whole toward the other one
         public static float CarryFew = 0.05f;       // a direction fewer than this share of the contacts push in does not move the whole breast
         public static float RootDepth = 0.35f;      // how far out from the chest (as a share of the way to the tip) a breast's flesh goes whole with its bulk (set when the soft body is built)
+        public static float FadeFull = 0.2f;        // skin this much the breast's (by its bone weights) takes all of the soft body's move; less, less (set when the soft body is built)
         public static float RootShare = 0.2f;       // flesh taking less part in the bulk than this is the breast's root
         public static float MaxDent = 0.08f;        // m: the furthest a collider pushes the root's flesh from where the body has it (where the root ends)
         public static float RootDent = 0.25f;       // ...and how much of that right at the chest
@@ -363,7 +364,7 @@ public static unsafe partial class LiveSoftBody
                 groupOf[mi] = of;
                 var f = new float[n];
                 for (int v = 0; v < n; v++)
-                    f[v] = of[v] >= 0 ? SmoothStep(groups[of[v]].Mask / 0.5f) : 0f;
+                    f[v] = of[v] >= 0 ? SmoothStep(groups[of[v]].Mask / MathF.Max(FleshTune.FadeFull, 0.02f)) : 0f;
                 fade[mi] = f;
             }
             var physics = Physics.Build(meshes.ToList());
@@ -569,7 +570,7 @@ public static unsafe partial class LiveSoftBody
                     {
                         var grp = groups[g];
                         var at = posed[g] + offsets[g];
-                        float shownShare = SmoothStep(grp.Mask / 0.5f);
+                        float shownShare = SmoothStep(grp.Mask / MathF.Max(FleshTune.FadeFull, 0.02f));
                         float len = offsets[g].Length() * shownShare;
                         statOffset = MathF.Max(statOffset, len);
                         if (grp.Mask > 0.5f && grp.Nipple <= 0f)
@@ -677,7 +678,7 @@ public static unsafe partial class LiveSoftBody
                     var after = new Vector3[n];
                     var drawn = new Vector3[n];
                     for (int g = 0; g < n; g++)
-                        drawn[g] = posed[g] + offsets[g] * SmoothStep(groups[g].Mask / 0.5f);
+                        drawn[g] = posed[g] + offsets[g] * SmoothStep(groups[g].Mask / MathF.Max(FleshTune.FadeFull, 0.02f));
                     var tris = _meshes[mi].Triangles;
                     for (int i = 0; i + 2 < tris.Length; i += 3)
                     {
