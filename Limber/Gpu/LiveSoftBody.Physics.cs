@@ -132,7 +132,7 @@ public static unsafe partial class LiveSoftBody
                 for (int i = 0; i < _n; i++)
                     if (_side[i] < Sides)
                         n[_side[i]]++;
-                return $"breasts {n[0] + n[1]}, butt {n[2] + n[3]}, testicles {n[4] + n[5]}, belly {n[6] + n[7]}, thighs {n[8] + n[9]}; busy: {string.Join(" ", _sideBusy.Select((b, k) => b ? k.ToString() : "")).Trim()}";
+                return $"breasts {n[0] + n[1]}, butt {n[2] + n[3]}, testicles {n[4] + n[5]}, belly {n[6] + n[7]}, thighs {n[8] + n[9]}; busy: {string.Join(" ", System.Linq.Enumerable.Where(System.Linq.Enumerable.Range(0, Sides), k => _sideBusy[k]))}";
             }
         }
         public string Weights => $"left {_litres[0]:0.00} l (heft {_heft[0]:0.00}), right {_litres[1]:0.00} l (heft {_heft[1]:0.00})";
