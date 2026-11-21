@@ -792,41 +792,54 @@ public static unsafe partial class LiveSoftBody
             }
             Array.Copy(_touch, _wasTouch, _n);
             _between = _betweenNow;
-            // Each side's bulk: toward where its flesh is held, on a spring back to the body.
+            // Each side's bulk. While something holds the breast, it goes to where the flesh that's touched is held, by how
+            // big what holds it is against the breast's own weight (a fingertip: hardly at all, the flesh just dents;
+            // a hand under it, a board, something as big as itself: nearly all the way, the whole breast carried). With
+            // nothing touching it, it springs back to the body, or falls if it's above where it hangs.
+            // (It used to follow the average over ALL its flesh of how far that was held off its place: two hands
+            // under a breast lying on a lap lifted less than the lap alone did, the hands being a smaller part of it.)
             {
                 Span<Vector3> held = stackalloc Vector3[Sides];
                 Span<float> weight = stackalloc float[Sides];
                 held.Clear();
                 weight.Clear();
                 for (int i = 0; i < _n; i++)
-                    if (_side[i] < Sides && _lift[i] > 0f)
+                    if (_side[i] < Sides && _lift[i] > 0f && _touch[i])
                     {
                         held[_side[i]] += (_x[i] - _targetEnd[i]) * _lift[i];
                         weight[_side[i]] += _lift[i];
                     }
                 for (int k = 0; k < Sides; k++)
                 {
-                    if (weight[k] <= 0f)
+                    if (_sideCount[k] == 0)
                         continue;
                     float heft = FleshTune.HeftOn ? _heft[k] : 1f;
-                    // (by what touches it against its own weight: a fingertip hardly moves the whole of a heavy breast)
-                    float against = FleshTune.MassShare <= 0f ? 1f
-                        : _objectLitres[k] / MathF.Max(_objectLitres[k] + _litres[k] * FleshTune.MassShare, 1e-4f);
-                    var force = held[k] / weight[k] * (FleshTune.BulkDrive * against) - _bulk[k] * (FleshTune.BulkReturn / heft) - _bulkVelocity[k] * (FleshTune.BulkDamp / MathF.Sqrt(heft));
-                    // Lifted above where it hangs, it isn't sprung back down: it falls, under its own weight (and
-                    // arrives with the speed of the fall: it goes on a little past, or flattens on what's under it).
-                    // (only with nothing holding it up: what lifts it is still under it while it's being lifted)
-                    if (_bulk[k].Y > 0f && FleshTune.Fall > 0f && _objectLitres[k] <= 0f)
+                    Vector3 force;
+                    if (weight[k] > 0.5f && _objectLitres[k] > 0f)
                     {
-                        force.Y += _bulk[k].Y * (FleshTune.BulkReturn / heft);
-                        force.Y -= FleshTune.Fall * Math.Clamp(_bulk[k].Y / 0.004f, 0f, 1f);
+                        float against = FleshTune.MassShare <= 0f ? 1f
+                            : _objectLitres[k] / MathF.Max(_objectLitres[k] + _litres[k] * FleshTune.MassShare, 1e-4f);
+                        float carry = MathF.Pow(Math.Clamp(against, 0f, 1f), MathF.Max(FleshTune.CarryPower, 0.1f));
+                        var want = (_bulk[k] + held[k] / weight[k]) * carry;
+                        // Paizuri: with something between the two breasts, each is drawn in toward the other round it.
+                        if (_between && _paizuri > 0f && k < 2 && _sideCount[0] > 0 && _sideCount[1] > 0)
+                        {
+                            var toOther = _sideCentre[1 - k] - _sideCentre[k];
+                            if (toOther.LengthSquared() > 1e-8f)
+                                want += Vector3.Normalize(toOther) * (_paizuri * FleshTune.PaizuriIn);
+                        }
+                        force = (want - _bulk[k]) * FleshTune.BulkFollow - _bulkVelocity[k] * FleshTune.BulkFollowDamp;
                     }
-                    // Paizuri: with something between the two breasts, each is drawn in toward the other round it.
-                    if (_between && _paizuri > 0f && k < 2 && _sideCount[0] > 0 && _sideCount[1] > 0)
+                    else
                     {
-                        var toOther = _sideCentre[1 - k] - _sideCentre[k];
-                        if (toOther.LengthSquared() > 1e-8f)
-                            force += Vector3.Normalize(toOther) * (_paizuri * FleshTune.PaizuriPull);
+                        force = -_bulk[k] * (FleshTune.BulkReturn / heft) - _bulkVelocity[k] * (FleshTune.BulkDamp / MathF.Sqrt(heft));
+                        // Lifted above where it hangs, it isn't sprung back down: it falls, under its own weight (and
+                        // arrives with the speed of the fall: it goes on a little past, or flattens on what's under it).
+                        if (_bulk[k].Y > 0f && FleshTune.Fall > 0f)
+                        {
+                            force.Y += _bulk[k].Y * (FleshTune.BulkReturn / heft);
+                            force.Y -= FleshTune.Fall * Math.Clamp(_bulk[k].Y / 0.004f, 0f, 1f);
+                        }
                     }
                     _bulkVelocity[k] += force * dt;
                     _bulk[k] += _bulkVelocity[k] * dt;

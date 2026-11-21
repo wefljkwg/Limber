@@ -39,7 +39,7 @@ public static unsafe partial class LiveSoftBody
         public static float BulkDrive = 900f;       // how hard the whole breast is driven toward where its flesh is held (per s²)
         public static float BulkReturn = 57f;       // its spring back to the body (per s²)
         public static float BulkDamp = 10f;         // and how fast its swing dies (per s)
-        public static float BulkMax = 0.12f;        // m: the furthest the whole breast gives way
+        public static float BulkMax = 0.25f;        // m: the furthest the whole breast gives way
         public static float TipPart = 0f;           // how much skin ahead of a capsule's tip is parted to its own side (0: pushed straight ahead)
         public static float MaxPush = 0.012f;       // m a substep: the furthest a collider pushes a particle at once
         public static float CrossStep = 0.004f;     // m a substep: ...when it has to go back across the collider to its own side
@@ -62,6 +62,10 @@ public static unsafe partial class LiveSoftBody
         public static float MassShare = 0.12f;      // how much of a breast's own weight what touches it has to match to move half of it whole (0: size doesn't matter)
         public static float BetweenReach = 0.06f;   // m: how near the middle between the breasts a collider touching both must pass to count as between them
         public static float ResetFar = 0.35f;       // m: flesh this far from where its bulk puts it is taken to have blown up, and everything starts over (at 15 cm, a breast lifted that far snapped back to rest: what lifted it went straight through)
+        public static float BulkFollow = 250f;      // how fast the bulk goes to where the touched flesh is held (per s²)
+        public static float BulkFollowDamp = 24f;   // ...and its damping (per s)
+        public static float CarryPower = 2f;        // how sharply being carried whole falls off for things lighter than the breast
+        public static float PaizuriIn = 0.03f;      // m: at full Paizuri tightness, how far each breast is drawn toward the other round what's between them
         public static float OwnSideClear = 0.02f;   // m: how far past a collider's side a breast's middle must be to count as "its side"
 
         public static string Describe()
