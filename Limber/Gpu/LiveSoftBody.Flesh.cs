@@ -83,7 +83,7 @@ public static unsafe partial class LiveSoftBody
 
     /// <summary>One step of the soft body on the skin, measured on the skin itself (m; research console: "fleshlog").</summary>
     public readonly record struct FleshStat(long Ticks, float Inside, float MaxOffset, float JitterAvg, float JitterMax, float VolumeL, float VolumeR,
-        float Gap, int Close, float Nipple, float Ms, int Moved, int Colliders, float Slide = 0f);
+        float Gap, int Close, float Nipple, float Ms, int Moved, int Colliders, float Slide = 0f, float BulkUp = 0f, float BulkSpeed = 0f, float Touching = 0f);
 
     public static volatile bool FleshRecording;
     private static readonly List<FleshStat> FleshLog = new();
@@ -115,7 +115,7 @@ public static unsafe partial class LiveSoftBody
         sb.Append($"  {all.Length} steps in {length:0.0} s; skin inside a collider up to {all.Max(a => a.Inside) * 1000f:0.0} mm, moved up to {all.Max(a => a.MaxOffset) * 1000f:0.0} mm, "
             + $"volume {all.Min(a => MathF.Min(a.VolumeL, a.VolumeR)) * 100f:0.0}..{all.Max(a => MathF.Max(a.VolumeL, a.VolumeR)) * 100f:0.0}%, "
             + $"breasts closest {all.Min(a => a.Gap) * 1000f:0.0} mm, step {all.Average(a => a.Ms):0.0} ms (max {all.Max(a => a.Ms):0.0})\n");
-        sb.Append("  (mm) s | colliders | inside max | moved max | points moved | change a step avg, max | volume L R % | gap min | points under 1.5 mm apart | nipple max | along the skin max\n");
+        sb.Append("  (mm) s | colliders | inside max | moved max | points moved | change a step avg, max | volume L R % | gap min | points under 1.5 mm apart | nipple max | along the skin max | bulk up, its speed cm/s, touching l\n");
         for (int k = 0; k < slices; k++)
         {
             double from = length * k / slices, to = length * (k + 1) / slices;
@@ -124,7 +124,7 @@ public static unsafe partial class LiveSoftBody
                 continue;
             sb.Append($"   {from,4:0.0} | {part.Max(a => a.Colliders)} | {part.Max(a => a.Inside) * 1000f,5:0.0} | {part.Max(a => a.MaxOffset) * 1000f,5:0.0} | {part.Average(a => a.Moved),5:0} | "
                 + $"{part.Average(a => a.JitterAvg) * 1000f,5:0.00} {part.Max(a => a.JitterMax) * 1000f,5:0.0} | {part.Average(a => a.VolumeL) * 100f,5:0.0} {part.Average(a => a.VolumeR) * 100f,5:0.0} | "
-                + $"{part.Min(a => a.Gap) * 1000f,5:0.0} | {part.Max(a => a.Close),4} | {part.Max(a => a.Nipple) * 1000f,5:0.0} | {part.Max(a => a.Slide) * 1000f,5:0.0}\n");
+                + $"{part.Min(a => a.Gap) * 1000f,5:0.0} | {part.Max(a => a.Close),4} | {part.Max(a => a.Nipple) * 1000f,5:0.0} | {part.Max(a => a.Slide) * 1000f,5:0.0} | {part[^1].BulkUp * 1000f,5:0.0} {part[^1].BulkSpeed * 100f,6:0.0} {part[^1].Touching,5:0.0}\n");
         }
         lock (FleshLog)
             foreach (var jump in FleshJumps)
@@ -674,7 +674,7 @@ public static unsafe partial class LiveSoftBody
                     if (FleshLog.Count < 20000)
                         FleshLog.Add(new FleshStat(now, MathF.Max(statInside, 0f), statOffset, statMoved > 0 ? statJitter / statMoved : 0f, statJitterMax,
                             Math.Abs(volPosedL) > 1e-12 ? (float)(volNowL / volPosedL) : 1f, Math.Abs(volPosedR) > 1e-12 ? (float)(volNowR / volPosedR) : 1f,
-                            statGap, statClose, statNipple, _physics.LastMilliseconds, statMoved, colliders.Length, statSlide));
+                            statGap, statClose, statNipple, _physics.LastMilliseconds, statMoved, colliders.Length, statSlide, _physics.BulkUp, _physics.BulkSpeed, _physics.Touching));
             PublishSkin(posedAll, shownAll, world);
             Touched = touched;
             Milliseconds = _physics.LastMilliseconds;

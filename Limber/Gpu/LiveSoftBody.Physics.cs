@@ -98,6 +98,11 @@ public static unsafe partial class LiveSoftBody
         private readonly bool[] _loose = new bool[Sides];
         private bool _between, _betweenNow; // a collider is touching both breasts at once (last step / this one)
         private float _paizuri;             // (this step's Paizuri tightness)
+        /// <summary>(for the tests) How far up the breasts' bulk is (m, the higher side), how fast it's going up, and how big
+        /// what's touching them is (litres).</summary>
+        public float BulkUp => MathF.Max(_bulk[0].Y, _bulk[1].Y);
+        public float BulkSpeed => MathF.Abs(_bulkVelocity[0].Y) > MathF.Abs(_bulkVelocity[1].Y) ? _bulkVelocity[0].Y : _bulkVelocity[1].Y;
+        public float Touching => MathF.Max(_objectLitres[0], _objectLitres[1]);
         public string Weights => $"left {_litres[0]:0.00} l (heft {_heft[0]:0.00}), right {_litres[1]:0.00} l (heft {_heft[1]:0.00})";
         private readonly Vector3[] _body;   // where the body itself puts each particle (before the bulk moves it)
         private readonly float[] _lift;     // how much of its side's bulk each particle takes (0 at the chest, 1 furthest from it)

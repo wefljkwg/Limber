@@ -76,7 +76,7 @@ public static unsafe class CollisionLab
         if(p.Length == 0)
             p = CollisionScenes.Props;
         if(p.Length == 0)
-            return world;
+            return Done ? world : p;
         // (while a test runs, only its own colliders count: one of the user's left against the body would be in every
         // measurement)
         return p;
