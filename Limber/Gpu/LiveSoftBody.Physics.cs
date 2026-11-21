@@ -840,17 +840,28 @@ public static unsafe partial class LiveSoftBody
                 for (int j = 0; j < _asked.Length; j++)
                     _asked[j].Clear();
                 for (int i = 0; i < _n; i++)
-                    if (_side[i] < Sides && _touch[i] && _lift[i] >= FleshTune.CarryRoot)
+                    if (_side[i] < Sides && _touch[i] && _lift[i] > 0.05f)
                     {
-                        // (not the flesh at the root, which is the chest's: it can't speak for where the breast goes)
+                        // (not the flesh at the root, which is the chest's: it can't speak for where the breast goes up or
+                        // forward. Across it can: what stands deep in the cleft touches hardly anything but the root of
+                        // each breast, and with no say there one breast never knew anything was between them: it
+                        // wasn't parted, and wasn't drawn in round it either.)
                         var n = _hitNormal[i];
                         if (n.LengthSquared() < 0.25f)
                             continue;
                         var off = _x[i] - _body[i];
                         int side = _side[i];
-                        touched[side]++;
+                        bool root = _lift[i] < FleshTune.CarryRoot;
                         if (MathF.Abs(n.X) > 0.5f)
-                            _asked[side * 6 + (n.X > 0f ? 0 : 1)].Add(off.X);
+                        {
+                            // (the root asks for less: its own flesh hardly goes with the bulk, so parting it takes little of it)
+                            _asked[side * 6 + (n.X > 0f ? 0 : 1)].Add(root ? off.X * (_lift[i] / MathF.Max(FleshTune.CarryRoot, 1e-3f)) : off.X);
+                            touched[side]++;
+                            continue;
+                        }
+                        if (root)
+                            continue;
+                        touched[side]++;
                         if (MathF.Abs(n.Y) > 0.5f)
                             _asked[side * 6 + (n.Y > 0f ? 2 : 3)].Add(off.Y);
                         if (MathF.Abs(n.Z) > 0.5f)
