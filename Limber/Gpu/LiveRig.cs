@@ -276,6 +276,28 @@ public static unsafe class LiveRig
     /// <summary>Where the breasts with a soft body on their skin are in the world (the last character looked at), and when.</summary>
     public static (Vector3 Centre, float Radius, long Ticks) FleshWorld;
 
+    private static readonly object FleshCheckLock = new();
+    private static int _checkCount, _checkBones, _checkNew;
+    private static Vector3 _checkAsked, _checkDrawn;
+    private static float _checkWeights, _checkError;
+
+    /// <summary>(measuring) Since the last time asked: the soft body's move against what the vertices' own bones draw of it.</summary>
+    public static string FleshCheck()
+    {
+        lock (FleshCheckLock)
+        {
+            if (_checkCount == 0)
+                return "no breast vertices written since last asked";
+            float n = _checkCount;
+            string s = $"{_checkCount} vertex writes: asked ({_checkAsked.X / n * 1000f:0} {_checkAsked.Y / n * 1000f:0} {_checkAsked.Z / n * 1000f:0}) mm on average, drawn by their own bones "
+                + $"({_checkDrawn.X / n * 1000f:0} {_checkDrawn.Y / n * 1000f:0} {_checkDrawn.Z / n * 1000f:0}), furthest apart {_checkError * 1000f:0.0} mm; own weights sum {_checkWeights / n:0.00} over {_checkBones / n:0.0} bones, {_checkNew / n:0.0} new weights";
+            _checkCount = _checkBones = _checkNew = 0;
+            _checkAsked = _checkDrawn = Vector3.Zero;
+            _checkWeights = _checkError = 0f;
+            return s;
+        }
+    }
+
     /// <summary>What the soft body on the skin is doing, for the research console.</summary>
     public static string DescribeFlesh()
     {
@@ -288,6 +310,7 @@ public static unsafe class LiveRig
             sb.Append("    ").Append(p.Report).Append('\n');
             if (f != null && f.BulkNote.Length > 0)
                 sb.Append("    bulk: ").Append(f.BulkNote).Append('\n');
+            sb.Append("    drawn: ").Append(FleshCheck()).Append('\n');
             if (p.Plan is { } plan)
                 foreach (var model in plan.Models)
                     foreach (var mesh in model.Meshes)
@@ -2820,6 +2843,31 @@ public static unsafe class LiveRig
                     continue;
             }
             var q = p + Vector3.TransformNormal(delta, back);
+            // (measuring: is the soft body's move what the vertex's own bones then draw? where they put the moved rest
+            // spot, against where they put the old one plus the move)
+            if (LiveSoftBody.FleshRecording && fleshHere && flesh != null && i < flesh.Length && mesh.FleshMask[i] > 0.5f)
+            {
+                var was = Vector3.Zero;
+                var now = Vector3.Zero;
+                float sum = 0f;
+                for (int k = a; k < b; k++)
+                {
+                    was += Vector3.Transform(p, m[mesh.Slot[k]]) * mesh.Weight[k];
+                    now += Vector3.Transform(q, m[mesh.Slot[k]]) * mesh.Weight[k];
+                    sum += mesh.Weight[k];
+                }
+                var drawnMove = now - was;
+                lock (FleshCheckLock)
+                {
+                    _checkCount++;
+                    _checkAsked += flesh[i];
+                    _checkDrawn += drawnMove;
+                    _checkWeights += sum;
+                    _checkBones += b - a;
+                    _checkNew += c - b;
+                    _checkError = MathF.Max(_checkError, Vector3.Distance(drawnMove, delta));
+                }
+            }
             // The stomach bulge: the front of the belly pushed out along its normal (at rest, so it moves with the body).
             var bulgeTilt = Vector3.Zero;
             if (bulge != null)
