@@ -241,6 +241,18 @@ public sealed unsafe class Shaders : IDisposable
             }
         }
         EffectTargets = effects;
+        // Placed props with a look ("Prop: " and the item's name): their drawn effects.
+        var props = new List<Limber.Gpu.EffectRenderer.PropTarget>();
+        if (here && Limber.Koi.Props.KoiPropRuntime.Housing is { } housing)
+            foreach (var p in housing.Spawned)
+                if (p.Visible && p.Objects.Length > 0 && effectsByName.TryGetValue(PropName(p), out var pfx))
+                {
+                    var objects = new nint[p.Objects.Length];
+                    for (int i = 0; i < objects.Length; i++)
+                        objects[i] = (nint)p.Objects[i];
+                    props.Add(new Limber.Gpu.EffectRenderer.PropTarget(objects, p.Parts.Select(x => x.Path).ToArray(), p.Position, pfx));
+                }
+        Limber.Gpu.EffectRenderer.PropTargets = props;
         foreach (var k in Draws.Keys)
             if (!draws.Contains(k))
                 Draws.TryRemove(k, out _);
@@ -620,6 +632,9 @@ public sealed unsafe class Shaders : IDisposable
     public static string PartOf(string path, uint slot, bool skin)
     {
         var p = path.Replace('\\', '/').ToLowerInvariant();
+        // (a creature's own materials: its body; anything it carries, gear)
+        if (p.StartsWith("chara/monster/") || p.StartsWith("chara/demihuman/"))
+            return "Skin";
         if (skin || p.Contains("/skin/") || System.Text.RegularExpressions.Regex.IsMatch(p, @"mt_c\d{4}b\d{4}"))
             return "Skin";
         if (p.Contains("/hair/") || p.Contains("_hir") || p.Contains("/zear/") || p.Contains("_zer") || p.Contains("/tail/") || p.Contains("_til"))
@@ -628,6 +643,9 @@ public sealed unsafe class Shaders : IDisposable
             return "Face";
         return "Gear";
     }
+
+    /// <summary>The name a look is given for a placed prop (every prop of that item takes it).</summary>
+    public static string PropName(Limber.BodyRig.SpawnedProp p) => "Prop: " + p.Item.Name;
 
     /// <summary>A character drawn again (to take a look, or lose it).</summary>
     public void Redraw(string name)

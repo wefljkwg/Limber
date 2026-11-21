@@ -61,6 +61,20 @@ public sealed class ShadersTab
                         _config.Save();
                     }
                 }
+                // Placed props (Scene > Props, Koikatsu props): the drawn effects work on them too.
+                if(Limber.Koi.Props.KoiPropRuntime.Housing is { } housing)
+                    foreach(var p in housing.Spawned)
+                    {
+                        string name = Shaders.PropName(p);
+                        if(!done.Add(name))
+                            continue;
+                        if(ImGui.Selectable($"{name}###sh_prop_{p.Id}"))
+                        {
+                            // (a prop has no material of its own to change here: its effects are on by default)
+                            looks.Add(new ShaderLook { Character = name, Part = "All", EffectBody = true, EffectOutfit = true });
+                            _config.Save();
+                        }
+                    }
             }
         }
         if(_selection.Actor.IsSet && !string.IsNullOrEmpty(_selection.Actor.Name))
@@ -72,6 +86,8 @@ public sealed class ShadersTab
                 _config.Save();
             }
         }
+        if(Limber.Gpu.EffectRenderer.PropStatus.Length > 0)
+            ImGui.TextDisabled(Limber.Gpu.EffectRenderer.PropStatus);
         if(_shaders.Status.Length > 0 || _status.Length > 0)
             ImGui.TextDisabled(_status.Length > 0 ? _status : _shaders.Status);
 

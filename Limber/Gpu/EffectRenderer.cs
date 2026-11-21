@@ -1382,15 +1382,151 @@ float4 PsOutline(float4 pos : SV_Position) : SV_Target0
         }
         foreach(var view in shared)
             map.Remove(view);
-        Views = map.Count;
+        BuildProps();
+        Views = map.Count + _vbMap.Count;
         foreach(var (key, _) in Unmatched)
             if(UnmatchedLogged.Add(key))
                 Plugin.Log.Information($"Limber: effects: a draw of {key.File} starting at index {key.Start} matched none of its meshes");
         _hidden = _hide.ToArray();
         _map = map;
-        if(map.Count > 0)
+        if(map.Count > 0 || _vbMap.Count > 0)
             EnsureHooks();
-        SetHooks(map.Count > 0);
+        SetHooks(map.Count > 0 || _vbMap.Count > 0);
+    }
+
+    // ---- Props (Scene > Props, Koikatsu props): drawn effects on them too
+    //
+    // A prop has no bones, so its draws can't be told by their bone tables as a character's are: they're told by the
+    // vertex buffer bound instead. Each prop part's buffers are found once (on a worker thread, as Koikatsu props find
+    // theirs), then looked up through where the game reads them every frame (a Koikatsu prop's is Limber's own copy).
+    // One model placed twice, or the same item in the world, shares its buffers: they get the look too.
+
+    /// <summary>A placed prop with drawn effects on (framework thread writes, render thread reads).</summary>
+    public sealed record PropTarget(nint[] Objects, string[] Paths, Vector3 Origin, ShaderLook[] Looks);
+
+    public static volatile IReadOnlyList<PropTarget> PropTargets = Array.Empty<PropTarget>();
+
+    // a vertex buffer -> what's drawn with it (render thread)
+    private static volatile Dictionary<nint, Entry> _vbMap = new();
+    // each prop part's search and buffers found (render thread)
+    private sealed class PropFind
+    {
+        public LiveMesh.Search? Search;
+        public List<LiveMesh.Found> Found = new();
+        public int Tries, Wait;
+        public int Seen;
+    }
+    private static readonly Dictionary<nint, PropFind> PropFinds = new();
+    private static int _propFrame;
+
+    /// <summary>Props with effects on, and how many of their buffers are known (for the page and the console).</summary>
+    public static string PropStatus { get; private set; } = "";
+
+    private static void BuildProps()
+    {
+        var targets = PropTargets;
+        var vb = new Dictionary<nint, Entry>();
+        _propFrame++;
+        int parts = 0, known = 0;
+        foreach(var t in targets)
+        {
+            // its look for the props' part (Gear: they're things), else for everything
+            var l = t.Looks.Where(x => x.Enabled && x.HasEffects()).FirstOrDefault(x => x.Part.Equals("Gear", StringComparison.OrdinalIgnoreCase))
+                    ?? t.Looks.Where(x => x.Enabled && x.HasEffects()).FirstOrDefault(x => x.Part.Equals("All", StringComparison.OrdinalIgnoreCase));
+            if(l == null || !l.EffectOn("Gear"))
+                continue;
+            var g = ToGpu(l);
+            int fxFirst = _fx.Count;
+            foreach(var f in (l.Fx ?? new()).Where(f => f.On).Take(8))
+            {
+                int kind = MaterialFx.IdOf(f.Kind);
+                if(kind <= 0)
+                    continue;
+                _fx.Add(new FxGpu
+                {
+                    Head = new Vector4(kind, Math.Clamp(f.Strength, 0f, 1f), f.Speed, 0f),
+                    A = new Vector4(MaterialFx.Colour(f.A), MaterialFx.Opacity(f.A)),
+                    B = new Vector4(MaterialFx.Colour(f.B), MaterialFx.Opacity(f.B)),
+                    P = new Vector4(Par(f, 0), Par(f, 1), Par(f, 2), Par(f, 3)),
+                    Q = new Vector4(Par(f, 4), Par(f, 5), Par(f, 6), Par(f, 7)),
+                });
+            }
+            g.Extra.Z = fxFirst;
+            g.Extra.W = _fx.Count - fxFirst;
+            g.Origin = new Vector4(t.Origin, Math.Clamp(l.Roundness, 0f, 10f) * 0.01f);
+            if(l.GlowStrength > 0f)
+            {
+                // (no glowing material on a prop: its glow drawn as light)
+                var glow = l.Glow is { Length: >= 3 } gc ? new Vector3(gc[0], gc[1], gc[2]) : Vector3.One;
+                float amount = l.GlowStrength * Shaders.Alpha(l.Glow);
+                g.Light = g.Light.W > 0f ? new Vector4((new Vector3(g.Light.X, g.Light.Y, g.Light.Z) * g.Light.W + glow * amount) / (g.Light.W + amount), g.Light.W + amount) : new Vector4(glow, amount);
+            }
+            int look = _looks.Count;
+            _looks.Add(g);
+            _hide.Add(l.HideBody);
+            _widest = MathF.Max(_widest, g.Outline.W);
+            _block = MathF.Max(_block, g.Extra.X);
+            var entry = new Entry { Fallback = look, SeeThrough = l.SeeThrough, File = "prop" };
+            for(int i = 0; i < t.Objects.Length && i < t.Paths.Length; i++)
+            {
+                nint obj = t.Objects[i];
+                if(obj == 0)
+                    continue;
+                parts++;
+                if(!PropFinds.TryGetValue(obj, out var find))
+                    PropFinds[obj] = find = new PropFind();
+                find.Seen = _propFrame;
+                if(find.Found.Count == 0)
+                {
+                    if(find.Search != null)
+                    {
+                        if(find.Search.Done)
+                        {
+                            find.Found = find.Search.Take().Where(f => f.IsVertex).ToList();
+                            find.Search = null;
+                            if(find.Found.Count == 0)
+                                find.Wait = 60 * Math.Min(++find.Tries, 10);
+                        }
+                    }
+                    else if(find.Wait-- <= 0 && find.Tries < 20)
+                    {
+                        nint handle = SafeMemory.ReadPointer((nint)(&((FFXIVClientStructs.FFXIV.Client.Graphics.Scene.BgObject*)obj)->ModelResourceHandle));
+                        find.Search = handle != 0 ? LiveMesh.ProbeFromInBackground([obj, handle], t.Paths[i]) : null;
+                        if(find.Search == null)
+                            find.Wait = 60;
+                    }
+                }
+                if(find.Found.Count > 0)
+                    known++;
+                foreach(var f in find.Found)
+                    // (where the game reads it now: a Koikatsu prop's buffer is swapped for Limber's copy)
+                    if(SafeMemory.TryRead<nint>(f.Holder, out var held) && held != 0)
+                        vb[held] = entry;
+            }
+        }
+        // (parts gone: forgotten)
+        if((_propFrame & 127) == 0)
+            foreach(var (obj, find) in PropFinds.ToArray())
+                if(_propFrame - find.Seen > 120)
+                    PropFinds.Remove(obj);
+        PropStatus = targets.Count == 0 ? "" : $"{targets.Count} prop(s) with effects: {known} of {parts} part(s) found, {vb.Count} buffer(s)";
+        _vbMap = vb;
+    }
+
+    // The vertex buffer bound for this draw, if it's a prop's.
+    private static Entry? PropOf(nint ctx)
+    {
+        var vbs = _vbMap;
+        if(vbs.Count == 0)
+            return null;
+        nint buffer = 0;
+        uint stride = 0, offset = 0;
+        // IAGetVertexBuffers (slot 0)
+        ((delegate* unmanaged[Stdcall]<nint, uint, uint, nint*, uint*, uint*, void>)V(ctx, 79))(ctx, 0, 1, &buffer, &stride, &offset);
+        if(buffer == 0)
+            return null;
+        Release(buffer);
+        return vbs.TryGetValue(buffer, out var e) ? e : null;
     }
 
     // ---- The game's draws, marked as they happen
@@ -1665,8 +1801,17 @@ float4 PsOutline(float4 pos : SV_Position) : SV_Target0
         seeThrough = false;
         live = false;
         var map = _map;
-        if(map.Count == 0 || _maskARtv == 0)
+        if((map.Count == 0 && _vbMap.Count == 0) || _maskARtv == 0)
             return false;
+        if(map.Count == 0)
+        {
+            var prop = PropOf(ctx);
+            if(prop == null)
+                return false;
+            look = prop.Fallback;
+            seeThrough = prop.SeeThrough;
+            return look >= 0;
+        }
         nint* views = stackalloc nint[16];
         ((delegate* unmanaged[Stdcall]<nint, uint, uint, nint*, void>)V(ctx, 84))(ctx, 0, 16, views);
         Entry? entry = null;
@@ -1679,7 +1824,14 @@ float4 PsOutline(float4 pos : SV_Position) : SV_Target0
             Release(views[i]);
         }
         if(entry == null)
-            return false;
+        {
+            var prop = PropOf(ctx);
+            if(prop == null)
+                return false;
+            look = prop.Fallback;
+            seeThrough = prop.SeeThrough;
+            return look >= 0;
+        }
         live = entry.Live;
         look = entry.Fallback;
         bool matched = false;
@@ -1855,7 +2007,7 @@ float4 PsOutline(float4 pos : SV_Position) : SV_Target0
             }
             return;
         }
-        if(targets.Count == 0 && LiveCharacters.Targets.Count == 0)
+        if(targets.Count == 0 && LiveCharacters.Targets.Count == 0 && PropTargets.Count == 0)
         {
             if(_map.Count > 0)
             {

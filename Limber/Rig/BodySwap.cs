@@ -483,12 +483,46 @@ public static unsafe class BodySwap
     /// <summary>The material / model lookups hooked (from a human's draw object), for Scene > Shaders too.</summary>
     internal static void EnsureHooks(nint drawObject)
     {
-        if(_hooked || drawObject == 0)
+        if(drawObject == 0)
             return;
         var cb = (FFXIVClientStructs.FFXIV.Client.Graphics.Scene.CharacterBase*)drawObject;
-        if(cb->GetModelType() != FFXIVClientStructs.FFXIV.Client.Graphics.Scene.CharacterBase.ModelType.Human)
+        var type = cb->GetModelType();
+        if(type != FFXIVClientStructs.FFXIV.Client.Graphics.Scene.CharacterBase.ModelType.Human)
+        {
+            // A creature (minion, mount, monster...: Extras / Entities): only its material lookup, for Scene > Shaders.
+            if(type is FFXIVClientStructs.FFXIV.Client.Graphics.Scene.CharacterBase.ModelType.Monster
+                or FFXIVClientStructs.FFXIV.Client.Graphics.Scene.CharacterBase.ModelType.DemiHuman)
+                HookCreature(drawObject);
             return;
-        Hook(drawObject);
+        }
+        if(!_hooked)
+            Hook(drawObject);
+    }
+
+    // Creatures' material lookups (the same slot in their own function tables), by the function hooked: one hook each
+    // (monsters and demihumans may share it, and a human's may be the same function: then it's hooked already).
+    private static readonly Dictionary<nint, Dalamud.Hooking.Hook<PathByIndexName>> CreatureMtrl = new();
+    private static readonly HashSet<nint> CreatureTables = new();
+
+    private static void HookCreature(nint drawObject)
+    {
+        nint vt = *(nint*)drawObject;
+        if(!CreatureTables.Add(vt))
+            return;
+        nint fn = *(nint*)(vt + 90 * 8);
+        if(fn == 0 || CreatureMtrl.ContainsKey(fn) || (_mtrl != null && _mtrl.Address == fn))
+            return;
+        try
+        {
+            Dalamud.Hooking.Hook<PathByIndexName>? hook = null;
+            hook = Plugin.GameInterop.HookFromAddress<PathByIndexName>(fn, (h, b, n, i, m) => Shaders.Redirect(h, b, n, i, false, hook!.Original(h, b, n, i, m)));
+            hook.Enable();
+            CreatureMtrl[fn] = hook;
+        }
+        catch(Exception e)
+        {
+            Plugin.Log.Warning(e, "Limber: couldn't hook a creature's material lookup (Shaders)");
+        }
     }
 
     private static bool Hook(nint drawObject)
@@ -955,6 +989,10 @@ public static unsafe class BodySwap
     {
         foreach(var hook in new IDisposable?[] { _sklb, _mdl, _skp, _phyb, _kdb, _bnmb, _pap, _matPap, _imc, _mtrl, _skinMtrl, _decal, _deformer, _race })
             hook?.Dispose();
+        foreach(var hook in CreatureMtrl.Values)
+            hook.Dispose();
+        CreatureMtrl.Clear();
+        CreatureTables.Clear();
         _sklb = _mdl = _skp = _phyb = _kdb = _bnmb = _imc = _skinMtrl = _decal = null;
         _pap = _mtrl = null;
         _matPap = null;
