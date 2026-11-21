@@ -676,7 +676,10 @@ public static unsafe partial class LiveSoftBody
                     _target[i] += _bulk[_side[i]] * _lift[i];
                     // (only with nothing touching that side: held by something, the flesh stays against it while the
                     // bulk catches up to where it's held)
-                    if (_loose[_side[i]])
+                    // (and, held or not, the flesh that nothing is touching: a breast let go by the hands under it while a
+                    // palm still lay against its side hung in the air where it had been lifted and sank at the few
+                    // millimetres a frame loose flesh may move, a fifth of a second late and at half the speed)
+                    if (_loose[_side[i]] || !_wasTouch[i])
                     {
                         var carried = (_bulk[_side[i]] - _bulkApplied[_side[i]]) * _lift[i];
                         _x[i] += carried;
