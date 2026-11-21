@@ -366,6 +366,37 @@ float3 NormalAt(float2 uv, float3 P)
     if (dot(N, Cam.xyz - P) < 0) N = -N;
     return N;
 }
+// The same, measured across about 2 cm as well, so a character's triangles don't each shade flat (they did: blotchy
+// faces and faceted clothes). Points of something else (much nearer or further) are left out.
+float3 SmoothNormalAt(float2 uv, float3 P)
+{
+    float3 n = NormalAt(uv, P);
+    float dist = length(P - Cam.xyz);
+    float pix = max(length(WorldAt(uv + float2(Screen.z, 0), RawDepth(uv + float2(Screen.z, 0))) - P), 0.00001);
+    float R = 0.02;
+    float r = clamp(R / pix, 1.5, 24);
+    float reach = R * 2.5 + pix * 3;
+    float3 acc = n * 0.25;
+    [unroll] for (int k = 0; k < 2; k++)
+    {
+        float2 a = k == 0 ? float2(1, 0) : float2(0.7071, 0.7071);
+        float2 b = k == 0 ? float2(0, 1) : float2(-0.7071, 0.7071);
+        float2 oa = a * r * Screen.zw, ob = b * r * Screen.zw;
+        float3 wa = WorldAt(uv + oa, RawDepth(uv + oa)), wma = WorldAt(uv - oa, RawDepth(uv - oa));
+        float3 wb = WorldAt(uv + ob, RawDepth(uv + ob)), wmb = WorldAt(uv - ob, RawDepth(uv - ob));
+        bool ga = length(wa - P) < reach, gma = length(wma - P) < reach, gb = length(wb - P) < reach, gmb = length(wmb - P) < reach;
+        float3 ex = ga && gma ? wa - wma : ga ? wa - P : gma ? P - wma : float3(0, 0, 0);
+        float3 ey = gb && gmb ? wb - wmb : gb ? wb - P : gmb ? P - wmb : float3(0, 0, 0);
+        if (dot(ex, ex) > 0 && dot(ey, ey) > 0)
+        {
+            float3 m = normalize(cross(ex, ey));
+            if (dot(m, Cam.xyz - P) < 0) m = -m;
+            acc += m;
+        }
+    }
+    return normalize(acc);
+}
+
 bool Project(float3 P, out float2 uv)
 {
     float4 c = mul(float4(P, 1), VP);
@@ -450,7 +481,7 @@ float4 PsGi(float4 pos : SV_Position) : SV_Target0
     float d = RawDepth(uv);
     if (IsSky(d)) return float4(0, 0, 0, 1);
     float3 P = WorldAt(uv, d);
-    float3 N = NormalAt(uv, P);
+    float3 N = SmoothNormalAt(uv, P);
     float3 light = 0;
     float occ = 0;
     int rays = (int)Gi.z;
@@ -521,7 +552,7 @@ float4 PsDenoise(float4 pos : SV_Position) : SV_Target0
             float dq = RawDepth(q);
             if (IsSky(dq)) continue;
             float3 Q = WorldAt(q, dq);
-            float k = exp(-abs(length(Q - Cam.xyz) - d0) / max(d0 * 0.02, 0.02)) * pow(saturate(dot(NormalAt(q, Q), N)), 8) * exp(-(x * x + y * y) / 6.0);
+            float k = exp(-abs(length(Q - Cam.xyz) - d0) / max(d0 * 0.02, 0.02)) * pow(saturate(dot(NormalAt(q, Q), N) * 0.5 + 0.5), 4) * exp(-(x * x + y * y) / 6.0);
             sum += In2.SampleLevel(Lin, q, 0) * k;
             w += k;
         }
@@ -699,25 +730,22 @@ float4 PsComposite(float4 pos : SV_Position) : SV_Target0
     }
     if (Sd.x > 0)
     {
+        // (only a shadow where something else is in the way: turned away from the light, the game shades it already)
         float3 P = WorldAt(uv, d);
-        float3 N = NormalAt(uv, P);
-        float facing = dot(N, Light.xyz);
+        float3 N = SmoothNormalAt(uv, P);
         float shadow = 0;
-        if (facing > 0)
+        if (dot(N, Light.xyz) > -0.2)
         {
             float2 h;
             float t;
-            float j = Hash(float3(pos.xy, PrevCam.w));
-            if (Trace(P + N * 0.01, Light.xyz, Sd.y, 16, j, h, t)) shadow = 1 - t / Sd.y * 0.5;
+            if (Trace(P + N * 0.03 + Light.xyz * 0.03, Light.xyz, Sd.y, 16, 0.5, h, t) && t > 0.05) shadow = 1 - t / Sd.y * 0.5;
         }
-        else
-            shadow = saturate(-facing * 2) * 0.5;
-        c *= 1 - Sd.x * shadow * 0.6;
+        c *= 1 - Sd.x * shadow * 0.5;
     }
     if (Rn4.y > 0.5)
     {
         float3 P = WorldAt(uv, d);
-        float3 N = NormalAt(uv, P);
+        float3 N = SmoothNormalAt(uv, P);
         float dist = length(P - Cam.xyz);
         // under a roof (something above it on screen): dry
         float open = 1;
