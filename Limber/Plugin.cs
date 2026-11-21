@@ -1795,6 +1795,12 @@ public sealed class Plugin : IDalamudPlugin
                 var prop = (_config.Ik.Props ?? new()).FindLast(p => p.Name == a[1]);
                 if(prop == null)
                     return $"  no collider named {a[1]}";
+                if(a[2] == "remove")
+                {
+                    _config.Ik.Props!.Remove(prop);
+                    SaveConfig();
+                    return $"  removed {prop.Name}";
+                }
                 var pr = typeof(Limber.BodyRig.PropCollider).GetProperty(a[2]);
                 if(pr == null)
                     return $"  no setting {a[2]}";
