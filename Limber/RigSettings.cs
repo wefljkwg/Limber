@@ -114,6 +114,10 @@ public sealed class RigSettings
     public System.Collections.Generic.HashSet<string> PhysicsCharacters { get; set; } = new();
     /// <summary>Characters (by name) with no belly physics at all (a slim character's belly stays still), whatever the Belly switches say.</summary>
     public System.Collections.Generic.HashSet<string> NoBellyOn { get; set; } = new();
+    // The Measure page: its measurements, the unit (0 yalms, 1 inches, 2 cm, 3 feet and inches), lines drawn in the game.
+    public System.Collections.Generic.List<Limber.Rig.MeasureLine> Measures { get; set; } = new();
+    public int MeasureUnit { get; set; } = 2;
+    public bool MeasureLines { get; set; } = true;
     public bool BodyShapeOnlyTicked { get; set; }
     public System.Collections.Generic.HashSet<string> BodyShapeCharacters { get; set; } = new();
     public bool BodyPhysicsOn { get; set; }

@@ -93,6 +93,7 @@ public sealed class Plugin : IDalamudPlugin
     private readonly Limber.Rig.ActorTransforms _actors = new();
     private readonly Limber.Rig.MotionFreeze _freeze = new();
     private readonly Limber.Rig.ActorSpawner _spawner = new();
+    private readonly Limber.Rig.MeasureService _measure = new();
     private readonly Limber.Rig.AnimationRetarget _retarget;
     private Limber.Rig.Followers? _followers;
     private readonly PropOverlay _propOverlay;
@@ -468,6 +469,7 @@ public sealed class Plugin : IDalamudPlugin
             _mainWindow.EngineLayerTab = new EngineLayerTab(_selection, _config.Ik, _engineLayer);
             _mainWindow.LimberAnimationsTab.BallThrob = _ballThrob;
             _mainWindow.LookAtTab = new LookAtTab(_selection, _config.Ik, _lookAt);
+            _mainWindow.MeasureTab = new MeasureTab(_selection, _config.Ik, _measure);
             _mainWindow.LimberPosesTab = new LimberPosesTab(_selection, _config.Ik, _limberPoses, _actors) { Rigs = _rigs };
             _timeline = new TimelineService(ObjectTable, _config.Ik, _rigs, _actors);
             // (the research console: Timeline clips loaded from a file and played, and where bones are, so a marked
@@ -1069,6 +1071,7 @@ public sealed class Plugin : IDalamudPlugin
             perf.Mark("actor hook check");
             _spawner.Update();
             RestoreActorsAfterReload();
+            try { _measure.Update(ObjectTable, _config.Ik.Measures); } catch(Exception e) { Log.Debug(e, "Limber: measure"); }
             try
             {
                 Limber.Rig.LobbyWalk.Update(_config.PluginEnabled && _config.Ik.LobbyWalk, _config.Ik.LobbyCameraFollow, ClientState.IsLoggedIn, KeyState,
@@ -1410,6 +1413,7 @@ public sealed class Plugin : IDalamudPlugin
                 _motions.Draw();
                 _oral.DrawGuide(GameGui);
                 _mainWindow?.ClimaxTab?.DrawOverlay(GameGui);
+                _mainWindow?.MeasureTab?.DrawOverlay(GameGui);
                 perf.Mark("handles and overlays");
                 Limber.Gpu.LiveMesh.Update(); // render thread, before the frame is presented
                 perf.Mark("live mesh");

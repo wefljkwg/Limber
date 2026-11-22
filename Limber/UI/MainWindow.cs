@@ -1,4 +1,4 @@
-using System;
+﻿using System;
 using System.Collections.Generic;
 using System.Linq;
 using System.Numerics;
@@ -54,6 +54,7 @@ public sealed class MainWindow : Window
     public KoiImportTab? KoiImportTab { get; set; }
     public HousingPropsTab? KoiPropsTab { get; set; }
     public LookAtTab? LookAtTab { get; set; }
+    public MeasureTab? MeasureTab { get; set; }
     public TimelineTab? TimelineTab { get; set; }
     public AppearanceTab? AppearanceTab { get; set; }
     public CameraTab? CameraTab { get; set; }
@@ -119,6 +120,7 @@ public sealed class MainWindow : Window
         new("sculpt", "Posing", "Mesh morphing", "Experimental: reshape the face's own mesh with brushes (grab, push / pull, pinch, smooth) or picked points, right on the face or on a shaded face map in its own window. Soft falloff along the skin, mirror, undo. The edits follow the face and go on top of Oral's lips.", () => MeshSculptTab?.Draw(), () => MeshSculptTab != null),
         new("lookat", "Posing", "Look at", "The head and eyes follow another character (their face or any bone), one of their own bones, or the camera.", () => LookAtTab?.Draw(), () => LookAtTab != null),
         new("hands", "Posing", "Hands", "Preset finger poses (fist, open, point...) for one hand or both.", () => _limberTab.DrawHandsPage()),
+        new("measure", "Posing", "Measure", "The distance from any bone to any other bone, on one character or between two, in yalms, inches, centimetres or feet and inches.", () => MeasureTab?.Draw(), () => MeasureTab != null),
         new("scale", "Posing", "Bone scale", "Make any bone bigger or smaller, with control over the bones around it.", () => _limberTab.DrawBoneScalePage()),
         new("attach", "Posing", "Attach", "Hold a bone on to another character (hands on shoulders, holding hands...).", () => _limberTab.DrawAttachPage()),
         new("move", "Posing", "Move character", "Move, turn and resize the whole character.", () => _limberTab.DrawMovePage()),
