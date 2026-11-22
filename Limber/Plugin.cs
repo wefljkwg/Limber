@@ -1812,6 +1812,32 @@ public sealed class Plugin : IDalamudPlugin
                 pr.SetValue(prop, v);
                 return $"  {prop.Name}.{a[2]} = {pr.GetValue(prop)}";
             }
+            case "measure":
+            {
+                // actor measure [FROMINDEX BONE TOINDEX BONE | clear]: adds a measurement (Measure page); alone: lists them
+                var ms = _config.Ik.Measures ??= new();
+                if(a.Length > 1 && a[1] == "clear")
+                {
+                    ms.Clear();
+                    return "  none";
+                }
+                if(a.Length > 4)
+                {
+                    var from = ObjectTable[int.Parse(a[1])];
+                    var to = ObjectTable[int.Parse(a[3])];
+                    if(from == null || to == null)
+                        return "  not there";
+                    ms.Add(new Limber.Rig.MeasureLine { FromCharacter = from.Name.TextValue, FromBone = a[2], ToCharacter = to.Name.TextValue, ToBone = a[4] });
+                    return "  added (ask again for its length)";
+                }
+                return string.Join("\n", ms.Select(m =>
+                {
+                    var r = _measure.Of(m.Id);
+                    float d = System.Numerics.Vector3.Distance(r.A, r.B);
+                    return $"  {m.FromCharacter} {m.FromBone} -> {m.ToCharacter} {m.ToBone}: " + (r.Ok
+                        ? string.Join(" | ", Enumerable.Range(0, 4).Select(u => Limber.UI.MeasureTab.Format(d, u))) : r.Why);
+                }).DefaultIfEmpty("  none"));
+            }
             case "board":
             {
                 // actor board X Y Z WIDTH HEIGHT DEPTH [YAW°]: a box collider standing in the world (cm for the size),
