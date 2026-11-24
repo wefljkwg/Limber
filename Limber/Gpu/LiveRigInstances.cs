@@ -34,6 +34,18 @@ public static unsafe class LiveRigInstances
     private const string DrawMeshThirdSig = "E8 ?? ?? ?? ?? 41 8B 4E 40 C1 E9 09 F6 C1 01";
     private static Hook<DrawMeshOtherDelegate>? _drawMeshThird;
 
+    // The two functions everything above is called from (one model's meshes, one way or the other): with these, every
+    // pass of a model is recorded under it, whichever of the game's draw functions does it.
+    private const string DrawModelASig = "E8 ?? ?? ?? ?? EB 14 E8 ?? ?? ?? ?? EB 0D";
+    private const string DrawModelBSig = "E8 ?? ?? ?? ?? EB 0D 48 8D 54 24 ?? 48 8B CB E8";
+    private static Hook<DrawMeshOtherDelegate>? _drawModelA, _drawModelB;
+
+    private static nint DrawModelADetour(nint renderer, nint payload, nint a2, nint a3, nint a4, nint a5)
+        => Under(_drawModelA!, renderer, payload, a2, a3, a4, a5);
+
+    private static nint DrawModelBDetour(nint renderer, nint payload, nint a2, nint a3, nint a4, nint a5)
+        => Under(_drawModelB!, renderer, payload, a2, a3, a4, a5);
+
     private static nint DrawMeshOtherDetour(nint renderer, nint payload, nint a2, nint a3, nint a4, nint a5)
         => Under(_drawMeshOther!, renderer, payload, a2, a3, a4, a5);
 
@@ -57,7 +69,8 @@ public static unsafe class LiveRigInstances
         Interlocked.Increment(ref OtherCalls);
         if (model != 0 && _redirects.ContainsKey(model))
             Interlocked.Increment(ref OtherKnown);
-        _drawing = model;
+        if (model != 0)
+            _drawing = model;
         try
         {
             return _drawMeshOther!.Original(renderer, payload, a2, a3, a4, a5);
@@ -112,6 +125,14 @@ public static unsafe class LiveRigInstances
                     _drawMeshOther = Plugin.GameInterop.HookFromAddress<DrawMeshOtherDelegate>(other, DrawMeshOtherDetour);
                 else
                     OtherProblem = "the game's second draw function wasn't found";
+                if (Plugin.SigScanner.TryScanText(DrawModelASig, out var modelA))
+                    _drawModelA = Plugin.GameInterop.HookFromAddress<DrawMeshOtherDelegate>(modelA, DrawModelADetour);
+                else
+                    OtherProblem += " model draw A wasn't found";
+                if (Plugin.SigScanner.TryScanText(DrawModelBSig, out var modelB) && modelB != modelA)
+                    _drawModelB = Plugin.GameInterop.HookFromAddress<DrawMeshOtherDelegate>(modelB, DrawModelBDetour);
+                else
+                    OtherProblem += " model draw B wasn't found";
                 if (Plugin.SigScanner.TryScanText(DrawMeshThirdSig, out var third) && third != draw && third != other)
                     _drawMeshThird = Plugin.GameInterop.HookFromAddress<DrawMeshOtherDelegate>(third, DrawMeshThirdDetour);
                 else
@@ -157,6 +178,10 @@ public static unsafe class LiveRigInstances
                     _drawMeshOther.Enable();
                 if (_drawMeshThird is { IsEnabled: false })
                     _drawMeshThird.Enable();
+                if (_drawModelA is { IsEnabled: false })
+                    _drawModelA.Enable();
+                if (_drawModelB is { IsEnabled: false })
+                    _drawModelB.Enable();
             }
             else
             {
@@ -168,6 +193,10 @@ public static unsafe class LiveRigInstances
                     _drawMeshOther.Disable();
                 if (_drawMeshThird is { IsEnabled: true })
                     _drawMeshThird.Disable();
+                if (_drawModelA is { IsEnabled: true })
+                    _drawModelA.Disable();
+                if (_drawModelB is { IsEnabled: true })
+                    _drawModelB.Disable();
             }
         }
         catch
@@ -345,6 +374,9 @@ public static unsafe class LiveRigInstances
         _drawMeshOther?.Dispose();
         _drawMeshThird?.Dispose();
         _drawMeshThird = null;
+        _drawModelA?.Dispose();
+        _drawModelB?.Dispose();
+        _drawModelA = _drawModelB = null;
         _drawMesh = null;
         _pushCommand = null;
         _drawMeshOther = null;
