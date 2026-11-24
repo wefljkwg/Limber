@@ -382,8 +382,18 @@ public static unsafe class LiveRigInstances
             if (Capture > 0 && Interlocked.Decrement(ref Capture) >= 0)
             {
                 var sb = new System.Text.StringBuilder($"stack {Stack()} type {type}, want {string.Join(" ", System.Linq.Enumerable.Select(swaps, s => $"{s.Shared:X}->{s.Own:X}"))}:");
-                for (int off = 0; off + 8 <= bytes; off += 8)
-                    sb.Append($" {off:X}={*(long*)(command + off):X}");
+                int wide = 0x200;
+                if (((command & 0xFFF) + wide) > 0x1000)
+                    wide = (int)(0x1000 - (command & 0xFFF));
+                for (int off = 0; off + 8 <= wide; off += 8)
+                {
+                    nint v = *(nint*)(command + off);
+                    bool obj = false;
+                    foreach (var (shared, _) in swaps)
+                        obj |= v == shared;
+                    if (off < 0x60 || obj)
+                        sb.Append($" {off:X}={(long)v:X}{(obj ? "(OBJ)" : "")}");
+                }
                 lock (Captured)
                     Captured.Add(sb.ToString());
             }
