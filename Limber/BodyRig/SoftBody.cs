@@ -2025,6 +2025,9 @@ public sealed unsafe class SoftBody
     /// <summary>Most the research console saw a cheek parted by, last frame (m).</summary>
     public static float ButtPartSeen;
     public static int ButtPartProps;
+    public static bool ButtPartWatch;
+    public static float ButtPartNear = float.MaxValue;
+    public static string ButtPartNote = "";
 
     /// <summary>
     /// The butt's cheeks parted by what's between them. A prop only dented the skin where it touched: a shaft laid in the
@@ -2042,6 +2045,8 @@ public sealed unsafe class SoftBody
         if (cols < 2 || rows * layers <= 0)
             return;
         float seen = 0f;
+        float near = float.MaxValue;
+        string nearNote = "";
         Span<float> want = stackalloc float[rows * layers];
         foreach (var b in new[] { state.Left, state.Right })
         {
@@ -2065,6 +2070,7 @@ public sealed unsafe class SoftBody
                                 continue;
                             float radius = prop.Radius + ButtPartMargin;
                             float dist = prop.Gap(q, out var core, out _);
+                            if (ButtPartWatch && dist < near) { near = dist; nearNote = FormattableString.Invariant($"nearest prop {dist * 100f:0.0} cm from the middle at {q.X:0.00} {q.Y:0.00} {q.Z:0.00} (prop core {core.X:0.00} {core.Y:0.00} {core.Z:0.00}, radius {prop.Radius * 100f:0.0} cm), inner point across {Vector3.Dot(p - middle, outward) * 100f:0.0} cm, outward {outward.X:0.00} {outward.Y:0.00} {outward.Z:0.00}"); }
                             if (!(dist < radius))
                                 continue;
                             // How far the prop reaches onto this cheek's side there.
@@ -2104,6 +2110,7 @@ public sealed unsafe class SoftBody
                 }
         }
         ButtPartSeen = MathF.Max(ButtPartSeen, seen);
+        if (ButtPartWatch && nearNote.Length > 0 && near < ButtPartNear) { ButtPartNear = near; ButtPartNote = nearNote; }
         ButtPartProps = Math.Max(ButtPartProps, props?.Length ?? -1);
     }
 

@@ -698,6 +698,10 @@ public static unsafe class ResearchConsole
                 Out($"  cheeks part: {(Limber.BodyRig.SoftBody.ButtPartOn ? "on" : "off")}, at most {Limber.BodyRig.SoftBody.ButtPartMax * 100f:0.0} cm, parted by up to {Limber.BodyRig.SoftBody.ButtPartSeen * 100f:0.00} cm since last asked, {Limber.BodyRig.SoftBody.ButtPartProps} prop(s) looked at");
                 Limber.BodyRig.SoftBody.ButtPartSeen = 0f;
                 Limber.BodyRig.SoftBody.ButtPartProps = 0;
+                Out("  " + Limber.BodyRig.SoftBody.ButtPartNote);
+                Limber.BodyRig.SoftBody.ButtPartWatch = true;
+                Limber.BodyRig.SoftBody.ButtPartNear = float.MaxValue;
+                Limber.BodyRig.SoftBody.ButtPartNote = "";
                 return false;
             case "drawcap":
                 if (parts.Length > 1 && parts[1] == "events")
