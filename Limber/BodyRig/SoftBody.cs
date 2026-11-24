@@ -2010,7 +2010,7 @@ public sealed unsafe class SoftBody
     }
 
     /// <summary>How much of the butt's cleft is filled in as it grows (0 the cleft grows as deep as the cheeks, 1 it keeps its modelled depth).</summary>
-    public static float CleftFill = 0.85f;
+    public static float CleftFill = 0.3f;
 
     /// <summary>
     /// Scale one grid in its own frame (across, up, forward, taken from the grid as it sits on the body now, so it
