@@ -1,4 +1,4 @@
-using System;
+﻿using System;
 using System.Collections.Generic;
 using System.Globalization;
 using System.IO;
@@ -691,6 +691,7 @@ public static unsafe class ResearchConsole
             }
             case "flesh":
                 Out(LiveRig.DescribeFlesh());
+                Out($"  status: {LiveRig.Status}; separate problem: \"{LiveRig.SeparateProblem}\"; {LiveRig.DescribeCopies()}");
                 return false;
             case "cam":
             {

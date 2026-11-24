@@ -2517,6 +2517,18 @@ public static unsafe class LiveRig
     private static long _redirectKey;
 
     public static string SeparateProblem => LiveRigInstances.Problem;
+    /// <summary>(research) Who bends which model, and who has copies of their own.</summary>
+    public static string DescribeCopies()
+    {
+        try
+        {
+            return $"targets: {string.Join(", ", Targets.Select(t => $"{System.IO.Path.GetFileName(t.Key)}@{t.Value.Owner:X}"))}; copies: {string.Join(", ", Copies.Values.Select(c => $"{System.IO.Path.GetFileName(c.File)}@{c.Owner:X} written {c.BaseWritten}"))}; waiting: {string.Join(", ", NextCopy.Keys.Select(k => $"{System.IO.Path.GetFileName(k.Item1)}@{k.Item2:X}"))}";
+        }
+        catch (Exception e)
+        {
+            return e.Message;
+        }
+    }
 
     private static void UpdateCopies(List<(string File, Person Person, Snapshot Snap, ModelPlan Model)> others, long now)
     {
