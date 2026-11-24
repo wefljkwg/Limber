@@ -2010,10 +2010,10 @@ public sealed unsafe class SoftBody
     }
 
     /// <summary>How much of the butt's cleft is filled in as it grows (0 the cleft grows as deep as the cheeks, 1 it keeps its modelled depth).</summary>
-    public static float CleftFill = 0.3f;
+    public static float CleftFill = 0f;
 
     /// <summary>How fast the butt's cheeks close on the middle as they grow (the share of the gap closed per 1x of growth out; at most 0.9 of it).</summary>
-    public static float CleftClose = 0.45f;
+    public static float CleftClose = 0f;
 
     /// <summary>
     /// Scale one grid in its own frame (across, up, forward, taken from the grid as it sits on the body now, so it
@@ -2060,7 +2060,10 @@ public sealed unsafe class SoftBody
             // (and out from its bone, not from the box's back face: the box sits on the outer part of the cheek, so
             // grown from its back face only the tip got longer; from the bone the whole cheek comes out, the skin
             // between following as the butt bone's own weights fade into the hips)
-            pivot = new Vector3(_part.Region ? 0f : _part == RigParts.Butt ? inner : centre.X, centre.Y,
+            // (the butt now across from the middle of the body, between the cheeks: the skin in the cleft is on the
+            // boxes too (see MdlRigger), so cheeks and cleft grow together as one shape, the crease between them the
+            // same as the model's own, only bigger. From the box's inner edge the cheeks grew and the cleft didn't)
+            pivot = new Vector3(_part.Region ? 0f : _part == RigParts.Butt ? MathF.Min(inner, -Vector3.Dot(b.Origin - middle, outward)) : centre.X, centre.Y,
                 _part == RigParts.Butt ? MathF.Min(back, 0f) : back);
 
         // The butt's cleft: grown as modelled, the valley between the cheeks grew as deep as the cheeks grew out, and
