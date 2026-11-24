@@ -247,8 +247,15 @@ public static unsafe class LiveRigInstances
         }
     }
 
+    // The last command of the kind that sets the vertex buffers for the draws after it (this thread's). Some frames a
+    // mesh is drawn by such a command and a draw that names no buffer of its own, instead of one draw that does.
+    [ThreadStatic] private static nint _lastState;
+    public static long StatePatched;
+
     private static void PushCommandDetour(nint context, nint command)
     {
+        if (command != 0 && _redirects.Count > 0 && *(int*)command == 8)
+            _lastState = command;
         var model = _drawing;
         if (model != 0 && command != 0)
         {
@@ -374,6 +381,30 @@ public static unsafe class LiveRigInstances
                     did = true;
                     break;
                 }
+        }
+        // (a draw with no buffer named in it: drawn from what the last buffer-setting command set. If that was this
+        // model's shared buffer, that command is changed to its copy: unchanged, this one draw came from the shared
+        // buffer for the frame, the other character's shape for an instant: a flash.)
+        if (!did && _lastState != 0)
+        {
+            nint state = _lastState;
+            int span = 0x200;
+            if (((state & 0xFFF) + span) > 0x1000 && !LiveMesh.IsReadable(state, span))
+                span = (int)(0x1000 - (state & 0xFFF));
+            for (int off = 0x20; off + 8 <= span; off += 8)
+            {
+                nint value = *(nint*)(state + off);
+                if (value == 0)
+                    continue;
+                foreach (var (shared, own) in swaps)
+                    if (value == shared)
+                    {
+                        *(nint*)(state + off) = own;
+                        did = true;
+                        Interlocked.Increment(ref StatePatched);
+                        break;
+                    }
+            }
         }
         if (did)
             Interlocked.Increment(ref _frameSwapped);
