@@ -832,7 +832,7 @@ public static unsafe class BodySwap
         var races = new ushort[10];
         for(int slot = 0; slot < 10; slot++)
             if(BodySlot((uint)slot))
-                races[slot] = ModelRace(swap.Body, (ushort)(look.Gear[slot] & 0xFFFF), slot);
+                races[slot] = ModelRace(swap.Body, (ushort)(look.Gear[slot] & 0xFFFF), slot, swap.Index);
         if(!ModelRaces.TryGetValue(swap.Index, out var before) || !before.AsSpan().SequenceEqual(races))
             Plugin.Log.Information($"Limber body swap: #{swap.Index} body c{swap.Body:D4}, each slot's model: "
                 + string.Join(" ", Enumerable.Range(0, 10).Where(i => races[i] != 0).Select(i => $"{i}:c{races[i]:D4}")));
@@ -840,7 +840,7 @@ public static unsafe class BodySwap
     }
 
     // Penumbra's ResolveEqdpRaceCode: its own model, else its fallback's, else the Midlander man's.
-    private static ushort ModelRace(ushort race, ushort set, int slot)
+    private static ushort ModelRace(ushort race, ushort set, int slot, ushort index)
     {
         const ushort MidlanderMale = 101;
         if(race == MidlanderMale)
@@ -848,7 +848,7 @@ public static unsafe class BodySwap
         bool accessory = slot >= 5;
         if(race % 10 != 1 && accessory)
             return MidlanderMale;
-        if(HasModel(race, accessory, set, slot))
+        if(HasModel(race, accessory, set, slot) || ModHasModel(race, accessory, set, slot, index))
             return race;
         ushort fallback = race switch
         {
@@ -860,7 +860,31 @@ public static unsafe class BodySwap
         };
         if(fallback == MidlanderMale)
             return MidlanderMale;
-        return HasModel(fallback, accessory, set, slot) ? fallback : MidlanderMale;
+        return HasModel(fallback, accessory, set, slot) || ModHasModel(fallback, accessory, set, slot, index) ? fallback : MidlanderMale;
+    }
+
+    private static readonly string[] SlotSuffix = ["met", "top", "glv", "dwn", "sho", "ear", "nek", "wrs", "rir", "ril"];
+
+    // A mod in the character's collection gives this race its own model for the item (the game's own table says it
+    // has none): an item a mod makes for one body only, like a worn genital model on the Midlander woman's ring. The
+    // game's table alone sent such a slot to the Midlander man's model, the plain item: what the mod put there was gone
+    // on a swapped body. (Asked of the mod manager by the model's path: redirected means a mod has one.)
+    private static bool ModHasModel(ushort race, bool accessory, ushort set, int slot, ushort index)
+    {
+        if(slot < 0 || slot >= SlotSuffix.Length)
+            return false;
+        string path = accessory
+            ? $"chara/accessory/a{set:D4}/model/c{race:D4}a{set:D4}_{SlotSuffix[slot]}.mdl"
+            : $"chara/equipment/e{set:D4}/model/c{race:D4}e{set:D4}_{SlotSuffix[slot]}.mdl";
+        try
+        {
+            string real = Plugin.PluginInterface.GetIpcSubscriber<string, int, string>("Penumbra.ResolveGameObjectPath").InvokeFunc(path, index);
+            return !string.IsNullOrEmpty(real) && !string.Equals(real.Replace('\\', '/'), path, StringComparison.OrdinalIgnoreCase);
+        }
+        catch
+        {
+            return false;
+        }
     }
 
     // The deformer parameter table's "has its own model" bit for this race, item and slot.

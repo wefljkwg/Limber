@@ -1086,7 +1086,10 @@ public sealed class Plugin : IDalamudPlugin
                         foreach(var (address, index) in _softBody.Candidates)
                             if(ObjectTable[index] is { } po && po.Address == address && withPhysics.Count < 6)
                                 withPhysics.Add(po);
-                    Limber.Rig.OwnModels.Update(wantOwn, _spawner.Made, withPhysics, i => ObjectTable[i], LimberTab.ReadModelFile);
+                    // (not a body-swapped actor: the swap refits its models to the other race's skeleton, and its own copies came out on the wrong bones)
+                    var ownFor = _spawner.Made.Where(i => ObjectTable[i] is not { } so || !(Limber.Rig.BodySwap.IsSwapped(so.Address) || Limber.Rig.BodySwap.IsBodySwapped(so.Address) || Limber.Rig.BodySwap.Reswapping(so.Address))).ToList();
+                    withPhysics.RemoveAll(o => Limber.Rig.BodySwap.IsSwapped(o.Address) || Limber.Rig.BodySwap.IsBodySwapped(o.Address) || Limber.Rig.BodySwap.Reswapping(o.Address));
+                    Limber.Rig.OwnModels.Update(wantOwn, ownFor, withPhysics, i => ObjectTable[i], LimberTab.ReadModelFile);
                 }
                 catch(Exception e)
                 {
