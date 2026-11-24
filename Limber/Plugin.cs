@@ -1868,6 +1868,33 @@ public sealed class Plugin : IDalamudPlugin
                 int made = _spawner.Spawn(src, false, look);
                 return made < 0 ? "  " + _spawner.LastError : $"  added #{made}";
             }
+            case "npc":
+            {
+                // actor npc NAME: the NPC looks by that name. actor npc add ID: an actor with that one's look.
+                // actor npc look INDEX: that character's look now.
+                static string Show(Limber.Rig.AppearanceData l) => "customize " + string.Join(" ", l.Customize.Select(x => x.ToString())) + "; gear " + string.Join(" ", l.Gear.Select(g => g.ToString("X")));
+                if(a.Length > 2 && a[1] == "look")
+                {
+                    var who = ObjectTable[int.Parse(a[2])];
+                    return who != null && Limber.Rig.Appearance.Read(who.Address, who.ObjectIndex) is { } now ? "  " + Show(now) : "  not there";
+                }
+                if(!Limber.Rig.Appearance.NpcsReady)
+                {
+                    _ = Limber.Rig.Appearance.Npcs;
+                    return "  reading the NPCs, ask again";
+                }
+                if(a.Length > 2 && a[1] == "add")
+                {
+                    var npc = Limber.Rig.Appearance.Npcs.FirstOrDefault(n => n.Id == uint.Parse(a[2]));
+                    if(npc == null || ObjectTable.LocalPlayer is not { } me)
+                        return "  no such NPC";
+                    int made = _spawner.Spawn(me, false, npc.Look.Copy());
+                    return made < 0 ? "  " + _spawner.LastError : $"  added #{made}";
+                }
+                string q = string.Join(' ', a.Skip(1));
+                var hits = Limber.Rig.Appearance.Npcs.Where(n => n.Name.Contains(q, StringComparison.OrdinalIgnoreCase)).Take(40).ToList();
+                return hits.Count == 0 ? "  none" : string.Join("\n", hits.Select(n => $"  #{n.Id} {n.Name}: {Show(n.Look)}"));
+            }
             case "where":
             {
                 // actor where INDEX BONE: where that bone is in the world now
