@@ -1886,9 +1886,9 @@ public sealed class Plugin : IDalamudPlugin
                 if(a.Length > 2 && a[1] == "add")
                 {
                     var npc = Limber.Rig.Appearance.Npcs.FirstOrDefault(n => n.Id == uint.Parse(a[2]));
-                    if(npc == null || ObjectTable.LocalPlayer is not { } me)
+                    if(npc == null || ObjectTable.LocalPlayer is not { } npcBy)
                         return "  no such NPC";
-                    int made = _spawner.Spawn(me, false, npc.Look.Copy());
+                    int made = _spawner.Spawn(npcBy, false, npc.Look.Copy());
                     return made < 0 ? "  " + _spawner.LastError : $"  added #{made}";
                 }
                 string q = string.Join(' ', a.Skip(1));
