@@ -1,4 +1,4 @@
-using System;
+﻿using System;
 using System.Collections.Generic;
 using System.Linq;
 using System.Numerics;
@@ -982,6 +982,9 @@ public sealed class AppearanceTab
         try
         {
             ushort index = actor.ObjectIndex;
+            // (its own model copies go first: they're a temporary collection over whatever it's given here, made again
+            // from the new one afterwards)
+            Limber.Rig.OwnModels.Drop(index, false);
             var spawner = Limber.Rig.ActorSpawner.Current;
             bool spawned = spawner != null && spawner.Made.Contains(index);
             var set = Plugin.PluginInterface.GetIpcSubscriber<int, Guid?, bool, bool, (int, (Guid, string)?)>("Penumbra.SetCollectionForObject.V5");

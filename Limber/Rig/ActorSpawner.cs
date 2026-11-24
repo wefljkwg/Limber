@@ -276,6 +276,7 @@ public sealed unsafe class ActorSpawner : IDisposable
     {
         if(!_made.Contains(index))
             return false;
+        OwnModels.Drop(index, false);
         // An actor with a collection of its own: the mod manager keeps that by name, so it's taken away again (the next
         // actor given the same name would get it otherwise).
         if(_own.Contains(index))

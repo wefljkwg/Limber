@@ -126,6 +126,9 @@ public sealed class RigSettings
     public bool LiveRig { get; set; } = true;
     /// <summary>Separate wobbles: characters in the same outfit each get their own copy of it (experimental).</summary>
     public bool LiveRigSeparate { get; set; } = true;
+    /// <summary>Added actors that share a model with another character with physics get their own copy of it (a
+    /// temporary collection in the mod manager), so each has a soft body of its own.</summary>
+    public bool OwnModelCopies { get; set; } = true;
     /// <summary>Bone scale page: a left or right bone's scale goes on its other side too.</summary>
     public bool BoneScaleMirror { get; set; } = true;
 

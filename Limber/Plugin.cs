@@ -94,6 +94,7 @@ public sealed class Plugin : IDalamudPlugin
     private readonly Limber.Rig.MotionFreeze _freeze = new();
     private readonly Limber.Rig.ActorSpawner _spawner = new();
     private readonly Limber.Rig.MeasureService _measure = new();
+    private int _ownModelsTick;
     private readonly Limber.Rig.AnimationRetarget _retarget;
     private Limber.Rig.Followers? _followers;
     private readonly PropOverlay _propOverlay;
@@ -346,6 +347,7 @@ public sealed class Plugin : IDalamudPlugin
             Limber.Gpu.LiveRig.AutoFit = () => _config.Ik.RigAutoFit;
             Limber.Gpu.LiveRig.Separate = () => _config.Ik.LiveRigSeparate;
             Limber.Gpu.LiveRig.ReadFile = LimberTab.ReadModelFile;
+            Limber.Rig.OwnModels.CleanUp();
             Limber.Gpu.LiveRig.Placements = () => new Dictionary<string, Limber.BodyRig.BreastRigShape>
             {
                 [Limber.BodyRig.RigParts.Breasts.Key] = _config.Ik.BreastLattice ?? Limber.BodyRig.RigParts.Breasts.DefaultShape(),
@@ -1074,6 +1076,22 @@ public sealed class Plugin : IDalamudPlugin
             _spawner.Update();
             RestoreActorsAfterReload();
             try { _measure.Update(ObjectTable, _config.Ik.Measures); } catch(Exception e) { Log.Debug(e, "Limber: measure"); }
+            // (own model copies for added actors that share a model with someone: looked at twice a second)
+            if(++_ownModelsTick % 30 == 0)
+                try
+                {
+                    bool wantOwn = _config.PluginEnabled && _config.Ik.OwnModelCopies && _config.Ik.BodyPhysicsOn && _config.Ik.LiveRig;
+                    var withPhysics = new List<Dalamud.Game.ClientState.Objects.Types.IGameObject>();
+                    if(wantOwn)
+                        foreach(var (address, index) in _softBody.Candidates)
+                            if(ObjectTable[index] is { } po && po.Address == address && withPhysics.Count < 6)
+                                withPhysics.Add(po);
+                    Limber.Rig.OwnModels.Update(wantOwn, _spawner.Made, withPhysics, i => ObjectTable[i], LimberTab.ReadModelFile);
+                }
+                catch(Exception e)
+                {
+                    Log.Debug(e, "Limber: own models");
+                }
             try
             {
                 Limber.Rig.LobbyWalk.Update(_config.PluginEnabled && _config.Ik.LobbyWalk, _config.Ik.LobbyCameraFollow, ClientState.IsLoggedIn, KeyState,
@@ -1860,6 +1878,18 @@ public sealed class Plugin : IDalamudPlugin
                     return "  no such bone";
                 return System.FormattableString.Invariant($"  {who.Name} {a[2]} at {wf.Position.X:0.000} {wf.Position.Y:0.000} {wf.Position.Z:0.000}; root {wsk.RootPosition.X:0.000} {wsk.RootPosition.Y:0.000} {wsk.RootPosition.Z:0.000}; address {who.Address:X}");
             }
+            case "own":
+            {
+                // actor own [INDEX | drop INDEX]: its own copies of its model files (alone: who has them)
+                if(a.Length > 2 && a[1] == "drop")
+                {
+                    Limber.Rig.OwnModels.Drop(ushort.Parse(a[2]), true);
+                    return "  dropped";
+                }
+                if(a.Length > 1 && ObjectTable[int.Parse(a[1])] is { } oa)
+                    return $"  {Limber.Rig.OwnModels.Make(oa, LimberTab.ReadModelFile)}: {Limber.Rig.OwnModels.Note}";
+                return $"  {Limber.Rig.OwnModels.Count} actor(s) with their own models: {string.Join(", ", _spawner.Made.Where(Limber.Rig.OwnModels.Has).Select(i => "#" + i))}; {Limber.Rig.OwnModels.Note}";
+            }
             case "board":
             {
                 // actor board X Y Z WIDTH HEIGHT DEPTH [YAW°]: a box collider standing in the world (cm for the size),
@@ -1995,6 +2025,8 @@ public sealed class Plugin : IDalamudPlugin
         Limber.Koi.Props.KoiPropRuntime.Stop();
         Limber.Koi.Props.KoiProps.Unregister();
         _retarget.Stop();
+        // (first: with its temporary collection gone the actor's own collection is what's read and kept)
+        try { Limber.Rig.OwnModels.DropAll(false); } catch { }
         try { SaveActorsForReload(); } catch { }
         _spawner.Dispose();
         Framework.Update -= OnFrameworkUpdate;

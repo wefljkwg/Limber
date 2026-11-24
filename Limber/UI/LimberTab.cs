@@ -1363,6 +1363,21 @@ public sealed partial class LimberTab
             + "\"Rig everything\" below still works, and is lighter on the PC for several characters at once.");
         if(liveRig)
         {
+            bool ownModels = _config.OwnModelCopies;
+            ImGui.Indent();
+            if(ImGui.Checkbox("Added actors get their own models###lmb_own_models", ref ownModels))
+            {
+                _config.OwnModelCopies = ownModels;
+                _config.Save();
+            }
+            Tooltip("An actor you added that wears the same body or outfit as another character with physics gets its own copy of "
+                + "those models, so each has a soft body of its own (the game otherwise keeps one model for everyone wearing it, and "
+                + "what touches one shows on all). Done through a temporary collection in the mod manager, with one redraw of the "
+                + "actor; never on your own character. If you change what the actor wears it's redrawn a couple of times while its "
+                + "copies are made again.");
+            if(Limber.Rig.OwnModels.Note.Length > 0)
+                ImGui.TextDisabled(Limber.Rig.OwnModels.Note);
+            ImGui.Unindent();
             bool separate = _config.LiveRigSeparate;
             ImGui.Indent();
             if(ImGui.Checkbox("Separate wobbles (experimental)###lmb_live_rig_separate", ref separate))
