@@ -465,9 +465,9 @@ public static class MdlRigger
                         if (cleft)
                         {
                             float across = (position.X - midX) * sideSign;
-                            float take = across < -halfSep * 0.05f ? 0f : 1f - SmoothStep(Math.Clamp(across / halfSep, 0f, 1f));
+                            float take = across < -halfSep * 0.05f ? 0f : 1f - SmoothStep(Math.Clamp((across / halfSep - 0.5f) / 0.5f, 0f, 1f));
                             take *= SmoothStep(Math.Clamp((c.Y + 0.5f) / 0.5f, 0f, 1f)) * SmoothStep(Math.Clamp((side.Rows - 0.5f - c.Y) / 0.5f, 0f, 1f));
-                            take *= SmoothStep(Math.Clamp((c.Z + 0.5f) / 0.5f, 0f, 1f));
+                            take *= SmoothStep(Math.Clamp((c.Z + 1.5f) / 0.5f, 0f, 1f));
                             if (take > 1e-3f)
                                 for (int o = 0; o < others.Count; o++)
                                 {
