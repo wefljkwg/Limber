@@ -2012,8 +2012,8 @@ public sealed unsafe class SoftBody
     /// <summary>How much of the butt's cleft is filled in as it grows (0 the cleft grows as deep as the cheeks, 1 it keeps its modelled depth).</summary>
     public static float CleftFill = 0f;
 
-    /// <summary>How fast the butt's cheeks close on the middle as they grow (the share of the gap closed per 1x of growth out; at most 0.9 of it).</summary>
-    public static float CleftClose = 0f;
+    /// <summary>How wide the butt's cleft is, grown: times the model's own width (1 as modelled, whatever the size).</summary>
+    public static float CleftWidth = 1f;
 
     /// <summary>
     /// Scale one grid in its own frame (across, up, forward, taken from the grid as it sits on the body now, so it
@@ -2077,17 +2077,17 @@ public sealed unsafe class SoftBody
             outer = MathF.Max(outer, local[i].X);
         }
         bool fillCleft = _part == RigParts.Butt && sharedPivot == null && scale.Z > 1f && outer - inner > 1e-5f;
-        if (fillCleft)
+        if (_part == RigParts.Butt && sharedPivot == null)
         {
-            // (and the cheeks come together as they grow: each moves toward the middle by a share of the gap between
-            // its box's inner face and the middle, more the bigger it is. The skin in between is shared between the two
-            // cheeks (see MdlRigger), so it's squeezed evenly into a crease instead of staying a channel as wide as it
-            // was modelled between cheeks three times the size)
+            // (the cleft's width: grown across from the middle, the gap between the cheeks grew as wide as the cheeks
+            // did, which reads as a big gap. Each cheek moves back toward the middle so the skin between its box's
+            // inner face and the middle ends up CleftWidth times as wide as modelled instead (1: as wide as the model's
+            // own). That skin is shared between the two cheeks (see MdlRigger), so it is squeezed evenly, never folded)
             float gap = Vector3.Dot(b.Origin - middle, outward) + inner;
             float already = MathF.Max(0f, -Vector3.Dot(shift, outward));
-            float close = Math.Clamp((scale.Z - 1f) * CleftClose, 0f, 0.9f);
-            if (gap > 1e-4f)
-                shift -= outward * Math.Clamp(gap * close, 0f, MathF.Max(0f, gap * 0.9f - already));
+            float want = gap * (scale.X - Math.Clamp(CleftWidth, 0.1f, 5f));
+            if (gap > 1e-4f && want > already)
+                shift -= outward * (want - already);
         }
         for (int i = 0; i < Side; i++)
         {
