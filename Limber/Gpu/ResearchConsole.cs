@@ -692,8 +692,8 @@ public static unsafe class ResearchConsole
             case "drawcap":
                 lock (LiveRigInstances.Captured)
                 {
-                    foreach (var line in LiveRigInstances.Captured)
-                        Out("  " + line);
+                    foreach (var capLine in LiveRigInstances.Captured)
+                        Out("  " + capLine);
                     LiveRigInstances.Captured.Clear();
                 }
                 LiveRigInstances.Capture = 6;
