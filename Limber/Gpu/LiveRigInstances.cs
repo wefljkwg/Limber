@@ -78,6 +78,11 @@ public static unsafe class LiveRigInstances
     public static void Set(Dictionary<nint, (nint Shared, nint Own)[]> redirects)
     {
         _redirects = redirects;
+        var all = new System.Collections.Generic.HashSet<nint>();
+        foreach (var list in redirects.Values)
+            foreach (var (shared, _) in list)
+                all.Add(shared);
+        _sharedAll = all;
         // (hooked only while there's something to redirect: the game's draws cost nothing extra otherwise)
         try
         {
@@ -102,6 +107,11 @@ public static unsafe class LiveRigInstances
     }
 
     public static int Count => _redirects.Count;
+    private static volatile System.Collections.Generic.HashSet<nint> _sharedAll = new();
+    // (research) draw commands that name a shared buffer but weren't recorded under a model with a copy: with no model
+    // known (another way of drawing), and under some other model (the character the buffer is shared from)
+    public static long MissedNoModel, MissedOtherModel;
+    public static int CaptureMissed;
     /// <summary>(research) The next few draw commands looked at are written down.</summary>
     public static int Capture;
     public static readonly System.Collections.Generic.List<string> Captured = new();
@@ -140,6 +150,8 @@ public static unsafe class LiveRigInstances
         if (model != 0 && command != 0)
         {
             var redirects = _redirects;
+            if (!redirects.TryGetValue(model, out _))
+                Missed(command, model);
             if (redirects.TryGetValue(model, out var swaps))
             {
                 try
@@ -152,7 +164,38 @@ public static unsafe class LiveRigInstances
                 }
             }
         }
+        else if (command != 0 && _redirects.Count > 0)
+            Missed(command, 0);
         _pushCommand!.Original(context, command);
+    }
+
+    private static void Missed(nint command, nint model)
+    {
+        try
+        {
+            int type = *(int*)command;
+            if (type is not (5 or 6 or 7))
+                return;
+            var all = _sharedAll;
+            nint named = *(nint*)(command + 0xB0);
+            if (!all.Contains(named))
+                return;
+            if (model == 0)
+                Interlocked.Increment(ref MissedNoModel);
+            else
+                Interlocked.Increment(ref MissedOtherModel);
+            if (model == 0 && CaptureMissed > 0 && Interlocked.Decrement(ref CaptureMissed) >= 0)
+            {
+                var sb = new System.Text.StringBuilder($"MISSED type {type}, no model:");
+                for (int off = 0; off + 8 <= ScanBytes; off += 8)
+                    sb.Append($" {off:X}={*(long*)(command + off):X}");
+                lock (Captured)
+                    Captured.Add(sb.ToString());
+            }
+        }
+        catch
+        {
+        }
     }
 
     private static void Swap(nint command, (nint Shared, nint Own)[] swaps)

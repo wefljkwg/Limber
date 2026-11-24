@@ -696,7 +696,9 @@ public static unsafe class ResearchConsole
                         Out("  " + capLine);
                     LiveRigInstances.Captured.Clear();
                 }
-                LiveRigInstances.Capture = 6;
+                LiveRigInstances.Capture = 2;
+                LiveRigInstances.CaptureMissed = 4;
+                Out($"  missed: {LiveRigInstances.MissedNoModel} with no model, {LiveRigInstances.MissedOtherModel} under another model; seen {LiveRigInstances.Seen}, swapped {LiveRigInstances.Swapped}");
                 return false;
             case "flesh":
                 Out(LiveRig.DescribeFlesh());
