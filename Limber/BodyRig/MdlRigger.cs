@@ -1,4 +1,4 @@
-using System;
+﻿using System;
 using System.Collections.Generic;
 using System.IO;
 using System.Linq;
@@ -398,7 +398,7 @@ public static class MdlRigger
                     Vector3 partnerOrigin = default;
                     Matrix4x4 partnerInverse = default;
                     bool partnerBack = false;
-                    float midX = 0f, band = 0f;
+                    float midX = 0f, band = 0f, halfSep = 0f, sideSign = 0f;
                     if (partner != null && Frame(partner.Positions, partner.Rows, partner.Columns, partner.Steps, out partnerOrigin, out partnerInverse))
                     {
                         bool room = true;
@@ -424,6 +424,8 @@ public static class MdlRigger
                             var cb = Average(partner.Positions);
                             midX = (ca.X + cb.X) * 0.5f;
                             band = MathF.Abs(ca.X - cb.X) * 0.5f * (0.5f + shareFill);
+                            halfSep = MathF.Abs(ca.X - cb.X) * 0.5f;
+                            sideSign = MathF.Sign(ca.X - midX);
                         }
                     }
 
@@ -447,11 +449,33 @@ public static class MdlRigger
                             else
                                 others.Add((curBone, curW));
                         }
-                        if (weight <= 0f)
+                        // The butt's cleft: the skin between the cheeks is mostly on the hips in the model's own weights, so
+                        // a butt made bigger left it behind: the cheeks stood out from it and the cleft became a wide, deep
+                        // valley. Skin between the two boxes (on this box's side of the middle, within its height, behind
+                        // its back face) goes on the box too, all of it at the middle and less toward the cheek's own
+                        // middle: the cleft grows with the cheeks, the same shape it was modelled, only bigger.
+                        bool cleft = side.PartKey == RigParts.Butt.Key && partnerLattice != null && halfSep > 1e-4f && !already && others.Count > 0;
+                        if (weight <= 0f && !cleft)
                             continue;
 
                         var position = ReadPosition(data, pa, pe.Type);
                         var c = Vector3.Transform(position - origin, inverse);
+                        if (cleft)
+                        {
+                            float across = (position.X - midX) * sideSign;
+                            float take = across < -halfSep * 0.05f ? 0f : 1f - SmoothStep(Math.Clamp(across / halfSep, 0f, 1f));
+                            take *= SmoothStep(Math.Clamp((c.Y + 0.5f) / 0.5f, 0f, 1f)) * SmoothStep(Math.Clamp((side.Rows - 0.5f - c.Y) / 0.5f, 0f, 1f));
+                            take *= SmoothStep(Math.Clamp((c.Z + 0.5f) / 0.5f, 0f, 1f));
+                            if (take > 1e-3f)
+                                for (int o = 0; o < others.Count; o++)
+                                {
+                                    float moved = others[o].W * take;
+                                    others[o] = (others[o].Bone, others[o].W - moved);
+                                    weight += moved;
+                                }
+                            if (weight <= 0f)
+                                continue;
+                        }
                         float cu = Math.Clamp(c.X, 0f, side.Columns - 1), ct = Math.Clamp(c.Y, 0f, side.Rows - 1), cd = Math.Clamp(c.Z, 0f, side.Steps);
                         // All of the part's own weight goes on the box (clamped onto its nearest face from outside):
                         // the model's own weights already blend the part into the body around it, so nothing is left
