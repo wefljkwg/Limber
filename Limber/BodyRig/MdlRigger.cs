@@ -54,7 +54,7 @@ public static class MdlRigger
     public const float RegionCentre = 0.6f;
 
     /// <summary>How far down the butt's box (rows from its top) the cleft's skin is fully on it: none at the top face, so the small of the back above the cleft stays on the body.</summary>
-    public static float CleftTop = 0.8f;
+    public static float CleftTop = 1.5f;
 
     /// <summary>The same toward the box's bottom (rows up from its bottom face): none at the bottom face, so the skin between the legs under the cleft stays on the body (on the boxes it was drawn down into a point below the cheeks).</summary>
     public static float CleftBottom = 0.7f;
