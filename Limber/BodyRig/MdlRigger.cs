@@ -56,6 +56,9 @@ public static class MdlRigger
     /// <summary>How far down the butt's box (rows from its top) the cleft's skin is fully on it: none at the top face, so the small of the back above the cleft stays on the body.</summary>
     public static float CleftTop = 0.8f;
 
+    /// <summary>The same toward the box's bottom (rows up from its bottom face): none at the bottom face, so the skin between the legs under the cleft stays on the body (on the boxes it was drawn down into a point below the cheeks).</summary>
+    public static float CleftBottom = 0.7f;
+
     /// <summary>
     /// How much of a vertex a region part takes (0..1), from where it is in the box (box units, not clamped: column,
     /// row, layer): a smooth oval over the front, full in the middle of the belly, fading out toward the box's top,
@@ -282,7 +285,7 @@ public static class MdlRigger
                     {
                         float across = (position.X - cleftMid) * cleftSign;
                         float take = across < -cleftHalf * 0.05f ? 0f : 1f - SmoothStep(Math.Clamp((across / cleftHalf - 0.5f) / 0.5f, 0f, 1f));
-                        take *= SmoothStep(Math.Clamp(c.Y / CleftTop, 0f, 1f)) * SmoothStep(Math.Clamp((side.Rows - 0.5f - c.Y) / 0.5f, 0f, 1f));
+                        take *= SmoothStep(Math.Clamp(c.Y / CleftTop, 0f, 1f)) * SmoothStep(Math.Clamp((side.Rows - 1 - c.Y) / CleftBottom, 0f, 1f));
                         return take * SmoothStep(Math.Clamp((c.Z + 1.5f) / 0.5f, 0f, 1f));
                     }
                     if (side.CleftOnly ? !cleftSide : usedSources.Count == 0 && !old && !cleftSide)
