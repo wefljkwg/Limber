@@ -60,7 +60,7 @@ public static class MdlRigger
     public static float CleftBottom = 0.7f;
 
     /// <summary>How much fuller a rigged copy's cheeks are put on their boxes (0 as the model's own weights have them).</summary>
-    public static float CheekFill = 1f;
+    public static float CheekFill = 2f;
 
     /// <summary>
     /// How much of a vertex a region part takes (0..1), from where it is in the box (box units, not clamped: column,
@@ -503,14 +503,14 @@ public static class MdlRigger
                             // (and the cheek itself, fuller: the model's own butt weights peak at the middle of the cheek and
                             // fall away all the way to its edge, so grown several times over only its middle came all the
                             // way out: a cone with a point at its tip. Skin that's part on the box goes on it by that much
-                            // more again (half on: three quarters), still none where it had none, so there's no edge)
+                            // more again, twice over (half on: seven eighths), still none where it had none, so there's no edge)
                             if (side.CleftOnly && CheekFill > 0f)
                             {
                                 float onBox = 0f;
                                 foreach (var (curBone, curW) in cur)
                                     if (ownLattice.Contains(curBone))
                                         onBox += curW;
-                                take = MathF.Max(take, Math.Clamp(onBox * CheekFill, 0f, 1f));
+                                take = MathF.Max(take, 1f - MathF.Pow(Math.Clamp(1f - onBox, 0f, 1f), CheekFill));
                             }
                             if (take > 1e-3f)
                                 for (int o = 0; o < others.Count; o++)
