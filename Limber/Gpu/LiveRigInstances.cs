@@ -21,6 +21,41 @@ public static unsafe class LiveRigInstances
     private const string PushCommandSig = "E8 ?? ?? ?? ?? 8B 6E 6C";
 
     private delegate void DrawMeshDelegate(nint renderer, nint payload, uint a2, uint a3, uint a4, uint a5);
+    // The game's other per-mesh draw (the same model's meshes recorded for another pass, called from the same place
+    // with the same first two arguments). Not hooked, a character with its own copy was drawn from the copy in one
+    // pass and from the shared buffer in this one: someone else's shape with its own shading over it.
+    private const string DrawMeshOtherSig = "E8 ?? ?? ?? ?? 48 8D 2D ?? ?? ?? ?? 41 FF C4 49 83 C5 04 41 83 FC 04";
+    private delegate nint DrawMeshOtherDelegate(nint renderer, nint payload, nint a2, nint a3, nint a4, nint a5);
+    private static Hook<DrawMeshOtherDelegate>? _drawMeshOther;
+    public static string OtherProblem { get; private set; } = "";
+    public static long OtherCalls, OtherKnown;
+
+    private static nint DrawMeshOtherDetour(nint renderer, nint payload, nint a2, nint a3, nint a4, nint a5)
+    {
+        if (_redirects.Count == 0 || payload == 0)
+            return _drawMeshOther!.Original(renderer, payload, a2, a3, a4, a5);
+        var before = _drawing;
+        nint model = 0;
+        // (checked before it's read: this one's arguments are taken to be like the other's)
+        if (LiveMesh.IsReadable(payload, 8))
+        {
+            var parameters = *(nint*)payload;
+            if (parameters != 0 && LiveMesh.IsReadable(parameters, 8))
+                model = *(nint*)parameters;
+        }
+        Interlocked.Increment(ref OtherCalls);
+        if (model != 0 && _redirects.ContainsKey(model))
+            Interlocked.Increment(ref OtherKnown);
+        _drawing = model;
+        try
+        {
+            return _drawMeshOther!.Original(renderer, payload, a2, a3, a4, a5);
+        }
+        finally
+        {
+            _drawing = before;
+        }
+    }
     private delegate void PushCommandDelegate(nint context, nint command);
 
     private static Hook<DrawMeshDelegate>? _drawMesh;
@@ -60,6 +95,17 @@ public static unsafe class LiveRigInstances
             }
             _drawMesh = Plugin.GameInterop.HookFromAddress<DrawMeshDelegate>(draw, DrawMeshDetour);
             _pushCommand = Plugin.GameInterop.HookFromAddress<PushCommandDelegate>(push, PushCommandDetour);
+            try
+            {
+                if (Plugin.SigScanner.TryScanText(DrawMeshOtherSig, out var other))
+                    _drawMeshOther = Plugin.GameInterop.HookFromAddress<DrawMeshOtherDelegate>(other, DrawMeshOtherDetour);
+                else
+                    OtherProblem = "the game's second draw function wasn't found";
+            }
+            catch (Exception e)
+            {
+                OtherProblem = e.Message;
+            }
             Problem = ""; // (enabled when there's something to redirect)
             return true;
         }
@@ -92,6 +138,8 @@ public static unsafe class LiveRigInstances
                     _drawMesh.Enable();
                 if (_pushCommand is { IsEnabled: false })
                     _pushCommand.Enable();
+                if (_drawMeshOther is { IsEnabled: false })
+                    _drawMeshOther.Enable();
             }
             else
             {
@@ -99,6 +147,8 @@ public static unsafe class LiveRigInstances
                     _drawMesh.Disable();
                 if (_pushCommand is { IsEnabled: true })
                     _pushCommand.Disable();
+                if (_drawMeshOther is { IsEnabled: true })
+                    _drawMeshOther.Disable();
             }
         }
         catch
@@ -273,7 +323,9 @@ public static unsafe class LiveRigInstances
         _redirects = new();
         _drawMesh?.Dispose();
         _pushCommand?.Dispose();
+        _drawMeshOther?.Dispose();
         _drawMesh = null;
         _pushCommand = null;
+        _drawMeshOther = null;
     }
 }
