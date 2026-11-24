@@ -689,6 +689,15 @@ public static unsafe class ResearchConsole
                         + $"ends at ({(p.A.X - centre.X) * 100f:0.0} {(p.A.Y - centre.Y) * 100f:0.0} {(p.A.Z - centre.Z) * 100f:0.0}) and ({(p.B.X - centre.X) * 100f:0.0} {(p.B.Y - centre.Y) * 100f:0.0} {(p.B.Z - centre.Z) * 100f:0.0})");
                 return false;
             }
+            case "drawcap":
+                lock (LiveRigInstances.Captured)
+                {
+                    foreach (var line in LiveRigInstances.Captured)
+                        Out("  " + line);
+                    LiveRigInstances.Captured.Clear();
+                }
+                LiveRigInstances.Capture = 6;
+                return false;
             case "flesh":
                 Out(LiveRig.DescribeFlesh());
                 Out($"  status: {LiveRig.Status}; separate problem: \"{LiveRig.SeparateProblem}\"; {LiveRig.DescribeCopies()}");

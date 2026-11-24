@@ -2522,7 +2522,7 @@ public static unsafe class LiveRig
     {
         try
         {
-            return $"targets: {string.Join(", ", Targets.Select(t => $"{System.IO.Path.GetFileName(t.Key)}@{t.Value.Owner:X}"))}; copies: {string.Join(", ", Copies.Values.Select(c => $"{System.IO.Path.GetFileName(c.File)}@{c.Owner:X} written {c.BaseWritten}"))}; waiting: {string.Join(", ", NextCopy.Keys.Select(k => $"{System.IO.Path.GetFileName(k.Item1)}@{k.Item2:X}"))}";
+            return $"targets: {string.Join(", ", Targets.Select(t => $"{System.IO.Path.GetFileName(t.Key)}@{t.Value.Owner:X}"))}; copies: {string.Join(", ", Copies.Values.Select(c => $"{System.IO.Path.GetFileName(c.File)}@{c.Owner:X} written {c.BaseWritten}"))}; holders: {string.Join(", ", Targets.Select(t => $"{System.IO.Path.GetFileName(t.Key)} holder {t.Value.Found.Holder:X} buffer {t.Value.Found.Buffer:X} replacement {t.Value.Replacement:X}"))}";
         }
         catch (Exception e)
         {

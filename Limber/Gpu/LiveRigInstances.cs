@@ -1,4 +1,4 @@
-using System;
+﻿using System;
 using System.Collections.Generic;
 using System.Threading;
 using Dalamud.Hooking;
@@ -102,6 +102,9 @@ public static unsafe class LiveRigInstances
     }
 
     public static int Count => _redirects.Count;
+    /// <summary>(research) The next few draw commands looked at are written down.</summary>
+    public static int Capture;
+    public static readonly System.Collections.Generic.List<string> Captured = new();
 
     private static void DrawMeshDetour(nint renderer, nint payload, uint a2, uint a3, uint a4, uint a5)
     {
@@ -162,6 +165,14 @@ public static unsafe class LiveRigInstances
         if (((command & 0xFFF) + bytes) > 0x1000 && !LiveMesh.IsReadable(command, bytes))
             bytes = (int)(0x1000 - (command & 0xFFF));
         Interlocked.Increment(ref _seen);
+        if (Capture > 0 && Interlocked.Decrement(ref Capture) >= 0)
+        {
+            var sb = new System.Text.StringBuilder($"type {type}, want {string.Join(" ", System.Linq.Enumerable.Select(swaps, s => $"{s.Shared:X}->{s.Own:X}"))}:");
+            for (int off = 0; off + 8 <= bytes; off += 8)
+                sb.Append($" {off:X}={*(long*)(command + off):X}");
+            lock (Captured)
+                Captured.Add(sb.ToString());
+        }
         for (int off = 8; off + 8 <= bytes; off += 8)
         {
             nint value = *(nint*)(command + off);
