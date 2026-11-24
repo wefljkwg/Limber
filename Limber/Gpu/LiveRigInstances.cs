@@ -171,6 +171,16 @@ public static unsafe class LiveRigInstances
             foreach (var (shared, _) in list)
                 all.Add(shared);
         _sharedAll = all;
+        var stand = new System.Collections.Generic.Dictionary<nint, nint>();
+        var back = new System.Collections.Generic.Dictionary<nint, nint>();
+        foreach (var list in redirects.Values)
+            foreach (var (shared, own) in list)
+            {
+                stand.TryAdd(shared, own);
+                back.TryAdd(own, shared);
+            }
+        _standIn = stand;
+        _ownToShared = back;
         // (hooked only while there's something to redirect: the game's draws cost nothing extra otherwise)
         try
         {
@@ -315,7 +325,64 @@ public static unsafe class LiveRigInstances
         }
         else if (CaptureMissed > 0 && command != 0 && _redirects.Count > 0)
             Missed(command, 0);
+        // What this draw named before it was changed (the shared buffer object), kept from being "what's set now": see Forget.
+        nint named = 0;
+        if (command != 0 && _redirects.Count > 0 && *(int*)command is 5 or 6 or 7)
+        {
+            nint at = *(nint*)(command + 0xB0);
+            if (_standIn.ContainsKey(at))
+                named = at;
+            else if (_ownToShared.TryGetValue(at, out var was))
+                named = was;
+        }
         _pushCommand!.Original(context, command);
+        if (named != 0)
+            Forget(context, named);
+    }
+
+    // The game leaves the vertex buffer out of a draw when it's the one the draw before set (it remembers the last one
+    // in the context). Two characters wearing the same model name the same buffer object, so the second one's draw
+    // often came with no buffer in it, nothing to change to its copy, and it was drawn from whatever the first had
+    // set: the other character's skin for that frame (a flash). After every draw that names a shared buffer object,
+    // what the context remembers is changed to one of the copies' objects (a real one, never what the game names), so
+    // the next draw always carries its buffer.
+    private static volatile System.Collections.Generic.Dictionary<nint, nint> _standIn = new(), _ownToShared = new();
+    private static readonly int[] RememberedAt = new int[8];
+    private static int _rememberedCount, _lookedForRemembered;
+    public static long Forgotten;
+    public static string RememberedOffsets => string.Join(" ", System.Linq.Enumerable.Select(System.Linq.Enumerable.Take(RememberedAt, _rememberedCount), o => o.ToString("X")));
+
+    private static void Forget(nint context, nint named)
+    {
+        try
+        {
+            if (!_standIn.TryGetValue(named, out var other))
+                return;
+            if (_rememberedCount == 0 && _lookedForRemembered < 400)
+            {
+                // (where the context keeps it: looked for the first few hundred times)
+                _lookedForRemembered++;
+                const int Span = 0x3000;
+                if (!LiveMesh.IsReadable(context, Span))
+                    return;
+                lock (RememberedAt)
+                    for (int off = 0; off + 8 <= Span && _rememberedCount < RememberedAt.Length; off += 8)
+                        if (*(nint*)(context + off) == named && Array.IndexOf(RememberedAt, off, 0, _rememberedCount) < 0)
+                            RememberedAt[_rememberedCount++] = off;
+            }
+            for (int i = 0; i < _rememberedCount; i++)
+            {
+                nint* slot = (nint*)(context + RememberedAt[i]);
+                if (*slot == named)
+                {
+                    *slot = other;
+                    Interlocked.Increment(ref Forgotten);
+                }
+            }
+        }
+        catch
+        {
+        }
     }
 
     [System.Runtime.InteropServices.DllImport("kernel32.dll")]
