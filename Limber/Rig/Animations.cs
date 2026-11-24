@@ -301,6 +301,12 @@ public static unsafe class Animations
         for(int i = Restarts.Count - 1; i >= 0; i--)
         {
             var p = Restarts[i];
+            // (waiting for a redrawn model to finish loading before its other race's animations go on: not yet)
+            if(Paths.TryGetValue(p.Address, out var waitFor) && waitFor.Waiting)
+            {
+                p.Frames = Math.Max(p.Frames, 3);
+                continue;
+            }
             if(--p.Frames > 0)
                 continue;
             Restarts.RemoveAt(i);
@@ -614,6 +620,10 @@ public static unsafe class Animations
         public byte OwnHead;
         public required short Path;
         public byte Head;
+        // A model made anew (a redraw): the path goes on only once all of it has loaded. Put on while it was still
+        // loading, the rest of the model was loaded as the other race's too: another race's body on the character.
+        public bool Waiting;
+        public int Loaded, Steady;
     }
     private static readonly Dictionary<nint, DataPath> Paths = new();
 
@@ -705,6 +715,28 @@ public static unsafe class Animations
                 d.Draw = (nint)human;
                 d.OwnPath = *(short*)((byte*)human + DataPathOffset);
                 d.OwnHead = *((byte*)human + DataHeadOffset);
+                d.Waiting = true;
+                d.Loaded = -1;
+                d.Steady = 0;
+            }
+            if(d.Waiting)
+            {
+                // (loaded: the character is being drawn, and its count of loaded models hasn't changed for half a second)
+                int loaded = 0;
+                if(human->Models != null)
+                    for(int m = 0; m < human->SlotCount; m++)
+                        if(human->Models[m] != null)
+                            loaded++;
+                bool drawn = ((FFXIVClientStructs.FFXIV.Client.Game.Object.GameObject*)c)->IsReadyToDraw() && loaded > 0;
+                d.Steady = drawn && loaded == d.Loaded ? d.Steady + 1 : 0;
+                d.Loaded = loaded;
+                if(d.Steady < 30)
+                    continue;
+                d.Waiting = false;
+                // (what was waiting to be played on it: now)
+                foreach(var r in Restarts)
+                    if(r.Address == address)
+                        r.Frames = Math.Min(r.Frames, 3);
             }
             if(*(short*)((byte*)human + DataPathOffset) != d.Path)
                 *(short*)((byte*)human + DataPathOffset) = d.Path;
