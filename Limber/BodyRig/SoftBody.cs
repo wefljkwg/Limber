@@ -1,4 +1,4 @@
-using System;
+﻿using System;
 using System.Collections.Generic;
 using System.Linq;
 using System.Diagnostics;
@@ -947,6 +947,11 @@ public sealed unsafe class SoftBody
             }
             Reshape(state.Left, s, separation, middle, shared, shapeScale);
             Reshape(state.Right, s, separation, middle, shared, shapeScale);
+            if (_part == RigParts.Butt)
+            {
+                PressTogether(state.Left, middle);
+                PressTogether(state.Right, middle);
+            }
             float overall = Math.Clamp(s.Size * shapeScale, 0.1f, 5f);
             uniform = Math.Clamp(overall * MathF.Cbrt(Math.Clamp(s.Width, 0.1f, 5f) * Math.Clamp(s.Height, 0.1f, 5f)
                 * Math.Clamp(s.Projection, 0.1f, 5f)), 0.1f, 5f);
@@ -2007,6 +2012,30 @@ public sealed unsafe class SoftBody
                 float x = Vector3.Dot(d, side), y = Vector3.Dot(d, up), z = Vector3.Dot(d, forward);
                 half.Target[i] = centre + side * (x * sx) + up * (y * sy) + forward * z + move;
             }
+    }
+
+    /// <summary>How close to the middle of the body (m) a butt cheek's box starts being held back from it.</summary>
+    public static float ButtPress = 0.012f;
+
+    /// <summary>
+    /// The butt's cheeks pressed together (Spacing below 0, or anything else that moves them in): a cheek's box never
+    /// goes through the middle of the body. A point of it that would is held on its own side, closer to the middle the
+    /// further it was pushed, never reaching it and never out of order with the points beside it: the cheek flattens
+    /// against the other one, as flesh does. (Moved in as a whole, the two boxes went through each other, while the skin
+    /// right in the cleft, shared between both, stayed where it was: the cheeks crossed and the gap stayed.)
+    /// </summary>
+    private void PressTogether(Breast b, Vector3 middle)
+    {
+        if (!Axes(b, middle, out var outward, out _, out _))
+            return;
+        float k = MathF.Max(1e-4f, ButtPress);
+        for (int i = 0; i < Side; i++)
+        {
+            float a = Vector3.Dot(b.Target[i] - middle, outward);
+            if (a >= k)
+                continue;
+            b.Target[i] += outward * (k * MathF.Exp((a - k) / k) - a);
+        }
     }
 
     /// <summary>
