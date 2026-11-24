@@ -689,19 +689,6 @@ public static unsafe class ResearchConsole
                         + $"ends at ({(p.A.X - centre.X) * 100f:0.0} {(p.A.Y - centre.Y) * 100f:0.0} {(p.A.Z - centre.Z) * 100f:0.0}) and ({(p.B.X - centre.X) * 100f:0.0} {(p.B.Y - centre.Y) * 100f:0.0} {(p.B.Z - centre.Z) * 100f:0.0})");
                 return false;
             }
-            case "cleft":
-                if (parts.Length > 1 && float.TryParse(parts[1], System.Globalization.NumberStyles.Float, System.Globalization.CultureInfo.InvariantCulture, out var cleftFill))
-                    Limber.BodyRig.SoftBody.CleftFill = Math.Clamp(cleftFill, 0f, 1.5f);
-                if (parts.Length > 2 && float.TryParse(parts[2], System.Globalization.NumberStyles.Float, System.Globalization.CultureInfo.InvariantCulture, out var cleftClose))
-                    Limber.BodyRig.SoftBody.CleftWidth = Math.Clamp(cleftClose, 0.1f, 5f);
-                if (parts.Length > 4 && float.TryParse(parts[3], System.Globalization.NumberStyles.Float, System.Globalization.CultureInfo.InvariantCulture, out var cleftTop) && float.TryParse(parts[4], System.Globalization.NumberStyles.Float, System.Globalization.CultureInfo.InvariantCulture, out var cleftBottom))
-                {
-                    Limber.BodyRig.MdlRigger.CleftTop = Math.Clamp(cleftTop, 0.05f, 3f);
-                    Limber.BodyRig.MdlRigger.CleftBottom = Math.Clamp(cleftBottom, 0.05f, 3f);
-                    Out("  cleft top " + Limber.BodyRig.MdlRigger.CleftTop + ", bottom " + Limber.BodyRig.MdlRigger.CleftBottom + " (takes a reload of the plan to show)");
-                }
-                Out("  cleft fill " + Limber.BodyRig.SoftBody.CleftFill.ToString("0.00") + ", width " + Limber.BodyRig.SoftBody.CleftWidth.ToString("0.00"));
-                return false;
             case "drawcap":
                 if (parts.Length > 1 && parts[1] == "events")
                 {

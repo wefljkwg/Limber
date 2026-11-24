@@ -1,4 +1,4 @@
-﻿using System;
+using System;
 using System.Collections.Generic;
 using System.Linq;
 using System.Diagnostics;
@@ -2009,12 +2009,6 @@ public sealed unsafe class SoftBody
             }
     }
 
-    /// <summary>How much of the butt's cleft is filled in as it grows (0 the cleft grows as deep as the cheeks, 1 it keeps its modelled depth).</summary>
-    public static float CleftFill = 0f;
-
-    /// <summary>How wide the butt's cleft is, grown: times the model's own width (1 as modelled, whatever the size).</summary>
-    public static float CleftWidth = 5f; // (5: never narrowed. On a rigged copy the cheeks' own skin isn't shared across the middle, so moved in they went through each other: a ridge down the cleft)
-
     /// <summary>
     /// Scale one grid in its own frame (across, up, forward, taken from the grid as it sits on the body now, so it
     /// follows the pose) around the breast bone, then move it.
@@ -2060,43 +2054,12 @@ public sealed unsafe class SoftBody
             // (and out from its bone, not from the box's back face: the box sits on the outer part of the cheek, so
             // grown from its back face only the tip got longer; from the bone the whole cheek comes out, the skin
             // between following as the butt bone's own weights fade into the hips)
-            // (the butt now across from the middle of the body, between the cheeks: the skin in the cleft is on the
-            // boxes too (see MdlRigger), so cheeks and cleft grow together as one shape, the crease between them the
-            // same as the model's own, only bigger. From the box's inner edge the cheeks grew and the cleft didn't)
-            pivot = new Vector3(_part.Region ? 0f : _part == RigParts.Butt ? MathF.Min(inner, -Vector3.Dot(b.Origin - middle, outward)) : centre.X, centre.Y,
+            pivot = new Vector3(_part.Region ? 0f : _part == RigParts.Butt ? inner : centre.X, centre.Y,
                 _part == RigParts.Butt ? MathF.Min(back, 0f) : back);
 
-        // The butt's cleft: grown as modelled, the valley between the cheeks grew as deep as the cheeks grew out, and
-        // a big butt was two balls with a wide gap between them. The inner side of each cheek (the box's column at
-        // the cleft, less toward the cheek's middle) keeps the depth it was modelled with instead: its deeper points
-        // come out with the cheek's crest, so the cheeks meet in a crease, as full cheeks pressed together do.
-        float crest = float.MinValue, outer = float.MinValue;
-        for (int i = 0; i < Side; i++)
-        {
-            crest = MathF.Max(crest, local[i].Z);
-            outer = MathF.Max(outer, local[i].X);
-        }
-        bool fillCleft = _part == RigParts.Butt && sharedPivot == null && scale.Z > 1f && outer - inner > 1e-5f;
-        if (_part == RigParts.Butt && sharedPivot == null)
-        {
-            // (the cleft's width: grown across from the middle, the gap between the cheeks grew as wide as the cheeks
-            // did, which reads as a big gap. Each cheek moves back toward the middle so the skin between its box's
-            // inner face and the middle ends up CleftWidth times as wide as modelled instead (1: as wide as the model's
-            // own). That skin is shared between the two cheeks (see MdlRigger), so it is squeezed evenly, never folded)
-            float gap = Vector3.Dot(b.Origin - middle, outward) + inner;
-            float already = MathF.Max(0f, -Vector3.Dot(shift, outward));
-            float want = gap * (scale.X - Math.Clamp(CleftWidth, 0.1f, 5f));
-            if (gap > 1e-4f && want > already)
-                shift -= outward * (want - already);
-        }
         for (int i = 0; i < Side; i++)
         {
             var p = pivot + (local[i] - pivot) * scale;
-            if (fillCleft)
-            {
-                float t = 1f - MdlRigger.SmoothStep(Math.Clamp((local[i].X - inner) / ((outer - inner) * 0.75f), 0f, 1f));
-                p.Z += (crest - local[i].Z) * (scale.Z - 1f) * t * CleftFill;
-            }
             b.Target[i] = b.Origin + outward * p.X + up * p.Y + forward * p.Z + shift;
         }
     }
