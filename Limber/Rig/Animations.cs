@@ -1,4 +1,4 @@
-using System;
+﻿using System;
 using System.Collections.Generic;
 using System.Linq;
 using FFXIVClientStructs.FFXIV.Client.Game.Character;
@@ -513,6 +513,8 @@ public static unsafe class Animations
             ClearRace(address, index);
             return Play(address, index, id);
         }
+        // (a race it wasn't playing as: the character is drawn again below, so nothing it loaded as its own race is used)
+        bool newRace = RaceOf(address) != raceBody;
         string problem = SetDataPath(address, index, raceBody);
         if(problem.Length > 0)
             return problem;
@@ -526,10 +528,20 @@ public static unsafe class Animations
             string swapped = SwapResident(address, index, own, raceBody);
             if(swapped.Length > 0)
                 return swapped;
-            Appearance.RedrawNative(index);
+            RedrawForRace(index);
             Restarts.RemoveAll(r => r.Address == address);
             Restarts.Add(new Pending { Address = address, Index = index, Id = id, Frames = 45, Frozen = false, Speed = 1f });
             return $"Playing {key} as {name} (a base animation: redrawn to load that race's).";
+        }
+        // The game keeps an animation it has loaded for the character: one it played as its own race before came out
+        // as its own race's again, whatever race was chosen. So on a change of race the character is drawn again first
+        // (the mod manager's redraw: seen to do it where the game's own didn't), then the animation played.
+        if(newRace)
+        {
+            RedrawForRace(index);
+            Restarts.RemoveAll(r => r.Address == address);
+            Restarts.Add(new Pending { Address = address, Index = index, Id = id, Frames = 45, Frozen = false, Speed = 1f });
+            return $"Playing {key} as {name} (redrawn to load that race's).";
         }
         Play(address, index, id);
         return $"Playing {key} as {name}.";
@@ -571,6 +583,21 @@ public static unsafe class Animations
         catch(Exception e)
         {
             return "The mod manager isn't reachable: " + e.Message;
+        }
+    }
+
+    // Drawn again for another race's animations: through the mod manager (its redraw makes the game load the
+    // character's animations anew; the game's own take-out-and-put-back kept the ones it had), the game's way if it
+    // isn't there.
+    private static void RedrawForRace(ushort index)
+    {
+        try
+        {
+            Plugin.PluginInterface.GetIpcSubscriber<int, int, object?>("Penumbra.RedrawObject.V5").InvokeAction(index, 0);
+        }
+        catch
+        {
+            Appearance.RedrawNative(index);
         }
     }
 
