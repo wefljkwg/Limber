@@ -248,7 +248,7 @@ public static unsafe class LiveRigInstances
         if (model != 0 && command != 0)
         {
             var redirects = _redirects;
-            if (!redirects.TryGetValue(model, out _))
+            if (CaptureMissed > 0 && !redirects.TryGetValue(model, out _))
                 Missed(command, model);
             if (redirects.TryGetValue(model, out var swaps))
             {
@@ -262,7 +262,7 @@ public static unsafe class LiveRigInstances
                 }
             }
         }
-        else if (command != 0 && _redirects.Count > 0)
+        else if (CaptureMissed > 0 && command != 0 && _redirects.Count > 0)
             Missed(command, 0);
         _pushCommand!.Original(context, command);
     }

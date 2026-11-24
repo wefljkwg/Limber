@@ -2544,6 +2544,15 @@ public static unsafe class LiveRig
                 named++;
             }
         temp[WrapperBuffer / 8] = copy.Buffer;
+        // (and every place the vertex buffer is known to be kept in it, whatever is there this moment: while the shared
+        // one is being put back or found again, a place could hold some other buffer for a frame, and the copy's owner
+        // was drawn from that for a frame: a flash)
+        foreach (var holder in shared.Found.Holders)
+        {
+            long at = (holder - from) / 8;
+            if (holder >= from && at < WrapperSize / 8)
+                temp[at] = copy.Buffer;
+        }
         WrapperNamed = named;
         for (int i = 0; i < WrapperSize / 8; i++)
             if (((nint*)copy.Wrapper)[i] != temp[i])
