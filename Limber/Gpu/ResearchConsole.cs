@@ -690,6 +690,12 @@ public static unsafe class ResearchConsole
                 return false;
             }
             case "drawcap":
+                if (parts.Length > 2 && parts[1] == "passes")
+                {
+                    LiveRigInstances.AllPasses = parts[2] == "on";
+                    Out($"  all passes redirected: {LiveRigInstances.AllPasses}");
+                    return false;
+                }
                 lock (LiveRigInstances.Captured)
                 {
                     foreach (var capLine in LiveRigInstances.Captured)

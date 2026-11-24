@@ -29,6 +29,8 @@ public static unsafe class LiveRigInstances
     private static Hook<DrawMeshOtherDelegate>? _drawMeshOther;
     public static string OtherProblem { get; private set; } = "";
     public static long OtherCalls, OtherKnown;
+    /// <summary>The other passes of a model redirected to its copy too (off: only the first one found, as before).</summary>
+    public static volatile bool AllPasses;
 
     // (and a third, called between the two: the same again)
     private const string DrawMeshThirdSig = "E8 ?? ?? ?? ?? 41 8B 4E 40 C1 E9 09 F6 C1 01";
@@ -55,7 +57,7 @@ public static unsafe class LiveRigInstances
     private static nint Under(Hook<DrawMeshOtherDelegate> hook, nint renderer, nint payload, nint a2, nint a3, nint a4, nint a5)
     {
         var _drawMeshOther = hook;
-        if (_redirects.Count == 0 || payload == 0)
+        if (!AllPasses || _redirects.Count == 0 || payload == 0)
             return _drawMeshOther!.Original(renderer, payload, a2, a3, a4, a5);
         var before = _drawing;
         nint model = 0;
