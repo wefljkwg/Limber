@@ -709,7 +709,7 @@ public static unsafe class ResearchConsole
                 }
                 LiveRigInstances.Capture = 2;
                 LiveRigInstances.CaptureMissed = 4;
-                Out($"  missed: {LiveRigInstances.MissedNoModel} with no model, {LiveRigInstances.MissedOtherModel} under another model; seen {LiveRigInstances.Seen}, swapped {LiveRigInstances.Swapped}; second draw: {LiveRigInstances.OtherCalls} calls, {LiveRigInstances.OtherKnown} for models with copies, problem \"{LiveRigInstances.OtherProblem}\"; buffer-setting commands changed {LiveRigInstances.StatePatched}");
+                Out($"  missed: {LiveRigInstances.MissedNoModel} with no model, {LiveRigInstances.MissedOtherModel} under another model; seen {LiveRigInstances.Seen}, swapped {LiveRigInstances.Swapped}; second draw: {LiveRigInstances.OtherCalls} calls, {LiveRigInstances.OtherKnown} for models with copies, problem \"{LiveRigInstances.OtherProblem}\"; buffer-setting commands changed {LiveRigInstances.StatePatched}, late swaps {LiveRigInstances.LateSwapped}");
                 return false;
             case "flesh":
                 Out(LiveRig.DescribeFlesh());

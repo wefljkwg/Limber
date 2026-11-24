@@ -82,6 +82,7 @@ public static unsafe class LiveRigInstances
         }
         finally
         {
+            Retry();
             _drawing = before;
         }
     }
@@ -243,6 +244,7 @@ public static unsafe class LiveRigInstances
         }
         finally
         {
+            Retry();
             _drawing = before;
         }
     }
@@ -251,11 +253,48 @@ public static unsafe class LiveRigInstances
     // mesh is drawn by such a command and a draw that names no buffer of its own, instead of one draw that does.
     [ThreadStatic] private static nint _lastState;
     public static long StatePatched;
+    // A draw recorded with no buffer in it yet (the game fills that in after handing the command over, some frames):
+    // looked at again when the next command is recorded on this thread, and when its model's drawing is done.
+    [ThreadStatic] private static nint _pending;
+    [ThreadStatic] private static (nint Shared, nint Own)[]? _pendingSwaps;
+    public static long LateSwapped;
+
+    private static void Retry()
+    {
+        nint command = _pending;
+        if (command == 0)
+            return;
+        _pending = 0;
+        var swaps = _pendingSwaps;
+        if (swaps == null)
+            return;
+        try
+        {
+            for (int off = 8; off + 8 <= ScanBytes; off += 8)
+            {
+                nint value = *(nint*)(command + off);
+                if (value == 0)
+                    continue;
+                foreach (var (shared, own) in swaps)
+                    if (value == shared)
+                    {
+                        *(nint*)(command + off) = own;
+                        Interlocked.Increment(ref LateSwapped);
+                        Interlocked.Increment(ref _frameSwapped);
+                        return;
+                    }
+            }
+        }
+        catch
+        {
+        }
+    }
 
     private static void PushCommandDetour(nint context, nint command)
     {
         if (command != 0 && _redirects.Count > 0 && *(int*)command == 8)
             _lastState = command;
+        Retry();
         var model = _drawing;
         if (model != 0 && command != 0)
         {
@@ -408,6 +447,11 @@ public static unsafe class LiveRigInstances
         }
         if (did)
             Interlocked.Increment(ref _frameSwapped);
+        else if (((command & 0xFFF) + ScanBytes) <= 0x1000)
+        {
+            _pending = command;
+            _pendingSwaps = swaps;
+        }
         if (!did)
         {
             if (Capture > 0 && Interlocked.Decrement(ref Capture) >= 0)
