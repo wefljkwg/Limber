@@ -962,6 +962,7 @@ public static unsafe class ResearchConsole
         var b = new Dictionary<string, nint>();
         var manager = FFXIVClientStructs.FFXIV.Client.Graphics.Render.Manager.Instance();
         b["manager"] = (nint)manager;
+        b["game"] = System.Diagnostics.Process.GetCurrentProcess().MainModule!.BaseAddress;
         b["views"] = manager == null ? 0 : (nint)manager + 0x8;
         b["rtm"] = (nint)FFXIVClientStructs.FFXIV.Client.Graphics.Render.RenderTargetManager.Instance();
         var cm = FFXIVClientStructs.FFXIV.Client.Graphics.Scene.CameraManager.Instance();
