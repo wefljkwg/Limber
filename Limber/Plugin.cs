@@ -1850,6 +1850,16 @@ public sealed class Plugin : IDalamudPlugin
                 int made = _spawner.Spawn(src, false, look);
                 return made < 0 ? "  " + _spawner.LastError : $"  added #{made}";
             }
+            case "where":
+            {
+                // actor where INDEX BONE: where that bone is in the world now
+                var who = ObjectTable[int.Parse(a[1])];
+                if(who == null || !Limber.Core.ActorSkeleton.TryGet(who.Address, who.ObjectIndex, _bulgeCache, out var wsk))
+                    return "  not there";
+                if(!wsk.TryGetDrawnWorldFrame(a[2], _bulgeCache, out var wf))
+                    return "  no such bone";
+                return System.FormattableString.Invariant($"  {who.Name} {a[2]} at {wf.Position.X:0.000} {wf.Position.Y:0.000} {wf.Position.Z:0.000}; root {wsk.RootPosition.X:0.000} {wsk.RootPosition.Y:0.000} {wsk.RootPosition.Z:0.000}; address {who.Address:X}");
+            }
             case "board":
             {
                 // actor board X Y Z WIDTH HEIGHT DEPTH [YAW°]: a box collider standing in the world (cm for the size),
