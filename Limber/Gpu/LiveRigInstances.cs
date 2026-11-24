@@ -169,6 +169,30 @@ public static unsafe class LiveRigInstances
         _pushCommand!.Original(context, command);
     }
 
+    [System.Runtime.InteropServices.DllImport("kernel32.dll")]
+    private static extern ushort RtlCaptureStackBackTrace(uint skip, uint count, nint* trace, uint* hash);
+
+    // (research) who is recording this command: return addresses inside the game, as offsets in it
+    private static string Stack()
+    {
+        try
+        {
+            var module = System.Diagnostics.Process.GetCurrentProcess().MainModule!;
+            long lo = module.BaseAddress, hi = lo + module.ModuleMemorySize;
+            var frames = stackalloc nint[40];
+            int n = RtlCaptureStackBackTrace(0, 40, frames, null);
+            var sb = new System.Text.StringBuilder();
+            for (int i = 0; i < n; i++)
+                if (frames[i] >= lo && frames[i] < hi)
+                    sb.Append($"{frames[i] - lo:X} ");
+            return $"({n} frames) {sb}";
+        }
+        catch (Exception e)
+        {
+            return e.Message;
+        }
+    }
+
     private static void Missed(nint command, nint model)
     {
         try
@@ -186,7 +210,7 @@ public static unsafe class LiveRigInstances
                 Interlocked.Increment(ref MissedOtherModel);
             if (model == 0 && CaptureMissed > 0 && Interlocked.Decrement(ref CaptureMissed) >= 0)
             {
-                var sb = new System.Text.StringBuilder($"MISSED type {type}, no model:");
+                var sb = new System.Text.StringBuilder($"MISSED type {type}, no model, stack {Stack()}:");
                 for (int off = 0; off + 8 <= ScanBytes; off += 8)
                     sb.Append($" {off:X}={*(long*)(command + off):X}");
                 lock (Captured)
@@ -210,7 +234,7 @@ public static unsafe class LiveRigInstances
         Interlocked.Increment(ref _seen);
         if (Capture > 0 && Interlocked.Decrement(ref Capture) >= 0)
         {
-            var sb = new System.Text.StringBuilder($"type {type}, want {string.Join(" ", System.Linq.Enumerable.Select(swaps, s => $"{s.Shared:X}->{s.Own:X}"))}:");
+            var sb = new System.Text.StringBuilder($"stack {Stack()} type {type}, want {string.Join(" ", System.Linq.Enumerable.Select(swaps, s => $"{s.Shared:X}->{s.Own:X}"))}:");
             for (int off = 0; off + 8 <= bytes; off += 8)
                 sb.Append($" {off:X}={*(long*)(command + off):X}");
             lock (Captured)
