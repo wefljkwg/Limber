@@ -2060,17 +2060,24 @@ public sealed unsafe class SoftBody
                 for (int l = 0; l < layers; l++)
                     for (int r = 0; r < rows; r++)
                     {
-                        var p = b.Target[l * per + r * cols + (innerFirst ? 0 : cols - 1)];
-                        // (the same row and layer, on the middle of the body: where the two cheeks meet)
-                        var q = p - outward * Vector3.Dot(p - middle, outward);
+                        int at = l * per + r * cols + (innerFirst ? 0 : cols - 1);
+                        var p = b.Target[at];
+                        // (the outermost layer also stands for the skin past it: the box ends inside the cheek, and what
+                        // lies in the cleft between the cheeks' crests is further out than any of its points)
+                        var step = l == layers - 1 && layers > 1 ? p - b.Target[at - per] : Vector3.Zero;
                         float need = 0f;
+                        for (int e = 0; e < (l == layers - 1 && layers > 1 ? 4 : 1); e++)
+                        {
+                        var pe = p + step * (0.5f * e);
+                        // (the same row and layer, on the middle of the body: where the two cheeks meet)
+                        var q = pe - outward * Vector3.Dot(pe - middle, outward);
                         foreach (var prop in props)
                         {
                             if (!(prop.Bones || prop.Mesh) || Skip(prop))
                                 continue;
                             float radius = prop.Radius + ButtPartMargin;
                             float dist = prop.Gap(q, out var core, out _);
-                            if (ButtPartWatch && dist < near) { near = dist; nearNote = FormattableString.Invariant($"nearest prop {dist * 100f:0.0} cm from the middle at {q.X:0.00} {q.Y:0.00} {q.Z:0.00} (prop core {core.X:0.00} {core.Y:0.00} {core.Z:0.00}, radius {prop.Radius * 100f:0.0} cm), inner point across {Vector3.Dot(p - middle, outward) * 100f:0.0} cm, outward {outward.X:0.00} {outward.Y:0.00} {outward.Z:0.00}"); }
+                            if (ButtPartWatch && dist < near) { near = dist; nearNote = FormattableString.Invariant($"nearest prop {dist * 100f:0.0} cm from the middle at {q.X:0.00} {q.Y:0.00} {q.Z:0.00} (prop core {core.X:0.00} {core.Y:0.00} {core.Z:0.00}, radius {prop.Radius * 100f:0.0} cm), inner point across {Vector3.Dot(p - middle, outward) * 100f:0.0} cm, layer step {step.Length() * 100f:0.0} cm"); }
                             if (!(dist < radius))
                                 continue;
                             // How far the prop reaches onto this cheek's side there.
@@ -2082,6 +2089,7 @@ public sealed unsafe class SoftBody
                                 reach = MathF.Max(reach, radius - dist);
                             if (float.IsFinite(reach))
                                 need = MathF.Max(need, reach);
+                        }
                         }
                         need = Math.Clamp(need, 0f, ButtPartMax);
                         want[l * rows + r] = need;
