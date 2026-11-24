@@ -1364,7 +1364,7 @@ public static unsafe class LiveRig
         // for them here; a part it wasn't rigged for (the belly, on a copy rigged before there was one) still goes on.
         var have = skins.SelectMany(k => k.Bones).Where(RigParts.IsRigBone).ToHashSet(StringComparer.Ordinal);
         var todo = have.Count == 0 ? sides
-            : sides.Where(sd => sd.PartKey == RigParts.Butt.Key || RigParts.All.FirstOrDefault(p => p.Key == sd.PartKey) is not { } part || !have.Any(part.IsMine)).ToList(); // (the butt always: a rigged copy has its cheeks on the boxes but not the skin deep between them, see MdlRigger's cleft)
+            : sides.Where(sd => RigParts.All.FirstOrDefault(p => p.Key == sd.PartKey) is not { } part || !have.Any(part.IsMine)).ToList();
         List<MdlRigger.MeshSkin>? onLattice = null;
         if (todo.Count > 0)
         {
@@ -1781,7 +1781,7 @@ public static unsafe class LiveRig
         var skins = MdlRigger.Skin(data, 0);
         var have = skins.SelectMany(k => k.Bones).Where(RigParts.IsRigBone).ToHashSet(StringComparer.Ordinal);
         var todo = have.Count == 0 ? sides
-            : sides.Where(sd => sd.PartKey == RigParts.Butt.Key || RigParts.All.FirstOrDefault(p => p.Key == sd.PartKey) is not { } part || !have.Any(part.IsMine)).ToList(); // (the butt always: a rigged copy has its cheeks on the boxes but not the skin deep between them, see MdlRigger's cleft)
+            : sides.Where(sd => RigParts.All.FirstOrDefault(p => p.Key == sd.PartKey) is not { } part || !have.Any(part.IsMine)).ToList();
         if (todo.Count == 0)
             return skins;
         var key = file + "|" + data.Length + "|" + sidesKey + "|" + string.Join(",", todo.Select(sd => sd.PartKey).Distinct());
