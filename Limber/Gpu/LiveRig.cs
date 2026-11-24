@@ -2508,6 +2508,30 @@ public static unsafe class LiveRig
         public required int Slot;
         public bool BaseWritten;
         public Snapshot? Written;
+        // Its own copy of the game's buffer object (what a draw command names; the vertex buffer itself is a field of it).
+        public nint Wrapper;
+    }
+
+    // The game's buffer object: a draw command holds a pointer to it, and it holds the vertex buffer at this offset
+    // (what LiveMesh finds as the "holder"). Its size: they lie this far apart in a model.
+    private const int WrapperBuffer = 0x40, WrapperSize = 0x68;
+    private static readonly List<(nint Memory, long When)> WrappersToFree = new();
+
+    // The copy's buffer object kept the same as the shared one, but for the vertex buffer (its own).
+    private static bool RefreshWrapper(Copy copy, Target shared)
+    {
+        nint from = shared.Found.Holder - WrapperBuffer;
+        if (shared.Found.Holder == 0 || !LiveMesh.IsReadable(from, WrapperSize))
+            return false;
+        if (copy.Wrapper == 0)
+        {
+            copy.Wrapper = (nint)System.Runtime.InteropServices.NativeMemory.AllocZeroed(WrapperSize + 0x18);
+            *(nint*)(copy.Wrapper + WrapperBuffer) = copy.Buffer;
+        }
+        Buffer.MemoryCopy((void*)from, (void*)copy.Wrapper, WrapperBuffer, WrapperBuffer);
+        Buffer.MemoryCopy((void*)(from + WrapperBuffer + 8), (void*)(copy.Wrapper + WrapperBuffer + 8), WrapperSize - WrapperBuffer - 8, WrapperSize - WrapperBuffer - 8);
+        *(nint*)(copy.Wrapper + WrapperBuffer) = copy.Buffer;
+        return true;
     }
 
     private static readonly Dictionary<(string File, nint Owner), Copy> Copies = new();
@@ -2600,8 +2624,17 @@ public static unsafe class LiveRig
         // that changes).
         long redirectKey = 17;
         foreach (var copy in Copies.Values)
+            if (copy.BaseWritten && Targets.TryGetValue(copy.File, out var sharedNow))
+                RefreshWrapper(copy, sharedNow);
+        for (int i = WrappersToFree.Count - 1; i >= 0; i--)
+            if (now - WrappersToFree[i].When > 2000)
+            {
+                System.Runtime.InteropServices.NativeMemory.Free((void*)WrappersToFree[i].Memory);
+                WrappersToFree.RemoveAt(i);
+            }
+        foreach (var copy in Copies.Values)
             if (copy.BaseWritten && Targets.TryGetValue(copy.File, out var shared))
-                redirectKey = redirectKey * 31 + ((long)copy.RenderModel ^ ((long)(shared.Replacement != 0 ? shared.Replacement : shared.Found.Buffer) << 1) ^ ((long)copy.Buffer << 2));
+                redirectKey = redirectKey * 31 + (long)copy.Wrapper * 7 + (long)shared.Found.Holder * 3 + ((long)copy.RenderModel ^ ((long)(shared.Replacement != 0 ? shared.Replacement : shared.Found.Buffer) << 1) ^ ((long)copy.Buffer << 2));
         if (redirectKey != _redirectKey)
         {
             _redirectKey = redirectKey;
@@ -2612,6 +2645,16 @@ public static unsafe class LiveRig
                     continue;
                 var from = shared.Replacement != 0 ? shared.Replacement : shared.Found.Buffer;
                 Add(redirects, copy.RenderModel, (from, copy.Buffer));
+                // (the game's draw commands name the buffer object, not the vertex buffer: its copy of that object instead.
+                // With only the vertex buffer looked for, nothing was ever redirected, and everyone wearing the same
+                // model was drawn with the first character's skin: one's wobble and dents showed on all of them.)
+                if (copy.Wrapper != 0)
+                {
+                    Add(redirects, copy.RenderModel, (shared.Found.Holder - WrapperBuffer, copy.Wrapper));
+                    foreach (var holder in shared.Found.Holders)
+                        if (holder != 0 && holder != shared.Found.Holder)
+                            Add(redirects, copy.RenderModel, (holder - WrapperBuffer, copy.Wrapper));
+                }
             }
             LiveRigInstances.Set(redirects);
         }
@@ -2697,6 +2740,8 @@ public static unsafe class LiveRig
         LiveRigInstances.Set(redirects);
         _redirectKey = 0;
         ToFree.Add((copy.Buffer, Environment.TickCount64));
+        if (copy.Wrapper != 0)
+            WrappersToFree.Add((copy.Wrapper, Environment.TickCount64));
     }
 
     // Model searches running on worker threads, by file (and the character each was started for).
