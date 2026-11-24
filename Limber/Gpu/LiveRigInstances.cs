@@ -314,7 +314,7 @@ public static unsafe class LiveRigInstances
                 return;
             // (any kind of command, the buffer object anywhere in it)
             bool any = false;
-            int bytes = ScanBytes;
+            int bytes = 0x200;
             if (((command & 0xFFF) + bytes) > 0x1000)
                 bytes = (int)(0x1000 - (command & 0xFFF));
             for (int off = 8; off + 8 <= bytes && !any; off += 8)
@@ -328,8 +328,9 @@ public static unsafe class LiveRigInstances
             if (model == 0 && CaptureMissed > 0 && Interlocked.Decrement(ref CaptureMissed) >= 0)
             {
                 var sb = new System.Text.StringBuilder($"MISSED type {type}, no model, stack {Stack()}:");
-                for (int off = 0; off + 8 <= ScanBytes; off += 8)
-                    sb.Append($" {off:X}={*(long*)(command + off):X}");
+                for (int off = 0; off + 8 <= bytes; off += 8)
+                    if (off < 0x28 || all.Contains(*(nint*)(command + off)))
+                        sb.Append($" {off:X}={*(long*)(command + off):X}");
                 lock (Captured)
                     Captured.Add(sb.ToString());
             }
