@@ -2013,7 +2013,7 @@ public sealed unsafe class SoftBody
     public static float CleftFill = 0f;
 
     /// <summary>How wide the butt's cleft is, grown: times the model's own width (1 as modelled, whatever the size).</summary>
-    public static float CleftWidth = 1f;
+    public static float CleftWidth = 5f; // (5: never narrowed. On a rigged copy the cheeks' own skin isn't shared across the middle, so moved in they went through each other: a ridge down the cleft)
 
     /// <summary>
     /// Scale one grid in its own frame (across, up, forward, taken from the grid as it sits on the body now, so it

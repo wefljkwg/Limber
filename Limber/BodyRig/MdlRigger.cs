@@ -284,7 +284,7 @@ public static class MdlRigger
                     float CleftTake(Vector3 position, Vector3 c)
                     {
                         float across = (position.X - cleftMid) * cleftSign;
-                        float take = across < -cleftHalf * 0.05f ? 0f : 1f - SmoothStep(Math.Clamp((across / cleftHalf - 0.5f) / 0.5f, 0f, 1f));
+                        float take = across < -cleftHalf * 0.002f ? 0f : 1f - SmoothStep(Math.Clamp((across / cleftHalf - 0.5f) / 0.5f, 0f, 1f));
                         take *= SmoothStep(Math.Clamp((c.Y + 0.5f) / (CleftTop + 0.5f), 0f, 1f)) * SmoothStep(Math.Clamp((side.Rows - 1 - c.Y) / CleftBottom, 0f, 1f));
                         return take * SmoothStep(Math.Clamp((c.Z + 1.5f) / 0.5f, 0f, 1f));
                     }
