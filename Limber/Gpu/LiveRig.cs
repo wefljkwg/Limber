@@ -2518,6 +2518,7 @@ public static unsafe class LiveRig
     private static readonly List<(nint Memory, long When)> WrappersToFree = new();
     /// <summary>(research) How many places in the last buffer object looked at named the shared buffer.</summary>
     public static int WrapperNamed;
+    private static long _lastFrameSeen, _lastFrameSwapped;
     // (research) what happened to the copies and their redirects, with the time
     private static readonly List<string> Events = new();
     private static void Note(string what)
@@ -2525,7 +2526,7 @@ public static unsafe class LiveRig
         lock (Events)
         {
             Events.Add($"{DateTime.Now:HH:mm:ss.fff} {what}");
-            if (Events.Count > 60)
+            if (Events.Count > 400)
                 Events.RemoveAt(0);
         }
     }
@@ -2674,6 +2675,15 @@ public static unsafe class LiveRig
         // Which draws go where: each copy's model, from the buffer everyone shares to its own (handed over only when
         // that changes).
         long redirectKey = 17;
+        {
+            var (fs, fw) = LiveRigInstances.EndFrame();
+            if (Copies.Count > 0 && (fs != _lastFrameSeen || fw != _lastFrameSwapped))
+            {
+                Note($"frame: {fs} draws under copies, {fw} swapped (last frame {_lastFrameSeen}, {_lastFrameSwapped})");
+                _lastFrameSeen = fs;
+                _lastFrameSwapped = fw;
+            }
+        }
         foreach (var copy in Copies.Values)
             if (copy.BaseWritten && Targets.TryGetValue(copy.File, out var sharedNow))
                 RefreshWrapper(copy, sharedNow);

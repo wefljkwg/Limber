@@ -29,6 +29,9 @@ public static unsafe class LiveRigInstances
     private static Hook<DrawMeshOtherDelegate>? _drawMeshOther;
     public static string OtherProblem { get; private set; } = "";
     public static long OtherCalls, OtherKnown;
+    // (research) this frame's commands under models with copies: looked at, and with the buffer swapped
+    private static long _frameSeen, _frameSwapped;
+    public static (long Seen, long Swapped) EndFrame() => (Interlocked.Exchange(ref _frameSeen, 0), Interlocked.Exchange(ref _frameSwapped, 0));
     /// <summary>The other passes of a model redirected to its copy too (off: only the first one found, as before).</summary>
     public static volatile bool AllPasses;
 
@@ -356,6 +359,7 @@ public static unsafe class LiveRigInstances
         if (((command & 0xFFF) + bytes) > 0x1000 && !LiveMesh.IsReadable(command, bytes))
             bytes = (int)(0x1000 - (command & 0xFFF));
         Interlocked.Increment(ref _seen);
+        Interlocked.Increment(ref _frameSeen);
         bool did = false;
         for (int off = 8; off + 8 <= bytes; off += 8)
         {
@@ -371,6 +375,8 @@ public static unsafe class LiveRigInstances
                     break;
                 }
         }
+        if (did)
+            Interlocked.Increment(ref _frameSwapped);
         if (!did)
         {
             if (Capture > 0 && Interlocked.Decrement(ref Capture) >= 0)
