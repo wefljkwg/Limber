@@ -29,6 +29,7 @@ public static unsafe partial class LiveSoftBody
     /// <summary>The soft body's inner constants, changeable while the game runs (research console: "tune").</summary>
     public static class FleshTune
     {
+        public static float BodyCarry = 1f;         // the share of the body's own movement the flesh goes with at once (1: all of it; less, and it lags behind fast movement by more than it can catch up)
         public static float MaxMove = 0.006f;       // m a 60 fps frame: the furthest a particle touching nothing moves
         public static float NoBounceSpeed = 0.2f;   // m/s: no bounce back off a collider below this
         public static float MaxSpeed = 2.5f;        // m/s

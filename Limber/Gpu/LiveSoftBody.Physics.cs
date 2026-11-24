@@ -824,8 +824,17 @@ public static unsafe partial class LiveSoftBody
             for (int step = 0; step < steps; step++)
             {
                 float frac = (step + 1) / (float)steps;
+                // The flesh goes with the body: what the body moved each bit of it this substep, it moves at once, and
+                // only then gives, wobbles and is pressed, measured from there. (It used to chase the body from where it
+                // was, at the few millimetres a frame loose flesh may move: in fast movement (a jump, a dance, the
+                // character moved or turned quickly) it fell tens of centimetres behind, the skin tore away from the
+                // body round the breast, and at 35 cm it was taken for blown up and snapped back.)
+                float carryShare = Math.Clamp(FleshTune.BodyCarry, 0f, 1f) / steps;
                 for (int i = 0; i < _n; i++)
+                {
+                    _x[i] += (_targetEnd[i] - _targetStart[i]) * carryShare;
                     _target[i] = Vector3.Lerp(_targetStart[i], _targetEnd[i], frac);
+                }
                 Array.Copy(_x, _before, _n);
                 Array.Clear(_touch);
                 Array.Clear(_hitDepth);
