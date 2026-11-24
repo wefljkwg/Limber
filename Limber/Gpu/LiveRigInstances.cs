@@ -354,14 +354,7 @@ public static unsafe class LiveRigInstances
         if (((command & 0xFFF) + bytes) > 0x1000 && !LiveMesh.IsReadable(command, bytes))
             bytes = (int)(0x1000 - (command & 0xFFF));
         Interlocked.Increment(ref _seen);
-        if (Capture > 0 && Interlocked.Decrement(ref Capture) >= 0)
-        {
-            var sb = new System.Text.StringBuilder($"stack {Stack()} type {type}, want {string.Join(" ", System.Linq.Enumerable.Select(swaps, s => $"{s.Shared:X}->{s.Own:X}"))}:");
-            for (int off = 0; off + 8 <= bytes; off += 8)
-                sb.Append($" {off:X}={*(long*)(command + off):X}");
-            lock (Captured)
-                Captured.Add(sb.ToString());
-        }
+        bool did = false;
         for (int off = 8; off + 8 <= bytes; off += 8)
         {
             nint value = *(nint*)(command + off);
@@ -372,9 +365,22 @@ public static unsafe class LiveRigInstances
                 {
                     *(nint*)(command + off) = own;
                     Interlocked.Increment(ref _swapped);
+                    did = true;
                     break;
                 }
         }
+        if (!did)
+        {
+            if (Capture > 0 && Interlocked.Decrement(ref Capture) >= 0)
+            {
+                var sb = new System.Text.StringBuilder($"stack {Stack()} type {type}, want {string.Join(" ", System.Linq.Enumerable.Select(swaps, s => $"{s.Shared:X}->{s.Own:X}"))}:");
+                for (int off = 0; off + 8 <= bytes; off += 8)
+                    sb.Append($" {off:X}={*(long*)(command + off):X}");
+                lock (Captured)
+                    Captured.Add(sb.ToString());
+            }
+        }
+
     }
 
     public static void Dispose()
