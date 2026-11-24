@@ -179,13 +179,26 @@ public static unsafe class LiveRigInstances
         {
             var module = System.Diagnostics.Process.GetCurrentProcess().MainModule!;
             long lo = module.BaseAddress, hi = lo + module.ModuleMemorySize;
-            var frames = stackalloc nint[40];
-            int n = RtlCaptureStackBackTrace(0, 40, frames, null);
+            nint local = 0;
+            nint* sp = &local;
             var sb = new System.Text.StringBuilder();
-            for (int i = 0; i < n; i++)
-                if (frames[i] >= lo && frames[i] < hi)
-                    sb.Append($"{frames[i] - lo:X} ");
-            return $"({n} frames) {sb}";
+            int found = 0;
+            for (int i = 0; i < 0x600 && found < 14; i++)
+            {
+                if (((nint)(sp + i) & 0xFFF) == 0 && !LiveMesh.IsReadable((nint)(sp + i), 0x1000))
+                    break;
+                long v = sp[i];
+                if (v < lo + 0x1000 || v >= hi)
+                    continue;
+                byte* c = (byte*)v;
+                // (a return address: what's before it is a call)
+                if (c[-5] == 0xE8 || (c[-6] == 0xFF && c[-5] == 0x15) || (c[-2] == 0xFF && (c[-1] & 0xF8) == 0xD0) || (c[-3] == 0xFF && (c[-2] & 0xC0) == 0x40) || (c[-6] == 0xFF && (c[-5] & 0xC0) == 0x80))
+                {
+                    sb.Append($"{v - lo:X} ");
+                    found++;
+                }
+            }
+            return sb.ToString();
         }
         catch (Exception e)
         {
