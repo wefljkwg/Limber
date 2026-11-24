@@ -1,4 +1,4 @@
-using System;
+﻿using System;
 using Dalamud.Hooking;
 using NativeCharacter = FFXIVClientStructs.FFXIV.Client.Game.Character.Character;
 using CharacterBase = FFXIVClientStructs.FFXIV.Client.Graphics.Scene.CharacterBase;
@@ -16,7 +16,10 @@ public static unsafe class PlayerLook
     private delegate nint CreateDelegate(uint modelCharaId, nint customize, nint equipment, byte unk);
 
     private static Hook<CreateDelegate>? _create;
-    private static byte[]? _wanted;     // the look's 26 customize values, while it's on your character
+    // The look's 26 customize values for each character it was put on (by its place in the game's list: 0 is you, the
+    // rest are the others a look was put on here, Limber's own actors mostly: they're copies of a player, so the game
+    // builds them the same way and an important NPC's face came out as an ordinary one), while they still have it.
+    private static readonly System.Collections.Concurrent.ConcurrentDictionary<ushort, byte[]> _wantedBy = new();
     private static bool _logged;
 
     /// <summary>Hooks the game's "make a character model" (once).</summary>
@@ -39,9 +42,15 @@ public static unsafe class PlayerLook
     }
 
     /// <summary>A look was just put on your own character (its customize as it now is): kept for its next builds.</summary>
-    public static void Wanted(byte[] customize)
+    public static void Wanted(byte[] customize) => Wanted(0, customize);
+
+    /// <summary>The same for any character a look was put on (its place in the game's list).</summary>
+    public static void Wanted(ushort index, byte[] customize)
     {
-        _wanted = customize.Length >= 26 ? (byte[])customize.Clone() : null;
+        if(customize.Length >= 26)
+            _wantedBy[index] = (byte[])customize.Clone();
+        else
+            _wantedBy.TryRemove(index, out _);
         _logged = false;
     }
 
@@ -49,8 +58,15 @@ public static unsafe class PlayerLook
     {
         try
         {
-            var wanted = _wanted;
-            if(wanted != null && modelCharaId == 0 && customize != 0 && ForMe(customize, equipment, wanted))
+            byte[]? wanted = null;
+            if(modelCharaId == 0 && customize != 0 && !_wantedBy.IsEmpty)
+                foreach(var (index, w) in _wantedBy)
+                    if(ForMe(index, customize, equipment, w))
+                    {
+                        wanted = w;
+                        break;
+                    }
+            if(wanted != null)
             {
                 var data = (byte*)customize;
                 bool differs = false;
@@ -81,17 +97,20 @@ public static unsafe class PlayerLook
     }
 
     // The model being made is your own character's, and your character still has the look Limber put on.
-    private static bool ForMe(nint customize, nint equipment, byte[] wanted)
+    private static bool ForMe(ushort index, nint customize, nint equipment, byte[] wanted)
     {
-        var me = (NativeCharacter*)Limber.Core.ActorSkeleton.GetObject(0);
+        var me = (NativeCharacter*)Limber.Core.ActorSkeleton.GetObject(index);
         if(me == null)
+        {
+            _wantedBy.TryRemove(index, out _);
             return false;
+        }
         var own = (byte*)&me->DrawData.CustomizeData;
         // (still the look: changed some other way since, e.g. at the aesthetician, it's forgotten)
         for(int i = 0; i < 26; i++)
             if(own[i] != wanted[i])
             {
-                _wanted = null;
+                _wantedBy.TryRemove(index, out _);
                 return false;
             }
         // Your character's model: what's passed comes from your character (its own data, or a copy of it next to it).
@@ -121,6 +140,6 @@ public static unsafe class PlayerLook
         _create?.Disable();
         _create?.Dispose();
         _create = null;
-        _wanted = null;
+        _wantedBy.Clear();
     }
 }

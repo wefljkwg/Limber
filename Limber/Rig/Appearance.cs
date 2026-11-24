@@ -143,13 +143,14 @@ public static unsafe class Appearance
                 redraw = true; // (weapons go on reliably with a redraw)
             }
         // (your own character: its model built with the look's own values, NPC-only ones included; see PlayerLook)
-        if(index == 0 && customize && look.Customize.Length >= 26)
+        // (and anyone else a look is put on here, Limber's own actors above all: copies of a player, built the same way)
+        if(customize && look.Customize.Length >= 26)
         {
             var now = new byte[26];
             var own = (byte*)&c->DrawData.CustomizeData;
             for(int i = 0; i < 26; i++)
                 now[i] = own[i];
-            PlayerLook.Wanted(now);
+            PlayerLook.Wanted(index, now);
         }
         if(redraw)
             Redraw(index);
@@ -282,6 +283,8 @@ public static unsafe class Appearance
         if(look.Weapons.Length >= 2)
             for(int w = 0; w < 2; w++)
                 c->DrawData.Weapon((WeaponSlot)w).ModelId = new WeaponModelId { Value = look.Weapons[w] };
+        // (built with the look's own face, hair and eyes: see PlayerLook)
+        PlayerLook.Wanted(c->GameObject.ObjectIndex, (byte[])look.Customize.Clone());
         return true;
     }
 
