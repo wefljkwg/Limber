@@ -2518,6 +2518,22 @@ public static unsafe class LiveRig
     private static readonly List<(nint Memory, long When)> WrappersToFree = new();
     /// <summary>(research) How many places in the last buffer object looked at named the shared buffer.</summary>
     public static int WrapperNamed;
+    // (research) what happened to the copies and their redirects, with the time
+    private static readonly List<string> Events = new();
+    private static void Note(string what)
+    {
+        lock (Events)
+        {
+            Events.Add($"{DateTime.Now:HH:mm:ss.fff} {what}");
+            if (Events.Count > 60)
+                Events.RemoveAt(0);
+        }
+    }
+    public static string DescribeEvents()
+    {
+        lock (Events)
+            return string.Join("\n  ", Events);
+    }
 
     // The copy's buffer object kept the same as the shared one, but for the vertex buffer (its own).
     private static bool RefreshWrapper(Copy copy, Target shared)
@@ -2556,7 +2572,10 @@ public static unsafe class LiveRig
         WrapperNamed = named;
         for (int i = 0; i < WrapperSize / 8; i++)
             if (((nint*)copy.Wrapper)[i] != temp[i])
+            {
+                Note($"object of {System.IO.Path.GetFileName(copy.File)} +{i * 8:X}: {((nint*)copy.Wrapper)[i]:X} -> {temp[i]:X}");
                 ((nint*)copy.Wrapper)[i] = temp[i];
+            }
         return true;
     }
 
@@ -2600,6 +2619,7 @@ public static unsafe class LiveRig
                             continue;
                         NextCopy[key] = now + 3000;
                         copy = MakeCopy(file, person.Address, model, shared);
+                        Note($"copy of {System.IO.Path.GetFileName(file)} {(copy == null ? "not made" : "made")}");
                         if (copy == null)
                             continue;
                         Copies[key] = copy;
@@ -2607,6 +2627,7 @@ public static unsafe class LiveRig
                     // Its model still there and still this file (else let go of, made again later).
                     if (!StillWears(copy))
                     {
+                        Note($"copy of {System.IO.Path.GetFileName(file)} no longer worn");
                         DropCopy(key);
                         continue;
                     }
@@ -2617,6 +2638,7 @@ public static unsafe class LiveRig
                             DropCopy(key);
                             continue;
                         }
+                        Note($"copy of {System.IO.Path.GetFileName(file)}: new plan");
                         copy.Model = model;
                         copy.BaseWritten = false;
                     }
@@ -2644,7 +2666,10 @@ public static unsafe class LiveRig
             }
         foreach (var key in Copies.Keys.ToList())
             if (!wanted.Contains(key))
+            {
+                Note($"copy of {System.IO.Path.GetFileName(key.File)} not wanted (separate {separate}, others {others.Count})");
                 DropCopy(key);
+            }
 
         // Which draws go where: each copy's model, from the buffer everyone shares to its own (handed over only when
         // that changes).
@@ -2663,6 +2688,7 @@ public static unsafe class LiveRig
                 redirectKey = redirectKey * 31 + (long)copy.Wrapper * 7 + (long)shared.Found.Holder * 3 + ((long)copy.RenderModel ^ ((long)(shared.Replacement != 0 ? shared.Replacement : shared.Found.Buffer) << 1) ^ ((long)copy.Buffer << 2));
         if (redirectKey != _redirectKey)
         {
+            Note("redirects set again");
             _redirectKey = redirectKey;
             var redirects = new Dictionary<nint, (nint Shared, nint Own)[]>();
             foreach (var copy in Copies.Values)

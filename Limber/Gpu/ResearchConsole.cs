@@ -690,6 +690,11 @@ public static unsafe class ResearchConsole
                 return false;
             }
             case "drawcap":
+                if (parts.Length > 1 && parts[1] == "events")
+                {
+                    Out("  " + LiveRig.DescribeEvents());
+                    return false;
+                }
                 if (parts.Length > 2 && parts[1] == "passes")
                 {
                     LiveRigInstances.AllPasses = parts[2] == "on";
