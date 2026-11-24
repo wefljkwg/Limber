@@ -695,7 +695,9 @@ public static unsafe class ResearchConsole
                     Limber.BodyRig.SoftBody.ButtPartOn = parts[1] == "on";
                 if (parts.Length > 2 && parts[1] == "max" && float.TryParse(parts[2], System.Globalization.NumberStyles.Float, System.Globalization.CultureInfo.InvariantCulture, out var partMax))
                     Limber.BodyRig.SoftBody.ButtPartMax = Math.Clamp(partMax, 0f, 0.3f);
-                Out($"  cheeks part: {(Limber.BodyRig.SoftBody.ButtPartOn ? "on" : "off")}, at most {Limber.BodyRig.SoftBody.ButtPartMax * 100f:0.0} cm, parted now by {Limber.BodyRig.SoftBody.ButtPartSeen * 100f:0.00} cm");
+                Out($"  cheeks part: {(Limber.BodyRig.SoftBody.ButtPartOn ? "on" : "off")}, at most {Limber.BodyRig.SoftBody.ButtPartMax * 100f:0.0} cm, parted by up to {Limber.BodyRig.SoftBody.ButtPartSeen * 100f:0.00} cm since last asked, {Limber.BodyRig.SoftBody.ButtPartProps} prop(s) looked at");
+                Limber.BodyRig.SoftBody.ButtPartSeen = 0f;
+                Limber.BodyRig.SoftBody.ButtPartProps = 0;
                 return false;
             case "drawcap":
                 if (parts.Length > 1 && parts[1] == "events")

@@ -2024,6 +2024,7 @@ public sealed unsafe class SoftBody
     public static float ButtPartMax = 0.09f, ButtPartMargin = 0.004f;
     /// <summary>Most the research console saw a cheek parted by, last frame (m).</summary>
     public static float ButtPartSeen;
+    public static int ButtPartProps;
 
     /// <summary>
     /// The butt's cheeks parted by what's between them. A prop only dented the skin where it touched: a shaft laid in the
@@ -2102,7 +2103,8 @@ public sealed unsafe class SoftBody
                     }
                 }
         }
-        ButtPartSeen = seen;
+        ButtPartSeen = MathF.Max(ButtPartSeen, seen);
+        ButtPartProps = Math.Max(ButtPartProps, props?.Length ?? -1);
     }
 
     /// <summary>How close to the middle of the body (m) a butt cheek's box starts being held back from it.</summary>
