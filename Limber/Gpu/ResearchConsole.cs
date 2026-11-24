@@ -692,7 +692,9 @@ public static unsafe class ResearchConsole
             case "cleft":
                 if (parts.Length > 1 && float.TryParse(parts[1], System.Globalization.NumberStyles.Float, System.Globalization.CultureInfo.InvariantCulture, out var cleftFill))
                     Limber.BodyRig.SoftBody.CleftFill = Math.Clamp(cleftFill, 0f, 1.5f);
-                Out("  cleft fill " + Limber.BodyRig.SoftBody.CleftFill.ToString("0.00"));
+                if (parts.Length > 2 && float.TryParse(parts[2], System.Globalization.NumberStyles.Float, System.Globalization.CultureInfo.InvariantCulture, out var cleftClose))
+                    Limber.BodyRig.SoftBody.CleftClose = Math.Clamp(cleftClose, 0f, 2f);
+                Out("  cleft fill " + Limber.BodyRig.SoftBody.CleftFill.ToString("0.00") + ", close " + Limber.BodyRig.SoftBody.CleftClose.ToString("0.00"));
                 return false;
             case "drawcap":
                 if (parts.Length > 1 && parts[1] == "events")
