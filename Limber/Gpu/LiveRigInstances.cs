@@ -336,7 +336,8 @@ public static unsafe class LiveRigInstances
                 named = was;
         }
         _pushCommand!.Original(context, command);
-        if (named != 0)
+        // (not done: changing what the context remembers broke the drawing of the character the buffer is shared from)
+        if (named != 0 && ForgetOn)
             Forget(context, named);
     }
 
@@ -350,6 +351,7 @@ public static unsafe class LiveRigInstances
     private static readonly int[] RememberedAt = new int[8];
     private static int _rememberedCount, _lookedForRemembered;
     public static long Forgotten;
+    public static volatile bool ForgetOn;
     public static string RememberedOffsets => string.Join(" ", System.Linq.Enumerable.Select(System.Linq.Enumerable.Take(RememberedAt, _rememberedCount), o => o.ToString("X")));
 
     private static void Forget(nint context, nint named)
