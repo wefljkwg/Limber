@@ -59,6 +59,9 @@ public static class MdlRigger
     /// <summary>The same toward the box's bottom (rows up from its bottom face): none at the bottom face, so the skin between the legs under the cleft stays on the body (on the boxes it was drawn down into a point below the cheeks).</summary>
     public static float CleftBottom = 0.7f;
 
+    /// <summary>How much fuller a rigged copy's cheeks are put on their boxes (0 as the model's own weights have them).</summary>
+    public static float CheekFill = 1f;
+
     /// <summary>
     /// How much of a vertex a region part takes (0..1), from where it is in the box (box units, not clamped: column,
     /// row, layer): a smooth oval over the front, full in the middle of the belly, fading out toward the box's top,
@@ -497,6 +500,18 @@ public static class MdlRigger
                         if (cleft)
                         {
                             float take = CleftTake(position, c);
+                            // (and the cheek itself, fuller: the model's own butt weights peak at the middle of the cheek and
+                            // fall away all the way to its edge, so grown several times over only its middle came all the
+                            // way out: a cone with a point at its tip. Skin that's part on the box goes on it by that much
+                            // more again (half on: three quarters), still none where it had none, so there's no edge)
+                            if (side.CleftOnly && CheekFill > 0f)
+                            {
+                                float onBox = 0f;
+                                foreach (var (curBone, curW) in cur)
+                                    if (ownLattice.Contains(curBone))
+                                        onBox += curW;
+                                take = MathF.Max(take, Math.Clamp(onBox * CheekFill, 0f, 1f));
+                            }
                             if (take > 1e-3f)
                                 for (int o = 0; o < others.Count; o++)
                                 {
