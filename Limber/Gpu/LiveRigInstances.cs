@@ -325,12 +325,16 @@ public static unsafe class LiveRigInstances
                 Interlocked.Increment(ref MissedNoModel);
             else
                 Interlocked.Increment(ref MissedOtherModel);
-            if (model == 0 && CaptureMissed > 0 && Interlocked.Decrement(ref CaptureMissed) >= 0)
+            if (model == 0 && (type != 6 || *(nint*)(command + 0xB0) == 0 || !all.Contains(*(nint*)(command + 0xB0))) && CaptureMissed > 0 && Interlocked.Decrement(ref CaptureMissed) >= 0)
             {
                 var sb = new System.Text.StringBuilder($"MISSED type {type}, no model, stack {Stack()}:");
+                var models = _redirects;
                 for (int off = 0; off + 8 <= bytes; off += 8)
-                    if (off < 0x28 || all.Contains(*(nint*)(command + off)))
-                        sb.Append($" {off:X}={*(long*)(command + off):X}");
+                {
+                    nint v = *(nint*)(command + off);
+                    if (type == 6 && off >= 0x150 || off < 0x28 || all.Contains(v) || models.ContainsKey(v))
+                        sb.Append($" {off:X}={(long)v:X}{(models.ContainsKey(v) ? "(MODEL)" : all.Contains(v) ? "(OBJ)" : "")}");
+                }
                 lock (Captured)
                     Captured.Add(sb.ToString());
             }
