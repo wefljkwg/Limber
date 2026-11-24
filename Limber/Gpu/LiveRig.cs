@@ -2516,6 +2516,8 @@ public static unsafe class LiveRig
     // (what LiveMesh finds as the "holder"). Its size: they lie this far apart in a model.
     private const int WrapperBuffer = 0x40, WrapperSize = 0x68;
     private static readonly List<(nint Memory, long When)> WrappersToFree = new();
+    /// <summary>(research) How many places in the last buffer object looked at named the shared buffer.</summary>
+    public static int WrapperNamed;
 
     // The copy's buffer object kept the same as the shared one, but for the vertex buffer (its own).
     private static bool RefreshWrapper(Copy copy, Target shared)
@@ -2528,9 +2530,24 @@ public static unsafe class LiveRig
             copy.Wrapper = (nint)System.Runtime.InteropServices.NativeMemory.AllocZeroed(WrapperSize + 0x18);
             *(nint*)(copy.Wrapper + WrapperBuffer) = copy.Buffer;
         }
-        Buffer.MemoryCopy((void*)from, (void*)copy.Wrapper, WrapperBuffer, WrapperBuffer);
-        Buffer.MemoryCopy((void*)(from + WrapperBuffer + 8), (void*)(copy.Wrapper + WrapperBuffer + 8), WrapperSize - WrapperBuffer - 8, WrapperSize - WrapperBuffer - 8);
-        *(nint*)(copy.Wrapper + WrapperBuffer) = copy.Buffer;
+        // (every place in it that names the shared vertex buffer names the copy's instead: the object may hold it more
+        // than once. With only the one at the known offset changed, some frames were drawn from the shared buffer and
+        // some from the copy: the other character's shape and its own, flickering.)
+        nint replaced = shared.Replacement, found = shared.Found.Buffer;
+        var temp = stackalloc nint[WrapperSize / 8];
+        Buffer.MemoryCopy((void*)from, temp, WrapperSize, WrapperSize);
+        int named = 0;
+        for (int i = 0; i < WrapperSize / 8; i++)
+            if (temp[i] != 0 && (temp[i] == replaced || temp[i] == found))
+            {
+                temp[i] = copy.Buffer;
+                named++;
+            }
+        temp[WrapperBuffer / 8] = copy.Buffer;
+        WrapperNamed = named;
+        for (int i = 0; i < WrapperSize / 8; i++)
+            if (((nint*)copy.Wrapper)[i] != temp[i])
+                ((nint*)copy.Wrapper)[i] = temp[i];
         return true;
     }
 
@@ -2546,7 +2563,7 @@ public static unsafe class LiveRig
     {
         try
         {
-            return $"targets: {string.Join(", ", Targets.Select(t => $"{System.IO.Path.GetFileName(t.Key)}@{t.Value.Owner:X}"))}; copies: {string.Join(", ", Copies.Values.Select(c => $"{System.IO.Path.GetFileName(c.File)}@{c.Owner:X} written {c.BaseWritten}"))}; holders: {string.Join(", ", Targets.Select(t => $"{System.IO.Path.GetFileName(t.Key)} holder {t.Value.Found.Holder:X} buffer {t.Value.Found.Buffer:X} replacement {t.Value.Replacement:X}"))}";
+            return $"targets: {string.Join(", ", Targets.Select(t => $"{System.IO.Path.GetFileName(t.Key)}@{t.Value.Owner:X}"))}; copies: {string.Join(", ", Copies.Values.Select(c => $"{System.IO.Path.GetFileName(c.File)}@{c.Owner:X} written {c.BaseWritten}"))}; buffer named {WrapperNamed} time(s) in its object; holders: {string.Join(", ", Targets.Select(t => $"{System.IO.Path.GetFileName(t.Key)} holder {t.Value.Found.Holder:X} (of {t.Value.Found.Holders.Count}: {string.Join(" ", t.Value.Found.Holders.Select(h => h.ToString("X")))}) buffer {t.Value.Found.Buffer:X} replacement {t.Value.Replacement:X}"))}";
         }
         catch (Exception e)
         {
