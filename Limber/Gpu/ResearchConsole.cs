@@ -750,10 +750,13 @@ public static unsafe class ResearchConsole
                         Distance = parts.Length > 7 ? F(7) : nowShot.Distance, FoV = nowShot.FoV, Yaw = F(5) * Deg, Pitch = F(6) * Deg, Tilt = nowShot.Tilt,
                     });
                 }
-                if(what == "home" && _camHome != null)
+                if(what == "home")
                 {
+                    // (always lets go of the aim, saved view or not: after a reload there's none, and the camera stayed
+                    // held on the last test's point)
                     Limber.Rig.CameraControl.SetAim(null);
-                    Limber.Rig.CameraControl.Write(_camHome);
+                    if(_camHome != null)
+                        Limber.Rig.CameraControl.Write(_camHome);
                 }
                 else if(what == "view" && _camHome != null)
                 {
