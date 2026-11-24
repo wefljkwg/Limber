@@ -309,11 +309,17 @@ public static unsafe class LiveRigInstances
         try
         {
             int type = *(int*)command;
-            if (type is not (5 or 6 or 7))
-                return;
             var all = _sharedAll;
-            nint named = *(nint*)(command + 0xB0);
-            if (!all.Contains(named))
+            if (all.Count == 0)
+                return;
+            // (any kind of command, the buffer object anywhere in it)
+            bool any = false;
+            int bytes = ScanBytes;
+            if (((command & 0xFFF) + bytes) > 0x1000)
+                bytes = (int)(0x1000 - (command & 0xFFF));
+            for (int off = 8; off + 8 <= bytes && !any; off += 8)
+                any = all.Contains(*(nint*)(command + off));
+            if (!any)
                 return;
             if (model == 0)
                 Interlocked.Increment(ref MissedNoModel);
