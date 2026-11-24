@@ -1334,6 +1334,26 @@ public static unsafe class LiveRig
         public (string Bone, float Weight)[] Lattice(int i) => _lattice[i];
     }
 
+    // What's still to be put on the lattice in a model: every part it isn't weighted to already (all of them on a plain
+    // model; on the rig mod's copy only a part it wasn't rigged for, like the belly on a copy from before there was one).
+    // And the butt's cleft on a copy that has its butt: the cheeks are on their boxes there but not the skin deep between
+    // them (often its own mesh, on the hips alone), which stayed where it was while the cheeks grew: a gap.
+    private static List<MdlRigger.Side> Todo(List<MdlRigger.Side> sides, HashSet<string> have)
+    {
+        if (have.Count == 0)
+            return sides;
+        var todo = new List<MdlRigger.Side>();
+        foreach (var sd in sides)
+        {
+            bool mine = RigParts.All.FirstOrDefault(p => p.Key == sd.PartKey) is { } part && have.Any(part.IsMine);
+            if (!mine)
+                todo.Add(sd);
+            else if (sd.PartKey == RigParts.Butt.Key)
+                todo.Add(sd with { CleftOnly = true });
+        }
+        return todo;
+    }
+
     private static ModelPlan? MakeModel(string file, byte[] data, List<MdlRigger.Side> sides, string sidesKey,
         Action<Vector3, string[], byte[], float[], int, List<Limber.BodyShape.BodyShapeBuild.SculptTerm>>? sculpt,
         Func<Vector3, string[], byte[], float[], int, Vector3>? builtSculpt, Func<string, int> slotOf, byte[] idx, float[] w, ref int movingTotal, ref int shapedTotal,
@@ -1363,12 +1383,11 @@ public static unsafe class LiveRig
         // Already weighted onto Limber's lattice (the rig mod's copy): the skeleton moves those parts, nothing to do
         // for them here; a part it wasn't rigged for (the belly, on a copy rigged before there was one) still goes on.
         var have = skins.SelectMany(k => k.Bones).Where(RigParts.IsRigBone).ToHashSet(StringComparer.Ordinal);
-        var todo = have.Count == 0 ? sides
-            : sides.Where(sd => RigParts.All.FirstOrDefault(p => p.Key == sd.PartKey) is not { } part || !have.Any(part.IsMine)).ToList();
+        var todo = Todo(sides, have);
         List<MdlRigger.MeshSkin>? onLattice = null;
         if (todo.Count > 0)
         {
-            var key = file + "|" + data.Length + "|" + sidesKey + "|" + string.Join(",", todo.Select(sd => sd.PartKey).Distinct());
+            var key = file + "|" + data.Length + "|" + sidesKey + "|" + string.Join(",", todo.Select(sd => sd.PartKey + (sd.CleftOnly ? "-cleft" : "")).Distinct());
             if (RigCache.Count > 32)
                 RigCache.Clear();
             onLattice = RigCache.GetOrAdd(key, _ =>
@@ -1780,11 +1799,10 @@ public static unsafe class LiveRig
     {
         var skins = MdlRigger.Skin(data, 0);
         var have = skins.SelectMany(k => k.Bones).Where(RigParts.IsRigBone).ToHashSet(StringComparer.Ordinal);
-        var todo = have.Count == 0 ? sides
-            : sides.Where(sd => RigParts.All.FirstOrDefault(p => p.Key == sd.PartKey) is not { } part || !have.Any(part.IsMine)).ToList();
+        var todo = Todo(sides, have);
         if (todo.Count == 0)
             return skins;
-        var key = file + "|" + data.Length + "|" + sidesKey + "|" + string.Join(",", todo.Select(sd => sd.PartKey).Distinct());
+        var key = file + "|" + data.Length + "|" + sidesKey + "|" + string.Join(",", todo.Select(sd => sd.PartKey + (sd.CleftOnly ? "-cleft" : "")).Distinct());
         if (RigCache.Count > 32)
             RigCache.Clear();
         var on = RigCache.GetOrAdd(key, _ =>

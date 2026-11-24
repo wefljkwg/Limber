@@ -44,6 +44,9 @@ public static class MdlRigger
         /// vertices on its own side only, each as much as <see cref="RegionShare"/> gives, the rest left on its bones.
         /// Only the box's bones its vertices need go in a mesh, and a mesh with no room leaves it out (not the model).</summary>
         public bool Region { get; init; }
+        /// <summary>The butt on a model already weighted onto its boxes (the rig mod's copy): only the skin between the
+        /// cheeks is put on them (see the cleft, in Rig), every weight the model has left as it is.</summary>
+        public bool CleftOnly { get; init; }
     }
 
     /// <summary>Where a region part's oval is centred, down its box (0 top row, 1 bottom row): a little below the
@@ -279,7 +282,7 @@ public static class MdlRigger
                         take *= SmoothStep(Math.Clamp((c.Y + 0.5f) / 0.5f, 0f, 1f)) * SmoothStep(Math.Clamp((side.Rows - 0.5f - c.Y) / 0.5f, 0f, 1f));
                         return take * SmoothStep(Math.Clamp((c.Z + 1.5f) / 0.5f, 0f, 1f));
                     }
-                    if (usedSources.Count == 0 && !old && !cleftSide)
+                    if (side.CleftOnly ? !cleftSide : usedSources.Count == 0 && !old && !cleftSide)
                         continue;
                     // One source (not merged): the one the mesh's vertices are weighted to most, not just the first name
                     // listed (a mesh's table can list a bone nothing is weighted to: a body with its butt on butt_l had
@@ -326,7 +329,7 @@ public static class MdlRigger
                             int wa = Address(we, v), ia = Address(ie, v), pa = Address(pe, v);
                             if (wa + slots > data.Length || ia + slots > data.Length || pa + 12 > data.Length)
                                 break;
-                            bool on = Current(v, wa, ia).Any(e => sourceSlots.Contains(e.Bone));
+                            bool on = !side.CleftOnly && Current(v, wa, ia).Any(e => sourceSlots.Contains(e.Bone));
                             if (!on && !cleftSide)
                                 continue;
                             var at = ReadPosition(data, pa, pe.Type);
@@ -469,7 +472,7 @@ public static class MdlRigger
                         foreach (var (curBone, curW) in cur)
                         {
                             // Already given its share of this side's box by the other side's pass: keep that as it is.
-                            if (source.Contains(curBone) && !(already && ownLattice.Contains(curBone)))
+                            if (!side.CleftOnly && source.Contains(curBone) && !(already && ownLattice.Contains(curBone)))
                                 weight += curW;
                             else
                                 others.Add((curBone, curW));
@@ -491,6 +494,9 @@ public static class MdlRigger
                             if (take > 1e-3f)
                                 for (int o = 0; o < others.Count; o++)
                                 {
+                                    // (on a copy already on its boxes: only what's still on the body's own bones)
+                                    if (side.CleftOnly && others[o].Bone < table.Count && RigParts.IsRigBone(bones[table[others[o].Bone]]))
+                                        continue;
                                     float moved = others[o].W * take;
                                     others[o] = (others[o].Bone, others[o].W - moved);
                                     weight += moved;
