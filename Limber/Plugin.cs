@@ -357,6 +357,8 @@ public sealed class Plugin : IDalamudPlugin
             Limber.Gpu.LiveRig.PartWanted = key => key != Limber.BodyRig.RigParts.Belly.Key
                 || (_config.Ik.SoftBodyBelly?.Enabled ?? false) || _expansion.AnyBelly || Limber.Rig.Bulge.AnyOn;
             Limber.Gpu.LiveMeshSettings.BellyWanted = () => (_config.Ik.SoftBodyBelly?.Enabled ?? false) || _expansion.AnyBelly;
+            Limber.Gpu.LiveMeshSettings.PartsWanted = () => ~7
+                | ((_config.Ik.SoftBody?.Enabled ?? true) ? 1 : 0) | ((_config.Ik.SoftBodyButt?.Enabled ?? true) ? 2 : 0) | ((_config.Ik.SoftBodyTesticles?.Enabled ?? true) ? 4 : 0);
             Limber.Gpu.LiveRig.PartsFor = address =>
             {
                 var none = _config.Ik.NoBellyOn;
@@ -1837,6 +1839,16 @@ public sealed class Plugin : IDalamudPlugin
                     return $"  {m.FromCharacter} {m.FromBone} -> {m.ToCharacter} {m.ToBone}: " + (r.Ok
                         ? string.Join(" | ", Enumerable.Range(0, 4).Select(u => Limber.UI.MeasureTab.Format(d, u))) : r.Why);
                 }).DefaultIfEmpty("  none"));
+            }
+            case "clone":
+            {
+                // actor clone INDEX: another actor that looks like that one (its look now), a step in front of it
+                var src = ObjectTable[int.Parse(a[1])] as Dalamud.Game.ClientState.Objects.Types.ICharacter;
+                if(src == null)
+                    return "  not there";
+                var look = Limber.Rig.Appearance.Read(src.Address, src.ObjectIndex);
+                int made = _spawner.Spawn(src, false, look);
+                return made < 0 ? "  " + _spawner.LastError : $"  added #{made}";
             }
             case "board":
             {

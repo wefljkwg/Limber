@@ -29,7 +29,10 @@ public sealed class LiveMeshSettings
     public bool SkinThighs { get; set; } = true;
     public float ThighGive { get; set; } = 1.5f;   // cm: how far a thigh's skin gives under what presses it (it's firm: muscle on a bone)
     /// <summary>Which parts' skin physics is on, a bit each: 1 breasts, 2 butt, 4 testicles, 8 belly, 16 thighs.</summary>
-    public int PartsOn() => (SkinBreasts ? 1 : 0) | (SkinButt ? 2 : 0) | (SkinTesticles ? 4 : 0) | (SkinBelly && BellyWanted() ? 8 : 0) | (SkinThighs ? 16 : 0);
+    public int PartsOn() => ((SkinBreasts ? 1 : 0) | (SkinButt ? 2 : 0) | (SkinTesticles ? 4 : 0) | (SkinBelly && BellyWanted() ? 8 : 0) | (SkinThighs ? 16 : 0)) & PartsWanted();
+    /// <summary>The parts whose own switch (Body physics > Breasts, Butt, Testicles, Belly) is on, as bits: a part
+    /// unticked there has no skin physics either (it kept being dented and squeezed with its physics "off").</summary>
+    public static Func<int> PartsWanted = () => -1;
     /// <summary>The belly's own switch (Body physics > Belly) is on, or a belly is grown: with it off the belly's skin
     /// has no physics either (unticking Belly left the skin's own physics on it running).</summary>
     public static Func<bool> BellyWanted = () => true;
