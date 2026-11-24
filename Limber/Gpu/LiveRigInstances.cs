@@ -388,11 +388,14 @@ public static unsafe class LiveRigInstances
                 for (int off = 0; off + 8 <= wide; off += 8)
                 {
                     nint v = *(nint*)(command + off);
-                    bool obj = false;
-                    foreach (var (shared, _) in swaps)
+                    bool obj = false, mine = false;
+                    foreach (var (shared, own) in swaps)
+                    {
                         obj |= v == shared;
-                    if (off < 0x60 || obj)
-                        sb.Append($" {off:X}={(long)v:X}{(obj ? "(OBJ)" : "")}");
+                        mine |= v == own;
+                    }
+                    if (off < 0x28 || obj || mine || _sharedAll.Contains(v))
+                        sb.Append($" {off:X}={(long)v:X}{(obj ? "(OBJ)" : mine ? "(OWN)" : _sharedAll.Contains(v) ? "(ANOTHER MODEL'S OBJ)" : "")}");
                 }
                 lock (Captured)
                     Captured.Add(sb.ToString());
