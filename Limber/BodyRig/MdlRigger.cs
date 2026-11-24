@@ -398,7 +398,7 @@ public static class MdlRigger
                     Vector3 partnerOrigin = default;
                     Matrix4x4 partnerInverse = default;
                     bool partnerBack = false;
-                    float midX = 0f, band = 0f, halfSep = 0f, sideSign = 0f;
+                    float midX = 0f, band = 0f, halfSep = 0f, sideSign = 0f, cellAcross = 0f;
                     if (partner != null && Frame(partner.Positions, partner.Rows, partner.Columns, partner.Steps, out partnerOrigin, out partnerInverse))
                     {
                         bool room = true;
@@ -426,6 +426,8 @@ public static class MdlRigger
                             band = MathF.Abs(ca.X - cb.X) * 0.5f * (0.5f + shareFill);
                             halfSep = MathF.Abs(ca.X - cb.X) * 0.5f;
                             sideSign = MathF.Sign(ca.X - midX);
+                            if (Matrix4x4.Invert(inverse, out var boxAxes))
+                                cellAcross = MathF.Abs(boxAxes.M11);
                         }
                     }
 
@@ -527,6 +529,18 @@ public static class MdlRigger
                             // average of both and the two sides of the cleft stay together however they're shaped)
                             float most = side.Fill <= 0f && side.PartKey == RigParts.Butt.Key ? 0.5f : 0.5f * shareFill;
                             float shared = most * (1f - SmoothStep(MathF.Abs(position.X - midX) / band));
+                            if (side.Fill <= 0f && side.PartKey == RigParts.Butt.Key)
+                            {
+                                // (the butt's own rule: skin between the middle and the box's inner face is shared half
+                                // and half at the middle, falling evenly to none at the face. The box grows across from
+                                // that face, and skin inside of it is carried the other way by the same amount; shared
+                                // like this the two cheeks' pulls cancel exactly, so the skin in the cleft stays where
+                                // it is across, at any size, instead of crossing the middle and folding through the
+                                // other cheek's)
+                                float fromMiddle = MathF.Abs(position.X - midX);
+                                float toFace = MathF.Max(0f, -c.X) * cellAcross;
+                                shared = toFace > 1e-6f ? 0.5f * toFace / (fromMiddle + toFace) : 0f;
+                            }
                             if (shared > 1e-3f)
                             {
                                 foreach (var key in wanted.Keys.ToList())
