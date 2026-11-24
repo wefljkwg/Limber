@@ -60,6 +60,7 @@ public sealed unsafe class SoftBody
         public Quaternion PropTurn = Quaternion.Identity;
         // How far it's flattened on the floor (1 = not at all), eased from frame to frame.
         public float Squash = 1f;
+        public float[]? Part; // the butt: how far each row and layer of the cheek is held away from the middle by a prop (m)
         public Vector3 SquashAxis = Vector3.UnitY, SquashRise;
 
         public Breast(int n)
@@ -968,6 +969,9 @@ public sealed unsafe class SoftBody
                 Grow(skeleton, state, grown, Math.Clamp(bias, -1f, 1f));
             }
         }
+
+        if (_part == RigParts.Butt)
+            PartCheeks(state, dt);
 
         // Size of this body: the distance between the two grids' centres.
         var cl = Centre(state.Left.Target);
@@ -2012,6 +2016,93 @@ public sealed unsafe class SoftBody
                 float x = Vector3.Dot(d, side), y = Vector3.Dot(d, up), z = Vector3.Dot(d, forward);
                 half.Target[i] = centre + side * (x * sx) + up * (y * sy) + forward * z + move;
             }
+    }
+
+    /// <summary>Something between the butt's cheeks parts them (off: props only dent the skin).</summary>
+    public static bool ButtPartOn = true;
+    /// <summary>The furthest a cheek is moved aside (m), and how much room is left around the prop (m).</summary>
+    public static float ButtPartMax = 0.09f, ButtPartMargin = 0.004f;
+    /// <summary>Most the research console saw a cheek parted by, last frame (m).</summary>
+    public static float ButtPartSeen;
+
+    /// <summary>
+    /// The butt's cheeks parted by what's between them. A prop only dented the skin where it touched: a shaft laid in the
+    /// cleft sat on top of two cheeks that stayed shut under it (or went through them), and only a prop much fatter
+    /// than what it stood for did anything. So where a prop reaches the middle of the body between the cheeks, each
+    /// cheek's box is moved aside by as much as the prop takes up on its side: most at the cheek's inner face, less
+    /// toward its outer side (the cheek is squeezed, not shoved), mostly at the rows and layers the prop is at and a
+    /// little everywhere (flesh gives way as a whole). Eased in and out, quicker to open than to close.
+    /// </summary>
+    private void PartCheeks(State state, float dt)
+    {
+        var props = ButtPartOn ? Props() : null;
+        var middle = (state.Left.Origin + state.Right.Origin) * 0.5f;
+        int cols = _part.Columns, rows = _part.Rows, per = _part.PerLayer, layers = Side / Math.Max(1, per);
+        if (cols < 2 || rows * layers <= 0)
+            return;
+        float seen = 0f;
+        Span<float> want = stackalloc float[rows * layers];
+        foreach (var b in new[] { state.Left, state.Right })
+        {
+            b.Part ??= new float[rows * layers];
+            if (b.Part.Length != rows * layers || !Axes(b, middle, out var outward, out _, out _))
+                continue;
+            bool innerFirst = Vector3.Dot(b.Target[0] - middle, outward) <= Vector3.Dot(b.Target[cols - 1] - middle, outward);
+            want.Clear();
+            float most = 0f;
+            if (props != null)
+                for (int l = 0; l < layers; l++)
+                    for (int r = 0; r < rows; r++)
+                    {
+                        var p = b.Target[l * per + r * cols + (innerFirst ? 0 : cols - 1)];
+                        // (the same row and layer, on the middle of the body: where the two cheeks meet)
+                        var q = p - outward * Vector3.Dot(p - middle, outward);
+                        float need = 0f;
+                        foreach (var prop in props)
+                        {
+                            if (!(prop.Bones || prop.Mesh) || Skip(prop))
+                                continue;
+                            float radius = prop.Radius + ButtPartMargin;
+                            float dist = prop.Gap(q, out var core, out _);
+                            if (!(dist < radius))
+                                continue;
+                            // How far the prop reaches onto this cheek's side there.
+                            var v = core - q;
+                            float across = Vector3.Dot(v, outward);
+                            float off = MathF.Max(0f, v.LengthSquared() - across * across);
+                            float reach = across + MathF.Sqrt(MathF.Max(0f, radius * radius - off));
+                            if (dist < 0f)
+                                reach = MathF.Max(reach, radius - dist);
+                            if (float.IsFinite(reach))
+                                need = MathF.Max(need, reach);
+                        }
+                        need = Math.Clamp(need, 0f, ButtPartMax);
+                        want[l * rows + r] = need;
+                        most = MathF.Max(most, need);
+                    }
+            float open = dt > 0f ? 1f - MathF.Exp(-dt / 0.04f) : 0f, close = dt > 0f ? 1f - MathF.Exp(-dt / 0.15f) : 0f;
+            for (int k = 0; k < b.Part.Length; k++)
+            {
+                float goal = 0.65f * want[k] + 0.35f * most;
+                b.Part[k] += (goal - b.Part[k]) * (goal > b.Part[k] ? open : close);
+                if (!float.IsFinite(b.Part[k]))
+                    b.Part[k] = 0f;
+                seen = MathF.Max(seen, b.Part[k]);
+            }
+            for (int l = 0; l < layers; l++)
+                for (int r = 0; r < rows; r++)
+                {
+                    float part = b.Part[l * rows + r];
+                    if (part < 1e-5f)
+                        continue;
+                    for (int c = 0; c < cols; c++)
+                    {
+                        int fromInner = innerFirst ? c : cols - 1 - c;
+                        b.Target[l * per + r * cols + c] += outward * (part * (1f - 0.55f * fromInner / (cols - 1)));
+                    }
+                }
+        }
+        ButtPartSeen = seen;
     }
 
     /// <summary>How close to the middle of the body (m) a butt cheek's box starts being held back from it.</summary>

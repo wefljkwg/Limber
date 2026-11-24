@@ -689,6 +689,14 @@ public static unsafe class ResearchConsole
                         + $"ends at ({(p.A.X - centre.X) * 100f:0.0} {(p.A.Y - centre.Y) * 100f:0.0} {(p.A.Z - centre.Z) * 100f:0.0}) and ({(p.B.X - centre.X) * 100f:0.0} {(p.B.Y - centre.Y) * 100f:0.0} {(p.B.Z - centre.Z) * 100f:0.0})");
                 return false;
             }
+            case "part":
+                // part [on|off | max M]: the butt's cheeks parted by a prop between them
+                if (parts.Length > 1 && parts[1] is "on" or "off")
+                    Limber.BodyRig.SoftBody.ButtPartOn = parts[1] == "on";
+                if (parts.Length > 2 && parts[1] == "max" && float.TryParse(parts[2], System.Globalization.NumberStyles.Float, System.Globalization.CultureInfo.InvariantCulture, out var partMax))
+                    Limber.BodyRig.SoftBody.ButtPartMax = Math.Clamp(partMax, 0f, 0.3f);
+                Out($"  cheeks part: {(Limber.BodyRig.SoftBody.ButtPartOn ? "on" : "off")}, at most {Limber.BodyRig.SoftBody.ButtPartMax * 100f:0.0} cm, parted now by {Limber.BodyRig.SoftBody.ButtPartSeen * 100f:0.00} cm");
+                return false;
             case "drawcap":
                 if (parts.Length > 1 && parts[1] == "events")
                 {
