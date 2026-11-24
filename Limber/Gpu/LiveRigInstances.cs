@@ -30,8 +30,19 @@ public static unsafe class LiveRigInstances
     public static string OtherProblem { get; private set; } = "";
     public static long OtherCalls, OtherKnown;
 
+    // (and a third, called between the two: the same again)
+    private const string DrawMeshThirdSig = "E8 ?? ?? ?? ?? 41 8B 4E 40 C1 E9 09 F6 C1 01";
+    private static Hook<DrawMeshOtherDelegate>? _drawMeshThird;
+
     private static nint DrawMeshOtherDetour(nint renderer, nint payload, nint a2, nint a3, nint a4, nint a5)
+        => Under(_drawMeshOther!, renderer, payload, a2, a3, a4, a5);
+
+    private static nint DrawMeshThirdDetour(nint renderer, nint payload, nint a2, nint a3, nint a4, nint a5)
+        => Under(_drawMeshThird!, renderer, payload, a2, a3, a4, a5);
+
+    private static nint Under(Hook<DrawMeshOtherDelegate> hook, nint renderer, nint payload, nint a2, nint a3, nint a4, nint a5)
     {
+        var _drawMeshOther = hook;
         if (_redirects.Count == 0 || payload == 0)
             return _drawMeshOther!.Original(renderer, payload, a2, a3, a4, a5);
         var before = _drawing;
@@ -101,6 +112,10 @@ public static unsafe class LiveRigInstances
                     _drawMeshOther = Plugin.GameInterop.HookFromAddress<DrawMeshOtherDelegate>(other, DrawMeshOtherDetour);
                 else
                     OtherProblem = "the game's second draw function wasn't found";
+                if (Plugin.SigScanner.TryScanText(DrawMeshThirdSig, out var third) && third != draw && third != other)
+                    _drawMeshThird = Plugin.GameInterop.HookFromAddress<DrawMeshOtherDelegate>(third, DrawMeshThirdDetour);
+                else
+                    OtherProblem += " the game's third draw function wasn't found";
             }
             catch (Exception e)
             {
@@ -140,6 +155,8 @@ public static unsafe class LiveRigInstances
                     _pushCommand.Enable();
                 if (_drawMeshOther is { IsEnabled: false })
                     _drawMeshOther.Enable();
+                if (_drawMeshThird is { IsEnabled: false })
+                    _drawMeshThird.Enable();
             }
             else
             {
@@ -149,6 +166,8 @@ public static unsafe class LiveRigInstances
                     _pushCommand.Disable();
                 if (_drawMeshOther is { IsEnabled: true })
                     _drawMeshOther.Disable();
+                if (_drawMeshThird is { IsEnabled: true })
+                    _drawMeshThird.Disable();
             }
         }
         catch
@@ -324,6 +343,8 @@ public static unsafe class LiveRigInstances
         _drawMesh?.Dispose();
         _pushCommand?.Dispose();
         _drawMeshOther?.Dispose();
+        _drawMeshThird?.Dispose();
+        _drawMeshThird = null;
         _drawMesh = null;
         _pushCommand = null;
         _drawMeshOther = null;
