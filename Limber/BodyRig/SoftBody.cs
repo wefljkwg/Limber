@@ -1,4 +1,4 @@
-using System;
+﻿using System;
 using System.Collections.Generic;
 using System.Linq;
 using System.Diagnostics;
@@ -2009,6 +2009,9 @@ public sealed unsafe class SoftBody
             }
     }
 
+    /// <summary>How much of the butt's cleft is filled in as it grows (0 the cleft grows as deep as the cheeks, 1 it keeps its modelled depth).</summary>
+    public static float CleftFill = 0.85f;
+
     /// <summary>
     /// Scale one grid in its own frame (across, up, forward, taken from the grid as it sits on the body now, so it
     /// follows the pose) around the breast bone, then move it.
@@ -2057,9 +2060,25 @@ public sealed unsafe class SoftBody
             pivot = new Vector3(_part.Region ? 0f : _part == RigParts.Butt ? inner : centre.X, centre.Y,
                 _part == RigParts.Butt ? MathF.Min(back, 0f) : back);
 
+        // The butt's cleft: grown as modelled, the valley between the cheeks grew as deep as the cheeks grew out, and
+        // a big butt was two balls with a wide gap between them. The inner side of each cheek (the box's column at
+        // the cleft, less toward the cheek's middle) keeps the depth it was modelled with instead: its deeper points
+        // come out with the cheek's crest, so the cheeks meet in a crease, as full cheeks pressed together do.
+        float crest = float.MinValue, outer = float.MinValue;
+        for (int i = 0; i < Side; i++)
+        {
+            crest = MathF.Max(crest, local[i].Z);
+            outer = MathF.Max(outer, local[i].X);
+        }
+        bool fillCleft = _part == RigParts.Butt && sharedPivot == null && scale.Z > 1f && outer - inner > 1e-5f;
         for (int i = 0; i < Side; i++)
         {
             var p = pivot + (local[i] - pivot) * scale;
+            if (fillCleft)
+            {
+                float t = 1f - MdlRigger.SmoothStep(Math.Clamp((local[i].X - inner) / ((outer - inner) * 0.75f), 0f, 1f));
+                p.Z += (crest - local[i].Z) * (scale.Z - 1f) * t * CleftFill;
+            }
             b.Target[i] = b.Origin + outward * p.X + up * p.Y + forward * p.Z + shift;
         }
     }

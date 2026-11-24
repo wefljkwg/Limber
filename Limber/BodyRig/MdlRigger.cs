@@ -1755,7 +1755,7 @@ public static class MdlRigger
     // A region half's own side of the body (the middle, x = 0, is the left half's).
     private static bool OnSide(Side side, Vector3 position) => side.Left ? position.X >= 0f : position.X < 0f;
 
-    private static float SmoothStep(float x)
+    internal static float SmoothStep(float x)
     {
         x = Math.Clamp(x, 0f, 1f);
         return x * x * (3f - 2f * x);
