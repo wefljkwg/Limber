@@ -211,7 +211,7 @@ struct ShapeOut { float4 pos : SV_Position; nointerpolation float4 A : TEXCOORD0
 ShapeOut VsShape(uint vid : SV_VertexID, uint iid : SV_InstanceID)
 {
     Piece p = Pieces[iid];
-    float3 a = p.A.xyz, b = p.B.xyz; float r = max(abs(p.A.w), abs(p.B.w)) * (p.B.w < 0 ? Blur2.z * 0.7 : 1) * 1.05;
+    float3 a = p.A.xyz, b = p.B.xyz; float r = max(abs(p.A.w), abs(p.B.w)) * (p.B.w < 0 ? Blur2.z * 1.1 : 1) * 1.05;
     float3 ax = b - a; float len = length(ax);
     float3 X = len > 1e-6 ? ax / len : float3(0, 1, 0);
     float3 hint = abs(X.y) < 0.9 ? float3(0, 1, 0) : float3(1, 0, 0);
@@ -355,11 +355,11 @@ float Coat(float3 ro, float3 rd, float4 A, float4 B, float sceneT, out float h)
     // (each drop a soft mound, wider than the drop and falling smoothly to nothing: added up over the drops around
     // (the thickness), close ones flow into one sheet with a rounded outline, the way wet drops join; hard-edged
     // domes left a lace of holes between them)
-    float R = abs(A.w) * Blur2.z * 0.7; float along; float d2 = RaySeg(ro, rd, A.xyz, B.xyz, along);
+    float R = abs(A.w) * Blur2.z * 1.1; float along; float d2 = RaySeg(ro, rd, A.xyz, B.xyz, along);
     h = 0;
     if (d2 >= R * R) return -1;
     float k = 1 - d2 / (R * R);
-    h = Blur3.y * k * k;
+    h = Blur3.y * k * k * k;
     float tol = max(R * 2.5, 0.05);
     if (sceneT > 1e8 || abs(sceneT - along) > tol) return along - h;
     return sceneT - h;
@@ -482,8 +482,15 @@ float4 PsComposite(FullOut i) : SV_Target0
 {
     int2 px = int2(i.pos.xy);
     float t = LiquidDepth.Load(int3(px, 0));
-    if (t <= 0) discard;
     float2 uv = (px + 0.5) * Screen.zw;
+    // (just outside the drops but where their smoothed thickness still reaches: liquid lying on what's drawn there. The
+    // outline comes from the thickness, which is smooth; cut at the drops' own edges it was scalloped)
+    if (t <= 0)
+    {
+        if (Thickness.Load(int3(px, 0)) < Blur3.y * 0.3 || SceneUv.w < 0.5) discard;
+        t = SceneDistance(uv) - 0.0005;
+        if (t > 1e8) discard;
+    }
     float3 rd = RayOf(uv);
     float3 p = Cam.xyz + rd * t;
     float tl = LiquidDepth.Load(int3(px - int2(1, 0), 0)), tr = LiquidDepth.Load(int3(px + int2(1, 0), 0));
@@ -535,7 +542,7 @@ float4 PsComposite(FullOut i) : SV_Target0
     float3 body = Color.rgb * tintL * illum * (Shade1.w + (1 - Shade1.w) * diffuse) * (1 + Extra.w);
     float3 lit = body + spec * Shade2.w * (0.35 + 0.65 * illum) + around * fres * Shade4.x + fres * Shade1.z * 0.35 * illum;
     // thin liquid shows what's under it (bent a little, and milky)
-    float through = saturate(exp(-thick * Shade3.y) * Shade3.x);
+    float through = saturate(exp(-thick * Shade3.y * 3) * Shade3.x);
     through = through + (1 - through) * Extra.x;
     float3 under = behind * lerp(float3(1, 1, 1), Color.rgb, 0.35) + Color.rgb * illum * 0.12;
     float3 col = lerp(lit, under + spec * Shade2.w * (0.35 + 0.65 * illum), through);
