@@ -1,4 +1,4 @@
-using System;
+﻿using System;
 using System.Collections.Concurrent;
 using System.Collections.Generic;
 using System.Linq;
@@ -24,6 +24,12 @@ public sealed class ClimaxSurface
         public required float[] Weight; // 4 per point
         public required string[] Names;
         public required string Key;
+        // Where each point comes from: its model (a slot in Files, short names), mesh and vertex, and its position's
+        // place in the model's vertex block (to take it from what's really drawn, see Live).
+        public required string[] Files;
+        public required int[] SrcFile, SrcMesh, SrcVertex, SrcAt;
+        public required byte[] SrcType;
+        public Dictionary<(int File, int Mesh, int Vertex), int>? Lookup;
     }
 
     /// <summary>One character's skin this frame (world space), and a grid to find the points near a place.</summary>
@@ -49,7 +55,17 @@ public sealed class ClimaxSurface
         public Matrix4x4[] RestInverse = [];
         public long NextLook;
         public Frame Frame = new();
+        // The points as the live rig draws them (a body shape, a sculpt, the soft body's wobble and dents): Pos is Rest's
+        // with those in; LiveToken the plan it was matched to; LiveMap, per drawn mesh, each of its vertices' point (-1 none).
+        public Vector3[] Pos = [];
+        public object? LiveToken;
+        public Rest? LiveRest;
+        public int[][] LiveMap = [];
+        public int LivePoints;
     }
+
+    /// <summary>Points taken from what the live rig draws, over everyone (for the research console).</summary>
+    public int LivePoints { get; private set; }
 
     private readonly ConcurrentDictionary<nint, Person> _people = new();
 
@@ -97,6 +113,7 @@ public sealed class ClimaxSurface
             return null;
         if(!ReferenceEquals(person.RestInfo, sk.Info))
             Bind(person, rest, sk);
+        Live(person, rest, address);
         Skin(person, rest, sk);
         return person.Frame;
     }
@@ -107,6 +124,113 @@ public sealed class ClimaxSurface
         foreach(var a in _people.Keys)
             if(!addresses.Contains(a))
                 _people.TryRemove(a, out _);
+    }
+
+    // ---- The skin as it's really drawn
+
+    private readonly List<Limber.Gpu.LiveRig.DrawnMesh> _drawn = new();
+    private readonly List<(string File, byte[] Base)> _sculpted = new();
+
+    // The model files give the body as it was made. With body physics on, the live rig draws it somewhere else: a
+    // bigger breast or butt, a sculpted shape, the soft body's wobble. Liquid stuck to the file's skin then sat inside
+    // the drawn one (hidden, showing only in torn patches where the two happened to meet). So each point is taken from
+    // what the live rig last wrote for its vertex.
+    private void Live(Person person, Rest rest, nint address)
+    {
+        if(person.Pos.Length != rest.Pos.Length || !ReferenceEquals(person.LiveRest, rest))
+        {
+            person.Pos = (Vector3[])rest.Pos.Clone();
+            person.LiveRest = rest;
+            person.LiveToken = null;
+            person.LiveMap = [];
+        }
+        object? token;
+        try
+        {
+            token = Limber.Gpu.LiveRig.DrawnOf(address, _drawn, _sculpted);
+        }
+        catch
+        {
+            return;
+        }
+        if(token == null)
+        {
+            if(person.LiveToken != null)
+            {
+                Array.Copy(rest.Pos, person.Pos, rest.Pos.Length);
+                person.LiveToken = null;
+                person.LiveMap = [];
+                person.LivePoints = 0;
+            }
+            return;
+        }
+        if(!ReferenceEquals(token, person.LiveToken) || person.LiveMap.Length != _drawn.Count)
+        {
+            person.LiveToken = token;
+            Array.Copy(rest.Pos, person.Pos, rest.Pos.Length);
+            var lookup = rest.Lookup;
+            if(lookup == null)
+            {
+                lookup = new Dictionary<(int, int, int), int>(rest.Pos.Length);
+                for(int i = 0; i < rest.Pos.Length; i++)
+                    lookup[(rest.SrcFile[i], rest.SrcMesh[i], rest.SrcVertex[i])] = i;
+                rest.Lookup = lookup;
+            }
+            int FileOf(string name)
+            {
+                for(int f = 0; f < rest.Files.Length; f++)
+                    if(string.Equals(rest.Files[f], name, StringComparison.OrdinalIgnoreCase))
+                        return f;
+                return -1;
+            }
+            // (sculpts: the whole model's points from its sculpted vertex block)
+            foreach(var (file, block) in _sculpted)
+            {
+                int f = FileOf(file);
+                if(f < 0)
+                    continue;
+                for(int i = 0; i < rest.Pos.Length; i++)
+                    if(rest.SrcFile[i] == f && rest.SrcAt[i] + 12 <= block.Length)
+                    {
+                        var q = MdlRigger.ReadVector(block, rest.SrcAt[i], rest.SrcType[i]);
+                        if(MathUtil.IsFinite(q))
+                            person.Pos[i] = q;
+                    }
+            }
+            var maps = new int[_drawn.Count][];
+            int matched = 0;
+            for(int d = 0; d < _drawn.Count; d++)
+            {
+                var mesh = _drawn[d];
+                int f = FileOf(mesh.File);
+                var map = new int[mesh.Vertex.Length];
+                for(int i = 0; i < map.Length; i++)
+                {
+                    map[i] = f >= 0 && lookup.TryGetValue((f, mesh.Mesh, mesh.Vertex[i]), out int point) ? point : -1;
+                    if(map[i] >= 0)
+                        matched++;
+                }
+                maps[d] = map;
+            }
+            person.LiveMap = maps;
+            person.LivePoints = matched;
+        }
+        for(int d = 0; d < _drawn.Count && d < person.LiveMap.Length; d++)
+        {
+            var last = _drawn[d].Last;
+            var map = person.LiveMap[d];
+            int n = Math.Min(last.Length, map.Length);
+            for(int i = 0; i < n; i++)
+            {
+                int point = map[i];
+                if(point < 0)
+                    continue;
+                var q = last[i];
+                if(q.X == q.X && MathF.Abs(q.X) < 100f && q.Y == q.Y && q.Z == q.Z)
+                    person.Pos[point] = q;
+            }
+        }
+        LivePoints = person.LivePoints;
     }
 
     // ---- Reading the models (background)
@@ -120,10 +244,18 @@ public sealed class ClimaxSurface
         var bones = new List<int>();
         var weights = new List<float>();
         var seen = new HashSet<(int, int, int)>();
+        var srcFile = new List<int>();
+        var srcMesh = new List<int>();
+        var srcVertex = new List<int>();
+        var srcAt = new List<int>();
+        var srcType = new List<byte>();
+        var shortNames = files.Select(f => System.IO.Path.GetFileName(f.Split('|').Last())).ToArray();
+        int fileIndex = -1;
         Span<int> bi = stackalloc int[4];
         Span<float> bw = stackalloc float[4];
         foreach(var file in files)
         {
+            fileIndex++;
             byte[]? data;
             try
             {
@@ -205,6 +337,11 @@ public sealed class ClimaxSurface
                             continue;
                         pos.Add(p);
                         nrm.Add(n);
+                        srcFile.Add(fileIndex);
+                        srcMesh.Add(layout.Mesh);
+                        srcVertex.Add(v);
+                        srcAt.Add(pa);
+                        srcType.Add(layout.PositionType);
                         for(int q = 0; q < 4; q++)
                         {
                             bones.Add(bi[q]);
@@ -220,7 +357,11 @@ public sealed class ClimaxSurface
         }
         if(pos.Count == 0)
             return null;
-        return new Rest { Pos = pos.ToArray(), Nrm = nrm.ToArray(), Bone = bones.ToArray(), Weight = weights.ToArray(), Names = names.ToArray(), Key = key };
+        return new Rest
+        {
+            Pos = pos.ToArray(), Nrm = nrm.ToArray(), Bone = bones.ToArray(), Weight = weights.ToArray(), Names = names.ToArray(), Key = key,
+            Files = shortNames, SrcFile = srcFile.ToArray(), SrcMesh = srcMesh.ToArray(), SrcVertex = srcVertex.ToArray(), SrcAt = srcAt.ToArray(), SrcType = srcType.ToArray(),
+        };
     }
 
     // ---- Matching the bones to the skeleton (once per skeleton)
@@ -300,6 +441,7 @@ public sealed class ClimaxSurface
         }
         var frame = person.Frame;
         int n = rest.Pos.Length;
+        var from = person.Pos.Length == n ? person.Pos : rest.Pos;
         if(frame.Pos.Length != n)
         {
             frame.Pos = new Vector3[n];
@@ -320,7 +462,7 @@ public sealed class ClimaxSurface
                 if(s < 0 || !ok[s])
                     continue;
                 float w = rest.Weight[i * 4 + q];
-                p += Vector3.Transform(rest.Pos[i], mats[s]) * w;
+                p += Vector3.Transform(from[i], mats[s]) * w;
                 nn += Vector3.TransformNormal(rest.Nrm[i], mats[s]) * w;
                 used += w;
             }

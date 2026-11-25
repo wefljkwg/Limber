@@ -394,6 +394,33 @@ public static unsafe class LiveRig
     /// <summary>The live rig is moving (or shaping) this character's models (any thread).</summary>
     public static bool IsOn(nint address) => People.TryGetValue(address, out var p) && p.Plan is { Models.Count: > 0 };
 
+    /// <summary>One mesh of a model as the live rig draws it: its vertices on the lattice and where each was last put (as
+    /// written into the model's vertex buffer: before the game's own skinning; NaN: not written yet).</summary>
+    public readonly record struct DrawnMesh(string File, int Mesh, int[] Vertex, Vector3[] Last);
+
+    /// <summary>
+    /// What the live rig is drawing a character with (for the Climax liquid's skin, which otherwise knows the body only as
+    /// its model files have it: with a shape, a sculpt or the soft body on, the skin drawn is somewhere else). The token
+    /// changes when the plan does; the models with sculpts in (their whole vertex block); the meshes moved each frame.
+    /// </summary>
+    public static object? DrawnOf(nint address, List<DrawnMesh> meshes, List<(string File, byte[] Base)> sculpted)
+    {
+        meshes.Clear();
+        sculpted.Clear();
+        if (!People.TryGetValue(address, out var p) || p.Plan is not { } plan)
+            return null;
+        foreach (var m in plan.Models)
+        {
+            string file = ShortName(m.File);
+            if (m.Changed)
+                sculpted.Add((file, m.Base));
+            foreach (var mesh in m.Meshes)
+                if (mesh.Last.Length == mesh.Vertex.Length && mesh.Vertex.Length > 0)
+                    meshes.Add(new DrawnMesh(file, mesh.Layout.Mesh, mesh.Vertex, mesh.Last));
+        }
+        return plan;
+    }
+
     /// <summary>The live rig has the lattice bones for this character (its soft bodies can run with no rig mod).</summary>
     public static bool HasRig(nint address) => People.TryGetValue(address, out var p) && p.Plan?.Rig != null;
 
