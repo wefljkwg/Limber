@@ -19,10 +19,10 @@ public static unsafe partial class EffectRenderer
     public static bool LiquidVolumeOn = true;
     /// <summary>Tunables (research console): the surface's level, how far the landed balls sit in the skin (of their
     /// size), sizes of landed / airborne balls, which of the game's layers is the colour of things (-1: none).</summary>
-    public static float VolIso = 0.7f, VolSink = 0.2f, VolCoat = 1.15f, VolAir = 2.4f, VolGamma = 1f, VolShade = 1f, VolRatioMax = 3f, VolSmooth = 1.4f, VolGain = 1.28f, VolGlint = 0.9f, VolLink = 2.2f, VolString = 1.15f, VolChroma = 0.25f;
+    public static float VolIso = 0.7f, VolSink = 0.2f, VolCoat = 1.15f, VolAir = 2.4f, VolGamma = 1f, VolShade = 1f, VolRatioMax = 3f, VolSmooth = 1.4f, VolGain = 1.28f, VolGlint = 0.9f, VolLink = 2.2f, VolMerge = 0.0035f, VolString = 1.15f, VolChroma = 0.25f;
     public static int VolAlbedo = 2, VolDebug;
     public static bool VolSoft = true;
-    public static string VolInfo => $"body: {_volBlobs} balls (typical {_volMeanR * 1000f:0.0} mm), drawn {_volDrawn} time(s) last frame, layers {_volGSeen}, a frame takes {_lqFrameMs:0.0} ms, its build {_volBuildMs:0.00} ms; targets {LiquidTargets.Count}, watched meshes {_map.Count}, hooks {(_drawIndexed?.IsEnabled ?? false)}/{(_drawIndexedInstanced?.IsEnabled ?? false)}, waiting since frame {_volPendingFrame} of {_lqFrame}, failed {_lqFailed}, effects error '{_error}'; {LiquidError}";
+    public static string VolInfo => $"body: {_volBlobs} balls (typical {_volMeanR * 1000f:0.0} mm), drawn {_volDrawn} time(s) last frame, landed {VolLandedIn} made {VolLandedOut}, layers {_volGSeen}, a frame takes {_lqFrameMs:0.0} ms, its build {_volBuildMs:0.00} ms; targets {LiquidTargets.Count}, watched meshes {_map.Count}, hooks {(_drawIndexed?.IsEnabled ?? false)}/{(_drawIndexedInstanced?.IsEnabled ?? false)}, waiting since frame {_volPendingFrame} of {_lqFrame}, failed {_lqFailed}, effects error '{_error}'; {LiquidError}";
 
     private const float VolCell = 0.02f;
     private static nint _volVs, _volPs, _volCb, _volRaster, _volDepthLess, _volDepthGreater, _volBg, _volBgSrv;
@@ -447,6 +447,8 @@ POut PsBlob(VOut i)
             float r = MathF.Abs(pc.A.W) * spread;
             VolAdd(ref n, new Vector3(pc.A.X, pc.A.Y, pc.A.Z) - new Vector3(pc.U.X, pc.U.Y, pc.U.Z) * (MathF.Min(r, VolCell * 0.5f / 1.45f) * VolSink), r);
         }
+        if(VolMerge > 0f && n > 1)
+            n = VolCluster(n);
         int landedEnd = n;
         for(int i = 0; i < count; i++)
         {
@@ -488,6 +490,57 @@ POut PsBlob(VOut i)
     }
 
     private static int[] _vjHead = new int[16384], _vjNext = new int[1024];
+    private static int[] _vcKey = new int[3072];
+    private static Vector4[] _vcSum = new Vector4[1024];
+    private static float[] _vcMax = new float[1024];
+    public static int VolLandedIn, VolLandedOut;
+
+    // Landed drops lying nearly on top of each other made into one ball (many of them cost a lot to draw and add
+    // nothing to see): one for each little box of space, at their middle, as big as the biggest.
+    private static int VolCluster(int landed)
+    {
+        float box = VolMerge;
+        if(_vjNext.Length < landed)
+            _vjNext = new int[Math.Max(landed, _vjNext.Length * 2)];
+        if(_vcSum.Length < landed)
+        {
+            int cap = Math.Max(landed, _vcSum.Length * 2);
+            _vcSum = new Vector4[cap];
+            _vcMax = new float[cap];
+            _vcKey = new int[cap * 3];
+        }
+        Array.Fill(_vjHead, -1);
+        int made = 0;
+        for(int i = 0; i < landed; i++)
+        {
+            var p = _volBalls[i];
+            int x = (int)MathF.Floor(p.X / box), y = (int)MathF.Floor(p.Y / box), z = (int)MathF.Floor(p.Z / box);
+            int h = (int)((((uint)(x * 73856093)) ^ ((uint)(y * 19349663)) ^ ((uint)(z * 83492791))) & 16383);
+            int at = _vjHead[h];
+            while(at >= 0 && (_vcKey[at * 3] != x || _vcKey[at * 3 + 1] != y || _vcKey[at * 3 + 2] != z))
+                at = _vjNext[at];
+            if(at < 0)
+            {
+                at = made++;
+                _vcKey[at * 3] = x; _vcKey[at * 3 + 1] = y; _vcKey[at * 3 + 2] = z;
+                _vcSum[at] = default;
+                _vcMax[at] = 0f;
+                _vjNext[at] = _vjHead[h];
+                _vjHead[h] = at;
+            }
+            _vcSum[at] += new Vector4(p.X, p.Y, p.Z, 1f);
+            _vcMax[at] = MathF.Max(_vcMax[at], p.W);
+        }
+        for(int k = 0; k < made; k++)
+        {
+            var sum = _vcSum[k];
+            // (a little bigger for each one more that's in it: where much has gathered it stands higher)
+            _volBalls[k] = new Vector4(sum.X / sum.W, sum.Y / sum.W, sum.Z / sum.W, MathF.Min(_vcMax[k] * (1f + 0.06f * MathF.Min(sum.W - 1f, 5f)), VolCell * 0.5f / 1.45f));
+        }
+        VolLandedIn = landed;
+        VolLandedOut = made;
+        return made;
+    }
     private static uint[] _volCellOf = new uint[1024];
     private static readonly int[] _volCounts = new int[LqTable], _volStart = new int[LqTable];
 
@@ -513,7 +566,7 @@ POut PsBlob(VOut i)
             var pi = new Vector3(p.X, p.Y, p.Z);
             int cx = (int)MathF.Floor(p.X / cell - 0.5f), cy = (int)MathF.Floor(p.Y / cell - 0.5f), cz = (int)MathF.Floor(p.Z / cell - 0.5f);
             int b1 = -1, b2 = -1; float d1 = float.MaxValue, d2 = float.MaxValue;
-            float far = MathF.Min(p.W * VolLink, cell * 0.5f), near = p.W * 0.45f;
+            float far = MathF.Min(p.W * VolLink, cell * 0.5f), near = p.W * 0.8f;
             for(int dz = 0; dz <= 1; dz++)
             for(int dy = 0; dy <= 1; dy++)
             for(int dx = 0; dx <= 1; dx++)

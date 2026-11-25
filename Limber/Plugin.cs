@@ -1926,6 +1926,7 @@ public sealed class Plugin : IDalamudPlugin
                 if(a.Length > 1 && a[1] == "leaves") { Limber.Gpu.EffectRenderer.VolProbe = 3; }
                 if(a.Length > 1 && a[1] == "left") return "  " + Limber.Gpu.EffectRenderer.VolLeaves;
                 if(a.Length > 2 && a[1] == "vglint") Limber.Gpu.EffectRenderer.VolGlint = float.Parse(a[2], inv);
+                if(a.Length > 2 && a[1] == "merge") Limber.Gpu.EffectRenderer.VolMerge = float.Parse(a[2], inv);
                 if(a.Length > 2 && a[1] == "albedo") Limber.Gpu.EffectRenderer.VolAlbedo = int.Parse(a[2]);
                 if(a.Length > 2 && a[1] == "vdebug") Limber.Gpu.EffectRenderer.VolDebug = int.Parse(a[2]);
                 if(a.Length > 2 && a[1] == "lit") Limber.Gpu.EffectRenderer.LiquidLit = float.Parse(a[2], inv);
