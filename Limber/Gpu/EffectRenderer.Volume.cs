@@ -128,12 +128,14 @@ float3 Layer(int2 px)
 }
 
 // what light falls here, from what the game made of the thing under it
-float3 LightAt(int2 px)
+// (and how far that's to be trusted: on something nearly black there's hardly any light to read back off it)
+float4 LightAt(int2 px)
 {
     float3 b = Bg.Load(int3(px, 0)).rgb;
-    if (Par.w < -0.5) return b / float3(0.62, 0.42, 0.33);
+    if (Par.w < -0.5) return float4(b / float3(0.62, 0.42, 0.33), 1);
     float3 a = max(Layer(px), 0.0001);
-    return min(b / max(a, 0.12), b * Right.w + 0.02);
+    float w = smoothstep(0.08, 0.3, max(a.r, max(a.g, a.b)));
+    return float4(min(b / max(a, 0.12), b * Right.w + 0.02) * w, w);
 }
 
 float3 WideAt(float2 wp, int2 wh)
@@ -224,7 +226,7 @@ POut PsBlob(VOut i)
     o.depth = film ? zs : clip.z / clip.w;
     int2 hi = int2(1.0 / View.xy) - 1;
     // the light here: from around the pixel (not the one spot: the skin's own little highlights aren't the liquid's)
-    float3 E = 0;
+    float3 E = 0; float4 Es = 0;
     static const int2 taps[5] = { int2(0, 0), int2(7, 3), int2(-7, -3), int2(3, -7), int2(-3, 7) };
     // (for liquid lying on something: looked up a little way in under its surface, so its rim seen against the
     // background still takes the light of what it lies on)
@@ -234,8 +236,9 @@ POut PsBlob(VOut i)
         float4 lc = mul(float4(p - n * 0.004, 1), VP);
         lp = int2((lc.xy / lc.w * float2(0.5, -0.5) + 0.5) / View.xy);
     }
-    [unroll] for (int a = 0; a < 5; a++) E += LightAt(clamp(lp + taps[a], int2(0, 0), hi));
-    E /= 5;
+    [unroll] for (int a = 0; a < 5; a++) Es += LightAt(clamp(lp + taps[a], int2(0, 0), hi));
+    E = Es.rgb / max(Es.a, 1e-3);
+    float trust = Es.a / 5;
     // how far behind the liquid's surface the thing it lies on is (far: it's in the air)
     float gap = max(sd - tb, 0);
     // (never much brighter than the picture is around there: a lamp behind a drop in the air isn't light on the drop)
@@ -250,7 +253,7 @@ POut PsBlob(VOut i)
         float3 around = (wide + WideAt(wp + float2(2.5, 0), wh) + WideAt(wp - float2(2.5, 0), wh) + WideAt(wp + float2(0, 2.5), wh) + WideAt(wp - float2(0, 2.5), wh)) / 5;
         float al = dot(around, float3(0.3, 0.5, 0.2));
         float3 Ea = lerp(float3(al, al, al), around, Up.w * 0.3) / 0.5 * Cam.w;
-        E = lerp(E, Ea, landed ? 0 : smoothstep(0.006, 0.04, gap));
+        E = lerp(E, Ea, max(landed ? 0 : smoothstep(0.006, 0.04, gap), 1 - trust));
     }
     float bright = max(E.r, max(E.g, E.b));
     float3 L = normalize(LightDir.xyz), H = normalize(L + V);
