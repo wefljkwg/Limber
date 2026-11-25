@@ -153,6 +153,10 @@ public static unsafe partial class EffectRenderer
                 _drawIndexed.Disable();
             if(_drawIndexedInstanced is { IsEnabled: true })
                 _drawIndexedInstanced.Disable();
+            if(_setTargets is { IsEnabled: true })
+                _setTargets.Disable();
+            if(_setTargetsUav is { IsEnabled: true })
+                _setTargetsUav.Disable();
         }
         catch
         {
@@ -166,10 +170,14 @@ public static unsafe partial class EffectRenderer
         }
         _drawIndexed?.Dispose();
         _drawIndexedInstanced?.Dispose();
+        _setTargets?.Dispose();
+        _setTargetsUav?.Dispose();
         if(System.Threading.Volatile.Read(ref _inDetour) == 0)
         {
             _drawIndexed = null;
             _drawIndexedInstanced = null;
+            _setTargets = null;
+            _setTargetsUav = null;
         }
         VolDispose();
         Release(_psPixel);
@@ -1737,6 +1745,43 @@ float4 PsOutline(float4 pos : SV_Position) : SV_Target0
 
     private static Hook<DrawIndexedDelegate>? _drawIndexed;
     private static Hook<DrawIndexedInstancedDelegate>? _drawIndexedInstanced;
+    private delegate void SetTargetsDelegate(nint ctx, uint count, nint* rtvs, nint dsv);
+    private delegate void SetTargetsUavDelegate(nint ctx, uint count, nint* rtvs, nint dsv, uint uavStart, uint uavCount, nint* uavs, uint* counts);
+    private static Hook<SetTargetsDelegate>? _setTargets;
+    private static Hook<SetTargetsUavDelegate>? _setTargetsUav;
+
+    // The game turns to another picture: if the liquid is waiting for the one it's leaving, it's drawn now.
+    private static void SetTargetsDetour(nint ctx, uint count, nint* rtvs, nint dsv)
+    {
+        System.Threading.Interlocked.Increment(ref _inDetour);
+        try
+        {
+            if(_volPendingFrame == _lqFrame && _volDoneFrame != _lqFrame && !_volInside && (count == 0 || rtvs == null || rtvs[0] != _volRtv))
+                VolLeaving(ctx);
+            _setTargets!.Original(ctx, count, rtvs, dsv);
+        }
+        finally
+        {
+            System.Threading.Interlocked.Decrement(ref _inDetour);
+        }
+    }
+
+    private static void SetTargetsUavDetour(nint ctx, uint count, nint* rtvs, nint dsv, uint uavStart, uint uavCount, nint* uavs, uint* counts)
+    {
+        System.Threading.Interlocked.Increment(ref _inDetour);
+        try
+        {
+            // (count 0xFFFFFFFF: the targets are kept as they are)
+            if(_volPendingFrame == _lqFrame && _volDoneFrame != _lqFrame && !_volInside && count != 0xFFFFFFFF && (count == 0 || rtvs == null || rtvs[0] != _volRtv))
+                VolLeaving(ctx);
+            _setTargetsUav!.Original(ctx, count, rtvs, dsv, uavStart, uavCount, uavs, counts);
+        }
+        finally
+        {
+            System.Threading.Interlocked.Decrement(ref _inDetour);
+        }
+    }
+
     private static bool _hookTried;
     private static int _marked;
     private static nint _mainDepth;
@@ -1753,6 +1798,8 @@ float4 PsOutline(float4 pos : SV_Position) : SV_Target0
                 return;
             _drawIndexed = Plugin.GameInterop.HookFromAddress<DrawIndexedDelegate>(V(c, 12), DrawIndexedDetour);
             _drawIndexedInstanced = Plugin.GameInterop.HookFromAddress<DrawIndexedInstancedDelegate>(V(c, 20), DrawIndexedInstancedDetour);
+            _setTargets = Plugin.GameInterop.HookFromAddress<SetTargetsDelegate>(V(c, 33), SetTargetsDetour);
+            _setTargetsUav = Plugin.GameInterop.HookFromAddress<SetTargetsUavDelegate>(V(c, 34), SetTargetsUavDetour);
         }
         catch(Exception e)
         {
@@ -1796,6 +1843,10 @@ float4 PsOutline(float4 pos : SV_Position) : SV_Target0
                     _drawIndexed.Enable();
                 if(_drawIndexedInstanced is { IsEnabled: false })
                     _drawIndexedInstanced.Enable();
+                if(_setTargets is { IsEnabled: false })
+                    _setTargets.Enable();
+                if(_setTargetsUav is { IsEnabled: false })
+                    _setTargetsUav.Enable();
             }
             else
             {
@@ -1803,6 +1854,10 @@ float4 PsOutline(float4 pos : SV_Position) : SV_Target0
                     _drawIndexed.Disable();
                 if(_drawIndexedInstanced is { IsEnabled: true })
                     _drawIndexedInstanced.Disable();
+                if(_setTargets is { IsEnabled: true })
+                    _setTargets.Disable();
+                if(_setTargetsUav is { IsEnabled: true })
+                    _setTargetsUav.Disable();
             }
         }
         catch

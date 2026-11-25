@@ -310,6 +310,29 @@ POut PsBlob(VOut i)
                 _volGSeen++;
     }
 
+    [ThreadStatic] private static bool _volInside;
+
+    private static void VolLeaving(nint c)
+    {
+        _volDoneFrame = _lqFrame;
+        if(_lqFailed || _volRtv == 0)
+            return;
+        _volInside = true;
+        try
+        {
+            VolDraw(c);
+        }
+        catch(Exception e)
+        {
+            _lqFailed = true;
+            LiquidError = e.Message;
+        }
+        finally
+        {
+            _volInside = false;
+        }
+    }
+
     /// <summary>Before every draw of the game's while the liquid waits: has the game left the picture she was drawn in?</summary>
     private static void VolCheckEnd(nint c)
     {
@@ -320,18 +343,7 @@ POut PsBlob(VOut i)
         Release(now);
         if(now == _volRtv)
             return;
-        _volDoneFrame = _lqFrame;
-        if(_lqFailed)
-            return;
-        try
-        {
-            VolDraw(c);
-        }
-        catch(Exception e)
-        {
-            _lqFailed = true;
-            LiquidError = e.Message;
-        }
+        VolLeaving(c);
     }
 
     private static void VolAdd(ref int n, Vector3 p, float r)
