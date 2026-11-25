@@ -1,4 +1,4 @@
-using System;
+﻿using System;
 using System.Numerics;
 using System.Runtime.InteropServices;
 using System.Text;
@@ -176,7 +176,7 @@ public static unsafe class FluidRenderer
         public Vector4 Extra;    // transparency, camera near, camera far, subsurface glow
         public Vector4 Fwd;      // camera forward
         public Vector4 SceneLight; // the game's colour (albedo) buffer: uv scale (x, y), 1 = there (else 2: light buffer only), how much
-        public Vector4 Blur3;    // edge smoothing (pixels), 0, 0, 0
+        public Vector4 Blur3;    // edge smoothing (m), a lone landed drop's depth (m), the liquid's typical distance (m), 0
     }
 
     private const string Hlsl = @"
@@ -352,11 +352,15 @@ float RaySeg(float3 ro, float3 rd, float3 a, float3 b, out float along)
 // The distance along the ray, -1 if missed; h = how deep the liquid is there.
 float Coat(float3 ro, float3 rd, float4 A, float4 B, float sceneT, out float h)
 {
-    float R = abs(A.w) * Blur2.z; float along; float d2 = RaySeg(ro, rd, A.xyz, B.xyz, along);
+    // (each drop a soft mound, wider than the drop and falling smoothly to nothing: added up over the drops around
+    // (the thickness), close ones flow into one sheet with a rounded outline, the way wet drops join; hard-edged
+    // domes left a lace of holes between them)
+    float R = abs(A.w) * Blur2.z * 1.9; float along; float d2 = RaySeg(ro, rd, A.xyz, B.xyz, along);
     h = 0;
     if (d2 >= R * R) return -1;
-    h = sqrt(R * R - d2) * Blur2.w;
-    float tol = max(R * 2.5, 0.03);
+    float k = 1 - d2 / (R * R);
+    h = abs(A.w) * Blur2.z * Blur2.w * 1.6 * k * k;
+    float tol = max(R * 2.5, 0.05);
     if (sceneT > 1e8 || abs(sceneT - along) > tol) return along - h;
     return sceneT - h;
 }
@@ -383,7 +387,7 @@ DepthOut PsDepth(ShapeOut i)
     float sceneT = SceneUv.w > 0.5 ? SceneDistance(uv) : 1e9;
     float t, h;
     if (i.U.w > 0.5) t = Ell(ro, rd, i.A.xyz, i.U.xyz, i.V.xyz, i.B.xyz, h);
-    else if (i.B.w < 0) t = Coat(ro, rd, i.A, i.B, sceneT, h);
+    else if (i.B.w < 0) { if (dot(i.U.xyz, i.U.xyz) > 0.25 && dot(i.U.xyz, rd) > 0.3) discard; t = Coat(ro, rd, i.A, i.B, sceneT, h); }
     else t = Hit(ro, rd, i.A.xyz, i.B.xyz, min(i.A.w, i.B.w));
     if (t <= 0) discard;
     if (t > sceneT + 0.004) discard;
@@ -403,6 +407,7 @@ float PsThick(ShapeOut i) : SV_Target0
     }
     if (i.B.w < 0)
     {
+        if (dot(i.U.xyz, i.U.xyz) > 0.25 && dot(i.U.xyz, rd) > 0.3) discard;
         float h; float tc = Coat(ro, rd, i.A, i.B, sceneT, h);
         if (tc <= 0 || tc > sceneT + 0.004) discard;
         return h;
@@ -439,7 +444,11 @@ BlurOut PsBlur(FullOut i)
     BlurOut o;
     // (one radius each for the whole frame, in pixels: a radius changing pixel to pixel leaves a speckle)
     // mass: the surface inside the liquid; edge: its outline and the thickness that softens it
-    float massR = clamp(Blur.z, 0, Blur2.y), edgeR = clamp(Blur3.x, 0, Blur2.y);
+    // (the radii from how far away this pixel's liquid is: Blur.z and Blur3.x are metres, Blur.w pixels a metre at 1 m.
+    // One radius for the whole frame, from the nearest liquid, changed the look of everything already landed each
+    // time a new spurt came out nearer or further from the camera.)
+    float tRef = t0 > 0 ? t0 : Blur3.z;
+    float massR = clamp(Blur.z * Blur.w / max(tRef, 0.05), 0, Blur2.y), edgeR = clamp(Blur3.x * Blur.w / max(tRef, 0.05), 0, Blur2.y);
     float radius = max(massR, edgeR);
     if (radius < 0.5) { o.t = t0; o.th = Thickness.Load(int3(px, 0)); return o; }
     float sum = 0, wsum = 0, fill = 0, fillW = 0, covW = 0, totW = 0, th = 0;
@@ -528,7 +537,8 @@ float4 PsComposite(FullOut i) : SV_Target0
     float through = saturate(exp(-thick * Shade3.y) * Shade3.x);
     through = through + (1 - through) * Extra.x;
     float3 col = lerp(lit, behind * lerp(float3(1, 1, 1), Color.rgb, 0.5) + spec * Shade2.w, through);
-    float alpha = saturate(thick * Shade3.w) * Color.a;
+    // (there where enough liquid adds up: Blur3.y is a lone landed drop's depth)
+    float alpha = smoothstep(Blur3.y * 0.22, Blur3.y * 0.5, thick) * Color.a;
     return float4(col, alpha);
 }
 ";
@@ -1041,6 +1051,8 @@ float4 PsComposite(FullOut i) : SV_Target0
         ((delegate* unmanaged[Stdcall]<nint, nint, float*, uint, void>)V(c, 35))(c, state, f, 0xFFFFFFFF);
     }
 
+    private static float _typical, _coatDepth;
+
     private static Constants? MakeConstants(ClimaxLook look, uint w, uint h, Vector2 uvScale, bool useScene, Vector3[] probes, int count)
     {
         var control = FFXIVClientStructs.FFXIV.Client.Game.Control.Control.Instance();
@@ -1072,8 +1084,20 @@ float4 PsComposite(FullOut i) : SV_Target0
             near.Add(Vector3.Distance(new Vector3(_take[i].A.X, _take[i].A.Y, _take[i].A.Z), cam));
         near.Sort();
         float typical = near.Count > 0 ? MathF.Max(near[near.Count / 10], 0.05f) : 1f;
-        float blurPixels = look.Smoothing * pixelsPerMetre / typical;
-        float edgePixels = look.EdgeSmoothing * pixelsPerMetre / typical;
+        // (held steady: eased over time, so it doesn't jump as drops come and go)
+        _typical = _typical <= 0f || MathF.Abs(typical - _typical) > _typical ? typical : _typical + (typical - _typical) * 0.05f;
+        // a lone landed drop's depth (metres): what "enough liquid to show" is measured against
+        float coatR = 0f;
+        int coats = 0;
+        for(int i = 0; i < count; i += every)
+            if(_take[i].B.W < 0f)
+            {
+                coatR += MathF.Abs(_take[i].A.W);
+                coats++;
+            }
+        coatR = coats > 0 ? coatR / coats : 0.0035f;
+        float coatDepth = MathF.Max(coatR * MathF.Max(look.CoatSpread, 0.2f) * MathF.Max(look.CoatHeight, 0.01f) * 1.6f, 1e-5f);
+        _coatDepth = _coatDepth <= 0f ? coatDepth : _coatDepth + (coatDepth - _coatDepth) * 0.05f;
         float cap = Math.Clamp(48f * h / 1080f, 24f, 96f);
 
         // the light: from the camera's view, turned right and up
@@ -1105,10 +1129,10 @@ float4 PsComposite(FullOut i) : SV_Target0
             Probe1 = probes.Length > 1 ? new Vector4(probes[1], 1) : default,
             Probe2 = probes.Length > 2 ? new Vector4(probes[2], 1) : default,
             Probe3 = probes.Length > 3 ? new Vector4(probes[3], 1) : default,
-            Blur = new Vector4(1, 0, blurPixels, pixelsPerMetre),
+            Blur = new Vector4(1, 0, MathF.Max(look.Smoothing, 0f), pixelsPerMetre),
             // (the widest smoothing, in pixels: big enough at this resolution to melt the drops into one surface)
             Blur2 = new Vector4(MathF.Max(look.MergeDepth, 0.001f), cap, MathF.Max(look.CoatSpread, 0.2f), MathF.Max(look.CoatHeight, 0.01f)),
-            Blur3 = new Vector4(MathF.Min(edgePixels, cap), 0, 0, 0),
+            Blur3 = new Vector4(MathF.Max(look.EdgeSmoothing, 0f), _coatDepth, _typical, 0),
             // (the yellow hue: less blue, a little less green)
             Color = new Vector4(look.Color.X, look.Color.Y * (1f - 0.1f * look.Yellow), look.Color.Z * (1f - 0.38f * look.Yellow), Math.Clamp(look.Opacity, 0f, 1f)),
             Extra = new Vector4(Math.Clamp(look.Transparency, 0f, 1f), camNear, camFar, MathF.Max(look.Subsurface, 0f)),
