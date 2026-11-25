@@ -565,7 +565,7 @@ public sealed class ClimaxService
     /// <summary>How long a hanging strand lasts before it has thinned away, seconds.</summary>
     public static float HangLife = 7f;
     /// <summary>How much thicker a hanging strand is where it leaves (a tongue of liquid tapering to a thread).</summary>
-    public static float HangRoot = 2.4f;
+    public static float HangRoot = 2.4f, HangFatMost = 2.6f;
 
     private void Add(Vector3 a, float ra, Vector3 b, float rb, float kind = 0f)
     {
@@ -788,7 +788,7 @@ public sealed class ClimaxService
         private Vector3[] _x = [], _v = [], _p = [], _local = [], _localNormal = [], _newV = [], _wn = [];
         private float[] _age = [], _landedAge = [], _lambda = [], _rest = [];
         private int[] _bone = [], _link = [], _remap = [], _point = [];
-        private float[] _pointOff = [], _size = [], _run = [], _ran = [];
+        private float[] _pointOff = [], _size = [], _run = [], _ran = [], _fat = [];
         private Vector3[] _dp = [];
         /// <summary>Flying drops' and strings' drawn size, as a share of landed liquid's.</summary>
         public static float AirSize = 0.5f;
@@ -845,6 +845,7 @@ public sealed class ClimaxService
             Array.Resize(ref _size, capacity);
             Array.Resize(ref _run, capacity);
             Array.Resize(ref _ran, capacity);
+            Array.Resize(ref _fat, capacity);
             Array.Resize(ref _rest, capacity);
             Array.Resize(ref _remap, capacity);
             Array.Resize(ref _dp, capacity);
@@ -890,6 +891,7 @@ public sealed class ClimaxService
             _size[i] = 1f;
             _run[i] = 0f;
             _ran[i] = 0f;
+            _fat[i] = 1f;
             _hang[i] = false;
             _local[i] = Vector3.Zero;
             return i;
@@ -930,6 +932,7 @@ public sealed class ClimaxService
                     _size[w] = _size[i];
                     _run[w] = _run[i];
                     _ran[w] = _ran[i];
+                    _fat[w] = _fat[i];
                     _shapeC[w] = _shapeC[i];
                     _ax1[w] = _ax1[i];
                     _ax2[w] = _ax2[i];
@@ -1984,9 +1987,17 @@ public sealed class ClimaxService
             _dripped[i] = true;
             float r = MathF.Max(e.Drop, 0.0015f);
             // (one strand from a place, not a comb of them side by side: none where another already hangs close by)
+            // (and how much liquid is gathered there: from a pool it's a heavy tongue, from a few drops a thread)
+            int gathered = 0;
             for(int o = 0; o < _n; o++)
-                if(_hang[o] && _state[o] == Air && Vector3.DistanceSquared(_x[o], at) < 0.035f * 0.035f)
+            {
+                float d2 = Vector3.DistanceSquared(_x[o], at);
+                if(_hang[o] && _state[o] == Air && d2 < 0.035f * 0.035f)
                     return;
+                if(_state[o] != Air && d2 < 0.03f * 0.03f)
+                    gathered++;
+            }
+            float fat = Math.Clamp(0.8f + gathered / 25f, 0.8f, HangFatMost);
             // A strand of several drops, each strung to the one above, let out slowly under its own weight (see the
             // strings in Simulate): it hangs in a curve, sways and swings with the body, drapes over what it touches,
             // thins in the middle, and its end is a bead that pinches off when the strand has run out. One drop on one
@@ -2006,6 +2017,7 @@ public sealed class ClimaxService
                 _clearOfSelf[k] = true;
                 _dripped[k] = true;
                 _hang[k] = true;
+                _fat[k] = fat;
                 _local[k] = wobble;
                 _link[k] = above;
                 _rest[k] = r * 0.4f;
@@ -2202,7 +2214,7 @@ public sealed class ClimaxService
                     float fAt = Math.Clamp(_run[i], 0f, 1f);
                     float let = Math.Clamp(MathF.Sqrt(MathF.Max(_ran[i], 1e-5f) / MathF.Max(len, 1e-5f)), 0.5f, 1f);
                     float shape = 0.25f + HangRoot * MathF.Pow(1f - fAt, 3f) + 0.5f * MathF.Pow(fAt, 8f);
-                    float rr = size * AirSize * 0.6f * let * shape * Math.Clamp((HangLife - _age[i]) / 2f, 0f, 1f);
+                    float rr = size * AirSize * 0.6f * let * shape * _fat[i] * Math.Clamp((HangLife - _age[i]) / 2f, 0f, 1f);
                     if(rr <= 1e-5f)
                         continue;
                     const int Cuts = 3;
