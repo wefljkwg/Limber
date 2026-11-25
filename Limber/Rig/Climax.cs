@@ -297,6 +297,9 @@ public sealed class ClimaxService
     public string Status { get; private set; } = "";
     /// <summary>What's around and what the liquid is doing, for the research console.</summary>
     public string Debug { get; private set; } = "";
+    /// <summary>Research: the collision skin within this far (m) of a place drawn as dots (0: not).</summary>
+    public static float ShowSkin;
+    public static Vector3 ShowSkinAt;
 
     public ClimaxService(IObjectTable objects, RigSettings config)
     {
@@ -440,6 +443,13 @@ public sealed class ClimaxService
                 foreach(var id in gone)
                     _runs.Remove(id);
             }
+            // (research: the skin the liquid collides with, as dots, to see it against the body that's drawn)
+            if(ShowSkin > 0f)
+                foreach(var b in bodies.Values)
+                    if(b.Skin is { } dbg)
+                        for(int i = 0; i < dbg.Count; i += 1)
+                            if(dbg.Valid[i] && Vector3.DistanceSquared(dbg.Pos[i], ShowSkinAt) < ShowSkin * ShowSkin)
+                                Add(dbg.Pos[i], 0.0015f, dbg.Pos[i], 0.0015f);
             Status = "";
         }
         catch(Exception ex)
