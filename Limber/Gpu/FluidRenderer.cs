@@ -497,8 +497,24 @@ float3 PosAt(int2 px, float t)
     return Cam.xyz + RayOf(uv) * t;
 }
 
+static float ExposureE = 1;
+float4 Pic(SamplerState ss, float2 puv, float lod) { return Picture.SampleLevel(ss, puv, lod) / ExposureE; }
+
 float4 PsComposite(FullOut i) : SV_Target0
 {
+    // (in the game's own picture part way through its frame: its brightness is on its own scale, so everything is
+    // worked out against how bright that frame is, and put back at the end)
+    if (Finish.y > 0.5)
+    {
+        float top = 0, mean = 0;
+        [unroll] for (int ey = 0; ey < 4; ey++)
+            [unroll] for (int ex = 0; ex < 4; ex++)
+            {
+                float3 ec = Picture.SampleLevel(SampLinear, (float2(ex, ey) + 0.5) * 0.25, 0).rgb;
+                float eb = max(ec.r, max(ec.g, ec.b)); top = max(top, eb); mean += eb;
+            }
+        ExposureE = max(min(top, mean / 16 * 3.5), 1e-4);
+    }
     int2 px = int2(i.pos.xy);
     float t = LiquidDepth.Load(int3(px, 0));
     float2 uv = (px + 0.5) * Screen.zw;
@@ -566,8 +582,8 @@ float4 PsComposite(FullOut i) : SV_Target0
     float sHere = SceneUv.w > 0.5 ? SceneDistance(uv) : 1e9;
     float2 bentUv = uv + nScreen * Shade3.z * 0.006;
     float sBent = SceneUv.w > 0.5 ? SceneDistance(bentUv) : 1e9;
-    float3 behind = Picture.SampleLevel(SampLinear, abs(sBent - sHere) < 0.01 ? bentUv : uv, 0).rgb;
-    float3 around = Picture.SampleLevel(SampLinear, uv - nScreen * 0.08, 0).rgb;
+    float3 behind = Pic(SampLinear, abs(sBent - sHere) < 0.01 ? bentUv : uv, 0).rgb;
+    float3 around = Pic(SampLinear, uv - nScreen * 0.08, 0).rgb;
     // How brightly it's lit: from the picture around it (what's under and beside it, over a little area). White liquid
     // is as bright as the light on it, not as what it lies on: on lit skin nearly white, on a dark floor in a dim room
     // dim (drawn at one brightness everywhere it glowed on dark ground).
@@ -580,7 +596,7 @@ float4 PsComposite(FullOut i) : SV_Target0
             float2 nu = uv + float2(lx, ly) * 0.008;
             float sN2 = SceneUv.w > 0.5 ? SceneDistance(nu) : 1e9;
             float wN = (lx == 0 && ly == 0) || abs(sN2 - sHere) < 0.03 ? 1 : 0;
-            near += Picture.SampleLevel(SampLinear, nu, 0).rgb * wN; nearW += wN;
+            near += Pic(SampLinear, nu, 0).rgb * wN; nearW += wN;
         }
     near /= max(nearW, 1);
     float bright = max(near.r, max(near.g, near.b));
@@ -596,7 +612,7 @@ float4 PsComposite(FullOut i) : SV_Target0
         [unroll] for (int gy = 0; gy < 4; gy++)
             [unroll] for (int gx = 0; gx < 4; gx++)
             {
-                float3 c = Picture.SampleLevel(SampLinear, (float2(gx, gy) + 0.5) * 0.25, 0).rgb;
+                float3 c = Pic(SampLinear, (float2(gx, gy) + 0.5) * 0.25, 0).rgb;
                 float b = max(c.r, max(c.g, c.b)); sum += b; top = max(top, b);
             }
         float whole = clamp(lerp(sum / 16, top, 0.5) * 1.3 + 0.12, 0.45, 1.05);
@@ -607,7 +623,7 @@ float4 PsComposite(FullOut i) : SV_Target0
         float3 frame = 0;
         [unroll] for (int fy = 0; fy < 3; fy++)
             [unroll] for (int fx = 0; fx < 3; fx++)
-                frame += Picture.SampleLevel(SampLinear, (float2(fx, fy) + 0.5) / 3, 0).rgb;
+                frame += Pic(SampLinear, (float2(fx, fy) + 0.5) / 3, 0).rgb;
         frame /= 9;
         float fl = max(frame.r, max(frame.g, frame.b));
         float3 grade = fl > 1e-3 ? lerp(float3(1, 1, 1), frame / fl, 0.35) : float3(1, 1, 1);
@@ -667,7 +683,7 @@ float4 PsComposite(FullOut i) : SV_Target0
         float dd = sT - LiquidDepth.Load(int3(px, 0));
         return float4(saturate(dd * 100), saturate(-dd * 100), abs(dd) < 0.0015 ? 1 : 0, 1);
     }
-    return float4(col, alpha);
+    return float4(col * ExposureE, alpha);
 }
 ";
 
@@ -937,7 +953,11 @@ float4 PsComposite(FullOut i) : SV_Target0
     private static readonly Guid Texture2DId = new("6f15aaf2-d208-4e89-9ab4-489535d34f9c");
 
     /// <summary>Draws the liquid (render thread). Does nothing when there is none.</summary>
-    public static void Draw(ClimaxService climax, ClimaxLook look)
+    /// <summary>
+    /// <paramref name="target"/>: 0 for the finished picture (the swap chain's); else a texture the game is drawing its
+    /// picture into, part way through its frame (its own brightness scale, before fog, bloom and tone mapping).
+    /// </summary>
+    public static void Draw(ClimaxService climax, ClimaxLook look, nint target = 0)
     {
         if(_failed)
             return;
@@ -969,7 +989,15 @@ float4 PsComposite(FullOut i) : SV_Target0
             var swap = (nint)kernel->SwapChain->DXGISwapChain;
             var iid = Texture2DId;
             nint t = 0;
-            int hr = ((delegate* unmanaged[Stdcall]<nint, uint, Guid*, nint*, int>)V(swap, 9))(swap, 0, &iid, &t);
+            int hr = 0;
+            if(target != 0)
+            {
+                t = target;
+                ((delegate* unmanaged[Stdcall]<nint, uint>)V(t, 1))(t);
+            }
+            else
+                hr = ((delegate* unmanaged[Stdcall]<nint, uint, Guid*, nint*, int>)V(swap, 9))(swap, 0, &iid, &t);
+            _midFrame = target != 0;
             if(hr < 0 || t == 0)
                 return;
             backTex = t;
@@ -1194,6 +1222,7 @@ float4 PsComposite(FullOut i) : SV_Target0
     }
 
     private static float _typical, _coatDepth;
+    private static bool _midFrame;
     private static readonly int[] _depthVotes = new int[4];
     private static int _lockedDepth = -1;
     /// <summary>For the research console: the picture's size, how the depth reads, the frame's distances.</summary>
@@ -1283,7 +1312,7 @@ float4 PsComposite(FullOut i) : SV_Target0
             Blur = new Vector4(1, 0, MathF.Max(look.Smoothing, 0f) * (look.Drawer == 2 ? 1.2f : 1.5f), pixelsPerMetre),
             // (the widest smoothing, in pixels: big enough at this resolution to melt the drops into one surface)
             Blur2 = new Vector4(MathF.Max(look.MergeDepth, 0.001f), cap, MathF.Max(look.CoatSpread, 0.2f), MathF.Max(look.CoatHeight, 0.01f)),
-            Mode = new Vector4(look.Drawer == 2 ? 2 : Math.Clamp(look.Finish, 0, 2), 0, 0, 0),
+            Mode = new Vector4(look.Drawer == 2 ? 2 : Math.Clamp(look.Finish, 0, 2), _midFrame ? 1 : 0, 0, 0),
             Blur3 = new Vector4(MathF.Max(look.EdgeSmoothing, 0f) * (look.Drawer == 2 ? 0.06f : 0.32f), _coatDepth, _typical, DebugView),
             // (the yellow hue: less blue, a little less green)
             Color = new Vector4(look.Color.X, look.Color.Y * (1f - 0.1f * look.Yellow), look.Color.Z * (1f - 0.38f * look.Yellow), Math.Clamp(look.Opacity, 0f, 1f)),

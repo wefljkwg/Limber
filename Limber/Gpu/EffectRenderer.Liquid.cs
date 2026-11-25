@@ -197,7 +197,7 @@ Out PsLiquid(float4 pos : SV_Position)
         }
     }
 
-    private static int _lqPrepared = -2;
+    private static int _lqPrepared = -2, _lqAir = -2;
     private static bool _lqReady;
 
     // Once a frame, at the first of its draws: the landed drops sorted into the grid and sent to the graphics card.
@@ -353,6 +353,24 @@ Out PsLiquid(float4 pos : SV_Position)
             }
             if(targets != 1 || (LiquidFormat >= 0 && format != LiquidFormat))
                 return;
+            // (once a frame, here in the game's own picture: the liquid that's in the air)
+            if(_lqAir != _lqFrame && LiquidSource is { } airSource && LiquidLook() is { } airLook)
+            {
+                _lqAir = _lqFrame;
+                nint tex = 0;
+                ((delegate* unmanaged[Stdcall]<nint, nint*, void>)V(rtvs[0], 7))(rtvs[0], &tex);
+                if(tex != 0)
+                {
+                    try
+                    {
+                        FluidRenderer.Draw(airSource, airLook, tex);
+                    }
+                    finally
+                    {
+                        Release(tex);
+                    }
+                }
+            }
             if(!LiquidPrepare(c))
                 return;
             float* factor = stackalloc float[4];

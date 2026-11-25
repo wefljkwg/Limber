@@ -445,7 +445,7 @@ public sealed class ClimaxService
     public List<(nint Address, ushort Index)> Bodies()
     {
         var list = new List<(nint, ushort)>();
-        if(Landed > 0)
+        if(Landed > 0 || Flying > 0)
             foreach(var h in _here)
                 if(h.Adult)
                     list.Add((h.Address, h.Index));

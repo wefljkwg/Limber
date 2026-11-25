@@ -1454,7 +1454,7 @@ public sealed class Plugin : IDalamudPlugin
                 Limber.Gpu.EffectRenderer.LiquidFrame();
                 if(liquidLook.Drawer == 0)
                     Limber.Gpu.GameLiquid.Render(_climax);
-                else
+                else if(liquidLook.Drawer == 1)
                     Limber.Gpu.FluidRenderer.Draw(_climax, liquidLook);
                 Limber.Gpu.SteamRenderer.Draw(_steam, _config.Ik.SteamHideBehind);
                 Limber.Gpu.EffectRenderer.Draw(Limber.Rig.Shaders.EffectTargets);
