@@ -2218,6 +2218,16 @@ public sealed class ClimaxService
                 var b = _shaped[j] ? _shapeC[j] : _x[j];
                 float l = Vector3.Distance(a, b);
                 float thin = Math.Clamp(MathF.Sqrt(MathF.Max(_ran[i] > 0f ? _ran[i] : _rest[i], 1e-6f) / MathF.Max(l, 1e-6f)), 0.3f, 1f);
+                // (a string to a drop that has landed thins away in a moment: one end on her hair and the other still
+                // loose, it stayed as a stiff rod across her)
+                float hold = 1f;
+                if(_state[i] != Air)
+                    hold = MathF.Min(hold, 1f - _landedAge[i] / 0.7f);
+                if(_state[j] != Air)
+                    hold = MathF.Min(hold, 1f - _landedAge[j] / 0.7f);
+                if(hold <= 0.02f)
+                    continue;
+                thin *= hold;
                 if(l > size * AirSize * 0.5f)
                     s.Add(a, size * AirSize * 0.6f * thin, b, size * AirSize * 0.6f * thin, 1f);
             }
