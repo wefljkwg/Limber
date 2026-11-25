@@ -211,6 +211,10 @@ Out PsLiquid(float4 pos : SV_Position)
     {
         _lqFrame++;
         _lqDraws = _lqDrawsNow;
+        long tick = System.Diagnostics.Stopwatch.GetTimestamp();
+        if(_lqTick != 0)
+            _lqFrameMs += ((tick - _lqTick) * 1000.0 / System.Diagnostics.Stopwatch.Frequency - _lqFrameMs) * 0.05;
+        _lqTick = tick;
         _volDrawn = _volDrawnNow;
         _volDrawnNow = 0;
         _lqDrawsNow = 0;
@@ -226,6 +230,8 @@ Out PsLiquid(float4 pos : SV_Position)
 
     private static int _lqPrepared = -2, _lqAir = -2;
     private static bool _lqReady;
+    private static long _lqTick;
+    private static double _lqFrameMs;
 
     // Once a frame, at the first of its draws: the landed drops sorted into the grid and sent to the graphics card.
     private static bool LiquidPrepare(nint c)

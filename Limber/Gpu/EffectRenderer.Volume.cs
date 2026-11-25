@@ -19,9 +19,9 @@ public static unsafe partial class EffectRenderer
     public static bool LiquidVolumeOn = true;
     /// <summary>Tunables (research console): the surface's level, how far the landed balls sit in the skin (of their
     /// size), sizes of landed / airborne balls, which of the game's layers is the colour of things (-1: none).</summary>
-    public static float VolIso = 0.7f, VolSink = 0.2f, VolCoat = 1f, VolAir = 1.7f, VolGamma = 1f, VolShade = 1f, VolRatioMax = 3f, VolSmooth = 1.4f, VolGain = 1.7f, VolChroma = 0.35f;
+    public static float VolIso = 0.7f, VolSink = 0.2f, VolCoat = 1f, VolAir = 1.7f, VolGamma = 1f, VolShade = 1f, VolRatioMax = 3f, VolSmooth = 1.4f, VolGain = 1.3f, VolChroma = 0.25f;
     public static int VolAlbedo = 2, VolDebug;
-    public static string VolInfo => $"body: {_volBlobs} balls (typical {_volMeanR * 1000f:0.0} mm), drawn {_volDrawn} time(s) last frame, layers {_volGSeen}; {LiquidError}";
+    public static string VolInfo => $"body: {_volBlobs} balls (typical {_volMeanR * 1000f:0.0} mm), drawn {_volDrawn} time(s) last frame, layers {_volGSeen}, a frame takes {_lqFrameMs:0.0} ms, its build {_volBuildMs:0.00} ms; {LiquidError}";
 
     private const float VolCell = 0.02f;
     private static nint _volVs, _volPs, _volCb, _volRaster, _volDepthLess, _volDepthGreater, _volBg, _volBgSrv;
@@ -30,6 +30,7 @@ public static unsafe partial class EffectRenderer
     private static readonly nint[] _volG = new nint[5], _volGSrv = new nint[5];
     private static int _volPendingFrame = -2, _volDoneFrame = -2, _volBlobs, _volDrawn, _volDrawnNow, _volGSeen;
     private static float _volMeanR;
+    private static double _volBuildMs;
     private static Vector4[] _volBalls = new Vector4[4096];
 
     [StructLayout(LayoutKind.Sequential)]
@@ -365,6 +366,7 @@ POut PsBlob(VOut i)
             return;
         if(_volVs == 0)
             VolSetup();
+        long b0 = System.Diagnostics.Stopwatch.GetTimestamp();
         int n = VolBuild(look);
         _volBlobs = n;
         if(n == 0)
@@ -406,6 +408,7 @@ POut PsBlob(VOut i)
         fixed(uint* src = _lqTable)
             Buffer.MemoryCopy(src, m.Data, LqTable * 4, LqTable * 4);
         ((delegate* unmanaged[Stdcall]<nint, nint, uint, void>)V(c, 15))(c, _lqCells, 0);
+        _volBuildMs += ((System.Diagnostics.Stopwatch.GetTimestamp() - b0) * 1000.0 / System.Diagnostics.Stopwatch.Frequency - _volBuildMs) * 0.1;
 
         // the picture so far: a copy to read
         nint tex = 0;
