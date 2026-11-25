@@ -781,7 +781,7 @@ public sealed class ClimaxService
         // the slice of the stream let go of last (each new drop is strung to the one at its place in it)
         private readonly List<int> _prevSlice = new(), _curSlice = new();
         private byte[] _state = [];
-        private bool[] _clearOfSelf = [], _dripped = [];
+        private bool[] _clearOfSelf = [], _dripped = [], _hang = [];
         private nint[] _body = [];
         // neighbours (per drop, found once a step), and the grid they're found with
         private const int MaxNeighbours = 40;
@@ -839,6 +839,7 @@ public sealed class ClimaxService
             Array.Resize(ref _state, capacity);
             Array.Resize(ref _clearOfSelf, capacity);
             Array.Resize(ref _dripped, capacity);
+            Array.Resize(ref _hang, capacity);
             Array.Resize(ref _body, capacity);
             Array.Resize(ref _nbr, capacity * MaxNeighbours);
             Array.Resize(ref _nbrCount, capacity);
@@ -872,6 +873,7 @@ public sealed class ClimaxService
             _size[i] = 1f;
             _run[i] = 0f;
             _ran[i] = 0f;
+            _hang[i] = false;
             _local[i] = Vector3.Zero;
             return i;
         }
@@ -901,6 +903,7 @@ public sealed class ClimaxService
                     _state[w] = _state[i];
                     _clearOfSelf[w] = _clearOfSelf[i];
                     _dripped[w] = _dripped[i];
+                    _hang[w] = _hang[i];
                     _body[w] = _body[i];
                     _bone[w] = _bone[i];
                     _link[w] = _link[i];
@@ -1455,6 +1458,8 @@ public sealed class ClimaxService
             float mixK = MathF.Min(0.15f + 0.85f * visc, 1f), cohesion = MathF.Max(e.Cohesion, 0f) * 3f * (0.5f + 1.5f * visc);
             float settle = e.Settle * (0.4f + 1.2f * visc);
             float stringK = 0.25f + 0.5f * visc, stringFar = 2f + 10f * visc;
+            // (how fast a hanging strand is let out, metres a second a link: runny quickly, thick slowly)
+            float hangPay = 0.012f * (1.5f - visc);
             for(int step = 0; step < steps; step++)
             {
                 int n = _n;
@@ -1462,6 +1467,12 @@ public sealed class ClimaxService
                 {
                     if(_state[i] == Air)
                     {
+                        if(_hang[i])
+                        {
+                            // (never quite still: a slow drift, different for each, so strands curl and sway)
+                            float ph = _clockTime * 1.3f + i * 0.37f;
+                            _v[i] += new Vector3(MathF.Sin(ph), 0f, MathF.Cos(ph * 0.8f + 1.7f)) * (0.06f * hs);
+                        }
                         _v[i] = (_v[i] + g * hs) * keep;
                         _p[i] = _x[i] + _v[i] * hs;
                     }
@@ -1536,6 +1547,33 @@ public sealed class ClimaxService
                             continue;
                         var dv = _p[i] - _p[j];
                         float l = dv.Length(), rest = _rest[i];
+                        if(_hang[i])
+                        {
+                            // (a hanging strand: let out under the weight below it, the upper links faster; at its full
+                            // length it holds, and stretched well past that it pinches off there)
+                            float full = MathF.Max(e.StringLength, 0.02f) / 8f;
+                            if(it == 0 && rest < full)
+                                _rest[i] = rest = MathF.Min(rest + hs * hangPay * (1.6f - _run[i]), full);
+                            if(l > full * 2.2f + r)
+                            {
+                                _link[i] = -1;
+                                continue;
+                            }
+                            if(l > rest)
+                            {
+                                var ch = dv * ((l - rest) / l * 0.6f);
+                                if(mi && mj)
+                                {
+                                    _p[i] -= ch * 0.5f;
+                                    _p[j] += ch * 0.5f;
+                                }
+                                else if(mi)
+                                    _p[i] -= ch;
+                                else
+                                    _p[j] += ch;
+                            }
+                            continue;
+                        }
                         if(l > rest * stringFar)
                         {
                             _link[i] = -1;
@@ -1907,14 +1945,29 @@ public sealed class ClimaxService
         {
             _dripped[i] = true;
             float r = MathF.Max(e.Drop, 0.0015f);
-            int k = New(at + n * (r * 1.5f) + new Vector3(0, -r, 0), new Vector3(0, -0.03f, 0));
-            if(k < 0)
-                return;
-            _clearOfSelf[k] = true;
-            _dripped[k] = true;
-            float visc = Math.Clamp(e.Viscosity, 0f, 1f), far = 2f + 10f * visc;
-            _link[k] = i;
-            _rest[k] = MathF.Max(e.StringLength / far, r);
+            // A strand of several drops, each strung to the one above, let out slowly under its own weight (see the
+            // strings in Simulate): it hangs in a curve, sways and swings with the body, drapes over what it touches,
+            // thins in the middle, and its end is a bead that pinches off when the strand has run out. One drop on one
+            // straight string hung like a rod.
+            int links = Math.Clamp((int)(MathF.Max(e.StringLength, 0.02f) / (r * 2.2f)), 4, 14);
+            int above = i;
+            var from = at + n * (r * 1.2f);
+            for(int q = 0; q < links; q++)
+            {
+                var jitter = new Vector3(Signed(), 0f, Signed()) * (r * 0.25f);
+                int k = _n < _capacity - 8 ? New(from + new Vector3(0, -r * 0.35f * (q + 1), 0) + jitter, new Vector3(Signed() * 0.02f, -0.02f, Signed() * 0.02f)) : -1;
+                if(k < 0)
+                    return;
+                _clearOfSelf[k] = true;
+                _dripped[k] = true;
+                _hang[k] = true;
+                _link[k] = above;
+                _rest[k] = r * 0.4f;
+                _ran[k] = r * 0.4f;                  // (its length when let go: how thin it's drawn goes by this)
+                _run[k] = (q + 1f) / links;          // (how far down the strand it is)
+                _size[k] = q == links - 1 ? 1.5f : 1f; // (the bead at its end)
+                above = k;
+            }
         }
 
         // Set on the real skin: on one of its points (moving with it from now on), a little way out.
@@ -1922,6 +1975,8 @@ public sealed class ClimaxService
         {
             var skin = b.Skin!;
             _state[i] = Stuck;
+            _hang[i] = false;
+            _run[i] = 0f;
             _body[i] = b.Address;
             _bone[i] = -1;
             _point[i] = point;
@@ -1952,6 +2007,8 @@ public sealed class ClimaxService
             var f = BoneFrame(b, bone);
             var inv = Quaternion.Inverse(f.Rotation);
             _state[i] = Stuck;
+            _hang[i] = false;
+            _run[i] = 0f;
             _body[i] = b.Address;
             _bone[i] = bone;
             _local[i] = Vector3.Transform(at - f.Position, inv) / b.Scale;
@@ -2030,18 +2087,56 @@ public sealed class ClimaxService
                     continue;
                 }
                 // (in the air drawn nearer its real size: at the landed size a rope was as thick as a finger)
+                if(_hang[i])
+                {
+                    // (a strand's drops are drawn by its curve below; only the bead at its end as a drop)
+                    if(_size[i] > 1.2f)
+                        s.Add(_x[i], size * AirSize * 0.95f, _x[i], size * AirSize * 0.95f);
+                    continue;
+                }
                 r *= thinOf[i] * AirSize;
                 if(_shaped[i])
                     s.AddEllipsoid(_shapeC[i], _ax1[i] * r, _ax2[i] * r, _ax3[i] * r);
                 else
                     s.Add(_x[i], r, _x[i], r);
             }
+            // (each strand drop's next one down)
+            var childOf = new int[_n];
+            Array.Fill(childOf, -1);
+            for(int i = 0; i < _n; i++)
+                if(_hang[i] && _link[i] >= 0 && _link[i] < _n)
+                    childOf[_link[i]] = i;
             // the strings between drops (while either is in the air), thinner the more they're stretched
             for(int i = 0; i < _n; i++)
             {
                 int j = _link[i];
                 if(j < 0 || j >= _n || (_state[i] != Air && _state[j] != Air))
                     continue;
+                if(_hang[i])
+                {
+                    // A hanging strand: a smooth curve through its drops (not straight pieces), thinner the more it's
+                    // let out, thinnest in its middle.
+                    int up = _link[j] >= 0 && _link[j] < _n ? _link[j] : -1;
+                    int dn = childOf[i];
+                    var p1 = _x[j];
+                    var p2 = _x[i];
+                    var p0 = up >= 0 && _hang[j] ? _x[up] : p1 + (p1 - p2);
+                    var p3 = dn >= 0 ? _x[dn] : p2 + (p2 - p1);
+                    float len = Vector3.Distance(p1, p2);
+                    float let = Math.Clamp(MathF.Sqrt(MathF.Max(_ran[i], 1e-5f) / MathF.Max(len, 1e-5f)), 0.28f, 1f);
+                    float mid = 1f - 0.45f * MathF.Sin(MathF.PI * Math.Clamp(_run[i], 0f, 1f));
+                    float rr = size * AirSize * 0.6f * let * mid;
+                    const int Cuts = 3;
+                    var was = p1;
+                    for(int c = 1; c <= Cuts; c++)
+                    {
+                        float t = c / (float)Cuts, t2 = t * t, t3 = t2 * t;
+                        var q = 0.5f * (2f * p1 + (p2 - p0) * t + (2f * p0 - 5f * p1 + 4f * p2 - p3) * t2 + (3f * p1 - p0 - 3f * p2 + p3) * t3);
+                        s.Add(was, rr, q, rr);
+                        was = q;
+                    }
+                    continue;
+                }
                 var a = _shaped[i] ? _shapeC[i] : _x[i];
                 var b = _shaped[j] ? _shapeC[j] : _x[j];
                 float l = Vector3.Distance(a, b);
