@@ -539,6 +539,13 @@ float4 PsComposite(FullOut i) : SV_Target0
     float3 col = lerp(lit, behind * lerp(float3(1, 1, 1), Color.rgb, 0.5) + spec * Shade2.w, through);
     // (there where enough liquid adds up: Blur3.y is a lone landed drop's depth)
     float alpha = smoothstep(Blur3.y * 0.22, Blur3.y * 0.5, thick) * Color.a;
+    if (Blur3.w > 0.5)
+    {
+        float sT = SceneUv.w > 0.5 ? SceneDistance(uv) : 1e9;
+        if (Blur3.w < 1.5) return float4(saturate(thick / (Blur3.y * 2)), thick > Blur3.y * 0.5 ? 1 : 0, thick > Blur3.y * 0.22 ? 1 : 0, 1);
+        if (Blur3.w < 2.5) return float4(saturate((sT - t) * 50), saturate((t - sT) * 50), sT > 1e8 ? 1 : 0, 1);
+        return float4(n * 0.5 + 0.5, 1);
+    }
     return float4(col, alpha);
 }
 ";
@@ -1052,12 +1059,19 @@ float4 PsComposite(FullOut i) : SV_Target0
     }
 
     private static float _typical, _coatDepth;
+    /// <summary>For the research console: the picture's size, how the depth reads, the frame's distances.</summary>
+    public static string Info => $"{_infoW}x{_infoH}, depth mode found {FoundDepth}, typical distance {_typical:0.00} m, coat depth {_coatDepth * 1000f:0.00} mm; {Problem}";
+    private static uint _infoW, _infoH;
+    /// <summary>A view for working on it (0 none): 1 thickness, 2 how far in front of the scene, 3 the surface's facing.</summary>
+    public static int DebugView;
 
     private static Constants? MakeConstants(ClimaxLook look, uint w, uint h, Vector2 uvScale, bool useScene, Vector3[] probes, int count)
     {
         var control = FFXIVClientStructs.FFXIV.Client.Game.Control.Control.Instance();
         if(control == null)
             return null;
+        _infoW = w;
+        _infoH = h;
         var vp = control->ViewProjectionMatrix;
         if(!Matrix4x4.Invert(vp, out var ivp))
             return null;
@@ -1132,7 +1146,7 @@ float4 PsComposite(FullOut i) : SV_Target0
             Blur = new Vector4(1, 0, MathF.Max(look.Smoothing, 0f), pixelsPerMetre),
             // (the widest smoothing, in pixels: big enough at this resolution to melt the drops into one surface)
             Blur2 = new Vector4(MathF.Max(look.MergeDepth, 0.001f), cap, MathF.Max(look.CoatSpread, 0.2f), MathF.Max(look.CoatHeight, 0.01f)),
-            Blur3 = new Vector4(MathF.Max(look.EdgeSmoothing, 0f), _coatDepth, _typical, 0),
+            Blur3 = new Vector4(MathF.Max(look.EdgeSmoothing, 0f), _coatDepth, _typical, DebugView),
             // (the yellow hue: less blue, a little less green)
             Color = new Vector4(look.Color.X, look.Color.Y * (1f - 0.1f * look.Yellow), look.Color.Z * (1f - 0.38f * look.Yellow), Math.Clamp(look.Opacity, 0f, 1f)),
             Extra = new Vector4(Math.Clamp(look.Transparency, 0f, 1f), camNear, camFar, MathF.Max(look.Subsurface, 0f)),

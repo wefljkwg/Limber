@@ -772,7 +772,7 @@ public static unsafe class ResearchConsole
                     Limber.Rig.CameraControl.SetAim(new System.Numerics.Vector3(F(2), F(3), F(4)));
                     Limber.Rig.CameraControl.Write(new Limber.Rig.CameraShot
                     {
-                        Distance = parts.Length > 7 ? F(7) : nowShot.Distance, FoV = nowShot.FoV, Yaw = F(5) * Deg, Pitch = F(6) * Deg, Tilt = nowShot.Tilt,
+                        Distance = parts.Length > 7 ? F(7) : nowShot.Distance, FoV = parts.Length > 8 ? F(8) : nowShot.FoV, Yaw = F(5) * Deg, Pitch = F(6) * Deg, Tilt = nowShot.Tilt,
                     });
                 }
                 if(what == "home")

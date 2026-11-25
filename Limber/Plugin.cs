@@ -1867,6 +1867,9 @@ public sealed class Plugin : IDalamudPlugin
                     }
                 return $"  {what}: {n} emitter(s)";
             }
+            case "view":
+                Limber.Gpu.FluidRenderer.DebugView = a.Length > 1 ? int.Parse(a[1]) : 0;
+                return $"  view {Limber.Gpu.FluidRenderer.DebugView}";
             case "clear":
                 _climax.Clear();
                 return "  cleared";
@@ -1881,6 +1884,7 @@ public sealed class Plugin : IDalamudPlugin
         }
         return $"  {list.Count} emitter(s): " + string.Join("; ", list.Select(e => $"{e.Name.Replace(' ', '_')} on {(e.Character.Length > 0 ? e.Character + "/" + e.Bone : "the world")} {e.Aim}{(e.Shooting ? " SHOOTING" : "")}"))
             + $"\n  flying {_climax.Flying}, landed {_climax.Landed}; {_climax.Status}\n  {_climax.Debug}"
+            + $"\n  drawn: {Limber.Gpu.FluidRenderer.Info}"
             + "\n  climax add NAME CHARACTER BONE [TARGET TARGETBONE] | world NAME X Y Z YAW PITCH | set NAME FIELD VALUE | get NAME | look [FIELD VALUE] | fire [NAME] | stop | clear | remove NAME";
     }
 
