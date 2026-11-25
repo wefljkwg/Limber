@@ -1280,7 +1280,7 @@ float4 PsComposite(FullOut i) : SV_Target0
             Probe1 = probes.Length > 1 ? new Vector4(probes[1], 1) : default,
             Probe2 = probes.Length > 2 ? new Vector4(probes[2], 1) : default,
             Probe3 = probes.Length > 3 ? new Vector4(probes[3], 1) : default,
-            Blur = new Vector4(1, 0, MathF.Max(look.Smoothing, 0f) * (look.Drawer == 2 ? 0.5f : 1.5f), pixelsPerMetre),
+            Blur = new Vector4(1, 0, MathF.Max(look.Smoothing, 0f) * (look.Drawer == 2 ? 1.2f : 1.5f), pixelsPerMetre),
             // (the widest smoothing, in pixels: big enough at this resolution to melt the drops into one surface)
             Blur2 = new Vector4(MathF.Max(look.MergeDepth, 0.001f), cap, MathF.Max(look.CoatSpread, 0.2f), MathF.Max(look.CoatHeight, 0.01f)),
             Mode = new Vector4(look.Drawer == 2 ? 2 : Math.Clamp(look.Finish, 0, 2), 0, 0, 0),

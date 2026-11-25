@@ -94,15 +94,15 @@ Out PsLiquid(float4 pos : SV_Position)
     }
     if (sum < 0.02) discard;
     // (white where it has gathered, a milky film where it's thin)
-    float lo = Look.x < 0.5 ? 0.9 : (Look.x < 1.5 ? 0.5 : 0.25), hi = Look.x < 0.5 ? 2.6 : (Look.x < 1.5 ? 1.5 : 0.45);
-    float film = (Look.x < 0.5 ? 0.3 : (Look.x < 1.5 ? 0.5 : 0)) * smoothstep(0.1, 0.6, sum);
+    float lo = Look.x < 0.5 ? 1.1 : (Look.x < 1.5 ? 0.55 : 0.4), hi = Look.x < 0.5 ? 2.8 : (Look.x < 1.5 ? 1.1 : 0.6);
+    float film = (Look.x < 0.5 ? 0.3 : (Look.x < 1.5 ? 0.35 : 0)) * smoothstep(0.25, 0.6, sum);
     float cover = max(smoothstep(lo, hi, sum), film);
     // Its own surface: the skin's (from how the pixel's place changes across the screen), raised where there's more
     // liquid, levelling off where it's deep: round at its rims and along a rope, flat on top of a pool.
     float3 N = normalize(cross(ddy(p), ddx(p)));
     float3 V = normalize(Cam.xyz - p);
     if (dot(N, V) < 0) N = -N;
-    float lvl = 2.5;
+    float lvl = 1.6;
     float3 gh = grad * exp(-sum / lvl);              // the slope of lvl * (1 - exp(-sum / lvl))
     float3 gt = gh - N * dot(gh, N);
     float3 n = normalize(N - gt * LightDir.w);
@@ -221,7 +221,7 @@ Out PsLiquid(float4 pos : SV_Position)
         var cellOf = new uint[count];
         var counts = new int[LqTable];
         var where = new int[count];
-        float spread = MathF.Max(look.CoatSpread, 0.2f) * 0.5f;
+        float spread = MathF.Max(look.CoatSpread, 0.2f) * 0.72f;
         for(int i = 0; i < count; i++)
         {
             ref var pc = ref _lqTake[i];
