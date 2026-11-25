@@ -33,6 +33,7 @@ public static unsafe partial class EffectRenderer
     private static readonly nint[] _volG = new nint[5], _volGSrv = new nint[5];
     private static int _volPendingFrame = -2, _volDoneFrame = -2, _volBlobs, _volDrawn, _volDrawnNow, _volGSeen;
     private static float _volMeanR;
+    private static int _volLandedEnd, _volJoinStart;
     private static double _volBuildMs;
     private static Vector4[] _volBalls = new Vector4[4096];
 
@@ -79,7 +80,8 @@ VOut VsBlob(uint id : SV_VertexID)
     float3 r = normalize(cross(float3(0, 1, 0), toCam));
     float3 u = cross(toCam, r);
     VOut o;
-    o.wp = d.xyz + toCam * d.w + (r * c.x + u * c.y) * d.w * 1.5;
+    float dr = abs(d.w);
+    o.wp = d.xyz + toCam * dr + (r * c.x + u * c.y) * dr * 1.5;
     o.pos = mul(float4(o.wp, 1), VP);
     o.sph = d;
     return o;
@@ -106,7 +108,7 @@ float FieldW(float3 p, out float3 g, float wide)
             float4 d = Drops[start + j];
             float3 v = p - d.xyz;
             float q = 1 - dot(v, v) / (d.w * d.w * wide);
-            if (q > 0) { float w = q * q * q; sw += w; sx += d.xyz * w; sr += d.w * w; }
+            if (q > 0) { float w = q * q * q; sw += w; sx += d.xyz * w; sr += abs(d.w) * w; }
         }
     }
     if (sw < 1e-5) return -1;
@@ -145,7 +147,8 @@ struct POut { float4 col : SV_Target0; float depth : SV_Depth; };
 POut PsBlob(VOut i)
 {
     float3 ro = Cam.xyz, rd = normalize(i.wp - ro);
-    float R = i.sph.w;
+    float R = abs(i.sph.w);
+    bool landed = i.sph.w < 0;
     float3 oc = ro - i.sph.xyz;
     float b = dot(oc, rd), h = b * b - (dot(oc, oc) - R * R);
     if (h <= 0) discard;
@@ -184,7 +187,15 @@ POut PsBlob(VOut i)
     // the light here: from around the pixel (not the one spot: the skin's own little highlights aren't the liquid's)
     float3 E = 0;
     static const int2 taps[5] = { int2(0, 0), int2(7, 3), int2(-7, -3), int2(3, -7), int2(-3, 7) };
-    [unroll] for (int a = 0; a < 5; a++) E += LightAt(clamp(px + taps[a], int2(0, 0), hi));
+    // (for liquid lying on something: looked up a little way in under its surface, so its rim seen against the
+    // background still takes the light of what it lies on)
+    int2 lp = px;
+    if (landed)
+    {
+        float4 lc = mul(float4(p - n * 0.004, 1), VP);
+        lp = int2((lc.xy / lc.w * float2(0.5, -0.5) + 0.5) / View.xy);
+    }
+    [unroll] for (int a = 0; a < 5; a++) E += LightAt(clamp(lp + taps[a], int2(0, 0), hi));
     E /= 5;
     // how far behind the liquid's surface the thing it lies on is (far: it's in the air)
     float gap = 1;
@@ -206,7 +217,7 @@ POut PsBlob(VOut i)
         float3 around = (wide + WideAt(wp + float2(2.5, 0), wh) + WideAt(wp - float2(2.5, 0), wh) + WideAt(wp + float2(0, 2.5), wh) + WideAt(wp - float2(0, 2.5), wh)) / 5;
         float al = dot(around, float3(0.3, 0.5, 0.2));
         float3 Ea = lerp(float3(al, al, al), around, Up.w * 0.3) / 0.4 * Cam.w;
-        E = lerp(E, Ea, smoothstep(0.006, 0.04, gap));
+        E = lerp(E, Ea, landed ? 0 : smoothstep(0.006, 0.04, gap));
     }
     float bright = max(E.r, max(E.g, E.b));
     float3 L = normalize(LightDir.xyz), H = normalize(L + V);
@@ -500,6 +511,8 @@ POut PsBlob(VOut i)
                 }
             }
         }
+        _volLandedEnd = landedEnd;
+        _volJoinStart = n;
         if(VolLink > 0f && landedEnd > 0)
             n = VolJoin(n, landedEnd);
         return n;
@@ -659,7 +672,13 @@ POut PsBlob(VOut i)
             at += counts[h];
         }
         for(int i = 0; i < n; i++)
-            _lqSorted[start[cellOf[i]]++] = _volBalls[i];
+        {
+            var ball = _volBalls[i];
+            // (the sign of its size: lying on something, or in the air)
+            if(i < _volLandedEnd || i >= _volJoinStart)
+                ball.W = -ball.W;
+            _lqSorted[start[cellOf[i]]++] = ball;
+        }
         LiquidEnsureDrops(n);
         Mapped m;
         if(((delegate* unmanaged[Stdcall]<nint, nint, uint, uint, uint, Mapped*, int>)V(c, 14))(c, _lqDrops_, 0, 4, 0, &m) < 0)
