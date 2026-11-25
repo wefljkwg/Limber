@@ -864,6 +864,16 @@ public static unsafe class ResearchConsole
                     Out("  no picture: " + why);
                     return true;
                 }
+                // shot NAME [CX CY FRACTION]: the whole picture, or the part of it that wide (0..1) about that place (0..1 each way), at full detail
+                if(parts.Length > 4)
+                {
+                    float zx = float.Parse(parts[2], CultureInfo.InvariantCulture), zy = float.Parse(parts[3], CultureInfo.InvariantCulture), zf = Math.Clamp(float.Parse(parts[4], CultureInfo.InvariantCulture), 0.02f, 1f);
+                    int sw = (int)(w * zf), sh = (int)(h * zf);
+                    int zw = Math.Min(sw, 1280), zh = zw * sh / Math.Max(sw, 1);
+                    FrameGrab.SavePng(Path.Combine(Dir, Arg(1) + ".png"), FrameGrab.CropScale(rgba, w, h, w * zx, h * zy, sw, sh, zw, zh), zw, zh);
+                    Out($"  -> {Arg(1)}.png ({zw}x{zh})");
+                    return true;
+                }
                 int ow = Math.Min(w, 1280), oh = ow * h / w;
                 FrameGrab.SavePng(Path.Combine(Dir, Arg(1) + ".png"), FrameGrab.CropScale(rgba, w, h, w * 0.5f, h * 0.5f, w, h, ow, oh), ow, oh);
                 Out($"  -> {Arg(1)}.png");
