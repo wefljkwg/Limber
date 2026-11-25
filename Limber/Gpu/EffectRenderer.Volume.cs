@@ -19,7 +19,7 @@ public static unsafe partial class EffectRenderer
     public static bool LiquidVolumeOn = true;
     /// <summary>Tunables (research console): the surface's level, how far the landed balls sit in the skin (of their
     /// size), sizes of landed / airborne balls, which of the game's layers is the colour of things (-1: none).</summary>
-    public static float VolIso = 0.7f, VolSink = 0.36f, VolSinkHeap = 0.12f, VolCoat = 1.15f, VolAir = 2.4f, VolGamma = 1f, VolShade = 1f, VolRatioMax = 3f, VolSmooth = 1.4f, VolGain = 1.28f, VolGlint = 0.9f, VolLink = 2.2f, VolFilm = 0.001f, VolGrow = 0.04f, VolMerge = 0.0035f, VolString = 1.15f, VolChroma = 0.25f;
+    public static float VolIso = 0.7f, VolSink = 0.36f, VolSinkHeap = 0.12f, VolCoat = 1.15f, VolAir = 2.4f, VolGamma = 1f, VolShade = 1f, VolRatioMax = 3f, VolSmooth = 1.4f, VolGain = 1.28f, VolGlint = 0.9f, VolLink = 2.2f, VolFilm = 0.001f, VolFlat = 0.42f, VolFlatHeap = 0.8f, VolHeapAt = 7f, VolGrow = 0.04f, VolMerge = 0.0035f, VolString = 1.15f, VolChroma = 0.25f;
     public static int VolAlbedo = 2, VolDebug;
     public static bool VolSoft = true;
     public static string VolInfo => $"body: {_volBlobs} balls (typical {_volMeanR * 1000f:0.0} mm), drawn {_volDrawn} time(s) last frame, landed {VolLandedIn} made {VolLandedOut}, layers {_volGSeen}, a frame takes {_lqFrameMs:0.0} ms, its build {_volBuildMs:0.00} ms; targets {LiquidTargets.Count}, watched meshes {_map.Count}, hooks {(_drawIndexed?.IsEnabled ?? false)}/{(_drawIndexedInstanced?.IsEnabled ?? false)}, waiting since frame {_volPendingFrame} of {_lqFrame}, failed {_lqFailed}, effects error '{_error}'; {LiquidError}";
@@ -60,7 +60,8 @@ cbuffer L : register(b5)
     row_major float4x4 IVP;
     float4 Cam; float4 View; float4 Par; float4 Tint; float4 Shine; float4 LightDir; float4 Right; float4 Up; float4 More;
 };
-StructuredBuffer<float4> Drops : register(t20);
+struct Ball { float4 a; float4 b; };   // a: place, size (negative: lying on something); b: which way is out of what it lies on, how flat it lies
+StructuredBuffer<Ball> Drops : register(t20);
 StructuredBuffer<uint> Cells : register(t21);
 Texture2D<float4> Bg : register(t22);
 Texture2D<float4> G0 : register(t23);
@@ -75,7 +76,7 @@ struct VOut { float4 pos : SV_Position; float3 wp : TEXCOORD0; nointerpolation f
 VOut VsBlob(uint id : SV_VertexID)
 {
     static const float2 cs[6] = { float2(-1, -1), float2(1, -1), float2(-1, 1), float2(-1, 1), float2(1, -1), float2(1, 1) };
-    float4 d = Drops[id / 6];
+    float4 d = Drops[id / 6].a;
     float2 c = cs[id % 6];
     float3 toCam = normalize(Cam.xyz - d.xyz);
     float3 r = normalize(cross(float3(0, 1, 0), toCam));
@@ -96,26 +97,39 @@ uint HashOf(int3 c)
 // How far inside the liquid a place is (metres; negative outside): the balls around it are averaged into one ball
 // (their centres and sizes, the nearer the more), and it's that ball's surface. A sheet of drops gives a level
 // surface this way, a row of them a rope, not a string of beads.
+// Liquid lying on something lies flat: each of its balls is a disc (measured stretched along the way out of the
+// thing, so it reaches as far sideways but only a little way up), and so is the ball they're averaged into. Discs
+// side by side overlap into a level sheet with round rims; balls made a heap of lumps.
+static float3 gOff; static float gRbar; static float3 gNbar; static float gSbar;
 float FieldW(float3 p, out float3 g, float wide)
 {
     int3 c0 = (int3)floor(p / View.z - 0.5);
-    float sw = 0, sr = 0; float3 sx = 0; g = 0;
+    float sw = 0, sr = 0, ss = 0; float3 sx = 0, sn = 0; g = 0;
     [loop] for (int k = 0; k < 8; k++)
     {
         uint e = Cells[HashOf(c0 + int3(k & 1, (k >> 1) & 1, (k >> 2) & 1))];
         uint start = e >> 8, n = min(e & 255, 40);
         [loop] for (uint j = 0; j < n; j++)
         {
-            float4 d = Drops[start + j];
+            Ball bl = Drops[start + j];
+            float4 d = bl.a;
             float3 v = p - d.xyz;
+            v += bl.b.xyz * (dot(v, bl.b.xyz) * bl.b.w);
             float q = 1 - dot(v, v) / (d.w * d.w * wide);
-            if (q > 0) { float w = q * q * q; sw += w; sx += d.xyz * w; sr += abs(d.w) * w; }
+            if (q > 0) { float w = q * q * q; sw += w; sx += d.xyz * w; sr += abs(d.w) * w; sn += bl.b.xyz * w; ss += bl.b.w * w; }
         }
     }
+    gOff = 0; gRbar = 0; gNbar = 0; gSbar = 0;
     if (sw < 1e-5) return -1;
     float3 off = p - sx / sw;
-    g = -off;
-    return Par.x * sr / sw - length(off);
+    gOff = off; gRbar = sr / sw; gSbar = ss / sw;
+    float nl = length(sn);
+    gNbar = nl > 1e-5 * sw ? sn / nl : 0;
+    float along = dot(off, gNbar);
+    float3 offS = off + gNbar * (along * gSbar);
+    // (which way its surface faces there)
+    g = -(off + gNbar * (along * ((1 + gSbar) * (1 + gSbar) - 1)));
+    return (Par.x * gRbar - length(offS)) / (1 + gSbar * abs(along) / max(length(off), 1e-6));
 }
 
 float Field(float3 p, out float3 g) { return FieldW(p, g, 1); }
@@ -200,10 +214,11 @@ POut PsBlob(VOut i)
         if (fS <= -0.5) discard;
         // (only how far it is across the thing's face from the liquid's middle counts, not how deep: the drops are
         // taken to lie as far under the real face as they're set to be sunk)
-        float3 off = -g;
-        float rbar = (fS + length(off)) / Par.x;
+        float3 off = gOff;
+        float rbar = gRbar, st = 1 + gSbar;
         float3 lat = off - nS * dot(off, nS);
-        filmT = Par.x * rbar - sqrt(dot(lat, lat) + More.y * More.y * rbar * rbar) + More.x;
+        // (as deep as the spot would be in the flat-lying liquid, were the drops as far under it as they're sunk)
+        filmT = (Par.x * rbar - sqrt(dot(lat, lat) + More.y * More.y * rbar * rbar)) / st + More.x;
         if (filmT <= 0) discard;
         film = true; tb = sd - 0.0002;
     }
@@ -286,9 +301,10 @@ POut PsBlob(VOut i)
 
     private static void VolDispose()
     {
-        foreach(var o in new[] { _volVs, _volPs, _volCb, _volRaster, _volDepthLess, _volDepthGreater, _volBgSrv, _volBg, _volZSrv, _volZ, _volRtv, _volDsv })
+        foreach(var o in new[] { _volVs, _volPs, _volCb, _volRaster, _volDepthLess, _volDepthGreater, _volBgSrv, _volBg, _volZSrv, _volZ, _volRtv, _volDsv, _volDropsSrv, _volDropsBuf })
             Release(o);
-        _volVs = _volPs = _volCb = _volRaster = _volDepthLess = _volDepthGreater = _volBgSrv = _volBg = _volZSrv = _volZ = _volRtv = _volDsv = 0;
+        _volVs = _volPs = _volCb = _volRaster = _volDepthLess = _volDepthGreater = _volBgSrv = _volBg = _volZSrv = _volZ = _volRtv = _volDsv = _volDropsSrv = _volDropsBuf = 0;
+        _volDropsCap = 0;
         for(int i = 0; i < 5; i++)
         {
             Release(_volGSrv[i]);
@@ -483,8 +499,16 @@ POut PsBlob(VOut i)
             return;
         if(n >= _volBalls.Length)
             Array.Resize(ref _volBalls, _volBalls.Length * 2);
+        if(n >= _volAux.Length)
+            Array.Resize(ref _volAux, Math.Max(_volAux.Length * 2, n + 1));
+        _volAux[n] = default;
         _volBalls[n++] = new Vector4(p, MathF.Min(r, VolCell * 0.5f / 1.45f));
     }
+
+    // (for each ball: which way is out of what it lies on, and how flat it lies there: 1 / flatness - 1; nothing for one in the air)
+    private static Vector4[] _volAux = new Vector4[4096], _volSorted = new Vector4[8192];
+    private static nint _volDropsBuf, _volDropsSrv;
+    private static int _volDropsCap;
 
     private static int VolBuild(ClimaxLook look)
     {
@@ -516,9 +540,12 @@ POut PsBlob(VOut i)
             float len = MathF.Sqrt(nr.X * nr.X + nr.Y * nr.Y + nr.Z * nr.Z);
             if(len < 1e-5f)
                 continue;
-            float sink = VolSinkNow + (VolSinkHeap - VolSinkNow) * Math.Clamp((nr.W - 1f) / 5f, 0f, 1f);
-            float k = b.W * sink / len;
+            float heap = Math.Clamp((nr.W - 1f) / VolHeapAt, 0f, 1f);
+            float sink = VolSinkNow + (VolSinkHeap - VolSinkNow) * heap;
+            float flat = Math.Clamp(VolFlat + (VolFlatHeap - VolFlat) * heap, 0.15f, 1f);
+            float k = b.W * sink * flat / len;
             _volBalls[i] = new Vector4(b.X - nr.X * k, b.Y - nr.Y * k, b.Z - nr.Z * k, b.W);
+            _volAux[i] = new Vector4(nr.X / len, nr.Y / len, nr.Z / len, 1f / flat - 1f);
         }
         int landedEnd = n;
         for(int i = 0; i < count; i++)
@@ -671,7 +698,11 @@ POut PsBlob(VOut i)
                 float r = MathF.Min(p.W, q.W) * 0.92f;
                 int steps = d > p.W * 1.3f ? 2 : 1;
                 for(int m = 1; m <= steps; m++)
+                {
                     VolAdd(ref n, Vector3.Lerp(pi, qj, (float)m / (steps + 1)), r);
+                    if(n - 1 < _volAux.Length && n - 1 > i)
+                        _volAux[n - 1] = _volAux[i];
+                }
             }
         }
         return n;
@@ -690,8 +721,8 @@ POut PsBlob(VOut i)
         if(n == 0)
             return;
         // sorted into the grid
-        if(_lqSorted.Length < n)
-            _lqSorted = new Vector4[Math.Max(n, _lqSorted.Length * 2)];
+        if(_volSorted.Length < n * 2)
+            _volSorted = new Vector4[Math.Max(n * 2, _volSorted.Length * 2)];
         if(_volCellOf.Length < n)
             _volCellOf = new uint[Math.Max(n, _volCellOf.Length * 2)];
         var cellOf = _volCellOf;
@@ -721,15 +752,32 @@ POut PsBlob(VOut i)
             // (the sign of its size: lying on something, or in the air)
             if(i < _volLandedEnd || i >= _volJoinStart)
                 ball.W = -ball.W;
-            _lqSorted[start[cellOf[i]]++] = ball;
+            int to = start[cellOf[i]]++;
+            _volSorted[to * 2] = ball;
+            _volSorted[to * 2 + 1] = _volAux[i];
         }
-        LiquidEnsureDrops(n);
+        if(n > _volDropsCap)
+        {
+            Release(_volDropsSrv);
+            Release(_volDropsBuf);
+            _volDropsBuf = _volDropsSrv = 0;
+            _volDropsCap = 0;
+            int cap = Math.Max(2048, (int)BitOperations.RoundUpToPowerOf2((uint)n));
+            var dv = Device();
+            var dd = new BufferDesc { ByteWidth = (uint)(cap * 32), Usage = 2, BindFlags = 8, CpuAccessFlags = 0x10000, MiscFlags = 0x40, StructureByteStride = 32 };
+            nint made = 0;
+            _volDropsBuf = Check(((delegate* unmanaged[Stdcall]<nint, BufferDesc*, void*, nint*, int>)V(dv, 3))(dv, &dd, null, &made), made, "liquid body balls");
+            var sv = new BufferSrvDesc { Format = 0, ViewDimension = 1, FirstElement = 0, NumElements = (uint)cap };
+            made = 0;
+            _volDropsSrv = Check(((delegate* unmanaged[Stdcall]<nint, nint, BufferSrvDesc*, nint*, int>)V(dv, 7))(dv, _volDropsBuf, &sv, &made), made, "liquid body balls view");
+            _volDropsCap = cap;
+        }
         Mapped m;
-        if(((delegate* unmanaged[Stdcall]<nint, nint, uint, uint, uint, Mapped*, int>)V(c, 14))(c, _lqDrops_, 0, 4, 0, &m) < 0)
+        if(((delegate* unmanaged[Stdcall]<nint, nint, uint, uint, uint, Mapped*, int>)V(c, 14))(c, _volDropsBuf, 0, 4, 0, &m) < 0)
             return;
-        fixed(Vector4* src = _lqSorted)
-            Buffer.MemoryCopy(src, m.Data, (long)_lqDropCap * 16, (long)n * 16);
-        ((delegate* unmanaged[Stdcall]<nint, nint, uint, void>)V(c, 15))(c, _lqDrops_, 0);
+        fixed(Vector4* src = _volSorted)
+            Buffer.MemoryCopy(src, m.Data, (long)_volDropsCap * 32, (long)n * 32);
+        ((delegate* unmanaged[Stdcall]<nint, nint, uint, void>)V(c, 15))(c, _volDropsBuf, 0);
         if(((delegate* unmanaged[Stdcall]<nint, nint, uint, uint, uint, Mapped*, int>)V(c, 14))(c, _lqCells, 0, 4, 0, &m) < 0)
             return;
         fixed(uint* src = _lqTable)
@@ -839,7 +887,7 @@ POut PsBlob(VOut i)
                 LightDir = new Vector4(Vector3.Normalize(-fwd * 0.6f - rightV * 0.45f + upV * 0.75f), Math.Clamp(VolShade * 2.2f / MathF.Max(look.Softness, 0.3f), 0f, 2.5f)),
                 Right = new Vector4(rightV, VolRatioMax),
                 Up = new Vector4(upV, VolChroma),
-                More = new Vector4(VolFilm, VolSinkNow, Math.Clamp(look.Opacity, 0f, 1f) * (1f - Math.Clamp(look.Transparency, 0f, 1f)), 0.12f * MathF.Max(look.Shine, 0f) / 0.12f),
+                More = new Vector4(VolFilm, VolSinkNow * VolFlat, Math.Clamp(look.Opacity, 0f, 1f) * (1f - Math.Clamp(look.Transparency, 0f, 1f)), 0.12f * MathF.Max(look.Shine, 0f) / 0.12f),
             };
             if(((delegate* unmanaged[Stdcall]<nint, nint, uint, uint, uint, Mapped*, int>)V(c, 14))(c, _volCb, 0, 4, 0, &m) < 0)
                 return;
@@ -884,7 +932,7 @@ POut PsBlob(VOut i)
                 nint cb = _volCb;
                 ((delegate* unmanaged[Stdcall]<nint, uint, uint, nint*, void>)V(c, 7))(c, 5, 1, &cb);
                 ((delegate* unmanaged[Stdcall]<nint, uint, uint, nint*, void>)V(c, 16))(c, 5, 1, &cb);
-                nint* mine = stackalloc nint[9] { _lqDropsSrv, _lqCellsSrv, _volBgSrv, _volGSrv[0], _volGSrv[1], _volGSrv[2], _volGSrv[3], _volGSrv[4], _volZSrv };
+                nint* mine = stackalloc nint[9] { _volDropsSrv, _lqCellsSrv, _volBgSrv, _volGSrv[0], _volGSrv[1], _volGSrv[2], _volGSrv[3], _volGSrv[4], _volZSrv };
                 ((delegate* unmanaged[Stdcall]<nint, uint, uint, nint*, void>)V(c, 8))(c, 20, 9, mine);
                 ((delegate* unmanaged[Stdcall]<nint, uint, uint, nint*, void>)V(c, 25))(c, 20, 2, mine);
                 ((delegate* unmanaged[Stdcall]<nint, uint, uint, void>)V(c, 13))(c, (uint)n * 6, 0);
