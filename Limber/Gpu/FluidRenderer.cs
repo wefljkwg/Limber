@@ -190,7 +190,7 @@ cbuffer C : register(b0)
     float4 Extra;
     float4 Fwd;
     float4 SceneLight;
-    float4 Mode;
+    float4 Finish;
     float4 Blur3;
 };
 struct Piece { float4 A; float4 B; float4 U; float4 V; };
@@ -591,14 +591,14 @@ float4 PsComposite(FullOut i) : SV_Target0
     // ropes and beads). Opaque: milky all through, only its thinnest edges let anything show. Solid: nothing shows.
     float deep = thick / max(Blur3.y, 1e-6);          // how many drops deep
     float through;
-    if (Mode.x < 0.5) through = saturate(exp(-deep * 0.16) * max(Shade3.x, 0.85));
-    else if (Mode.x < 1.5) through = saturate(exp(-deep * 0.9) * 0.55);
+    if (Finish.x < 0.5) through = saturate(exp(-deep * 0.16) * max(Shade3.x, 0.85));
+    else if (Finish.x < 1.5) through = saturate(exp(-deep * 0.9) * 0.55);
     else through = 0;
     through = through + (1 - through) * Extra.x;
     float3 under = behind * lerp(float3(1, 1, 1), Color.rgb, 0.35) + Color.rgb * illum * 0.12;
     float3 col = lerp(lit, under + spec * Shade2.w * (0.35 + 0.65 * illum), through);
     // (there where enough liquid adds up: Blur3.y is a lone landed drop's depth)
-    float alpha = (Mode.x > 1.5 ? smoothstep(Blur3.y * 0.6, Blur3.y * 0.7, thick) : smoothstep(Blur3.y * 0.45, Blur3.y * 0.8, thick)) * Color.a;
+    float alpha = (Finish.x > 1.5 ? smoothstep(Blur3.y * 0.6, Blur3.y * 0.7, thick) : smoothstep(Blur3.y * 0.45, Blur3.y * 0.8, thick)) * Color.a;
     if (Blur3.w > 0.5)
     {
         float sT = SceneUv.w > 0.5 ? SceneDistance(uv) : 1e9;
