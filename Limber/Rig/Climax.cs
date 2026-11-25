@@ -562,6 +562,9 @@ public sealed class ClimaxService
     }
 
     /// <summary><paramref name="kind"/>: 0 a drop, 1 the string between two drops in flight, 2 a piece of a hanging strand.</summary>
+    /// <summary>How long a hanging strand lasts before it has thinned away, seconds.</summary>
+    public static float HangLife = 7f;
+
     private void Add(Vector3 a, float ra, Vector3 b, float rb, float kind = 0f)
     {
         if(_buildCount >= _build.Length)
@@ -1480,6 +1483,14 @@ public sealed class ClimaxService
                 {
                     if(_state[i] == Air)
                     {
+                        // (a strand doesn't hang for ever: it thins away and what's left of it drops. One that had caught
+                        // on something stayed there as a stiff cord)
+                        if(_hang[i] && _age[i] > HangLife)
+                        {
+                            _hang[i] = false;
+                            _link[i] = -1;
+                            _size[i] = MathF.Min(_size[i], 0.6f);
+                        }
                         if(_hang[i])
                         {
                             // (never quite still: a slow drift, different for each, so strands curl and sway)
@@ -2185,7 +2196,9 @@ public sealed class ClimaxService
                     float fAt = Math.Clamp(_run[i], 0f, 1f);
                     float let = Math.Clamp(MathF.Sqrt(MathF.Max(_ran[i], 1e-5f) / MathF.Max(len, 1e-5f)), 0.5f, 1f);
                     float shape = 0.5f + 1.1f * MathF.Pow(1f - fAt, 3f) + 0.7f * MathF.Pow(fAt, 6f);
-                    float rr = size * AirSize * 0.6f * let * shape;
+                    float rr = size * AirSize * 0.6f * let * shape * Math.Clamp((HangLife - _age[i]) / 2f, 0f, 1f);
+                    if(rr <= 1e-5f)
+                        continue;
                     const int Cuts = 3;
                     var was = p1;
                     for(int c = 1; c <= Cuts; c++)
