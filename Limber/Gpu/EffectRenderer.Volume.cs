@@ -19,7 +19,7 @@ public static unsafe partial class EffectRenderer
     public static bool LiquidVolumeOn = true;
     /// <summary>Tunables (research console): the surface's level, how far the landed balls sit in the skin (of their
     /// size), sizes of landed / airborne balls, which of the game's layers is the colour of things (-1: none).</summary>
-    public static float VolIso = 0.7f, VolSink = 0.2f, VolCoat = 1f, VolAir = 2.4f, VolGamma = 1f, VolShade = 1f, VolRatioMax = 3f, VolSmooth = 1.4f, VolGain = 1.3f, VolLink = 2.2f, VolString = 1.15f, VolChroma = 0.25f;
+    public static float VolIso = 0.7f, VolSink = 0.2f, VolCoat = 1.15f, VolAir = 2.4f, VolGamma = 1f, VolShade = 1f, VolRatioMax = 3f, VolSmooth = 1.4f, VolGain = 1.12f, VolGlint = 0.9f, VolLink = 2.2f, VolString = 1.15f, VolChroma = 0.25f;
     public static int VolAlbedo = 2, VolDebug;
     public static bool VolSoft = true;
     public static string VolInfo => $"body: {_volBlobs} balls (typical {_volMeanR * 1000f:0.0} mm), drawn {_volDrawn} time(s) last frame, layers {_volGSeen}, a frame takes {_lqFrameMs:0.0} ms, its build {_volBuildMs:0.00} ms; targets {LiquidTargets.Count}, watched meshes {_map.Count}, hooks {(_drawIndexed?.IsEnabled ?? false)}/{(_drawIndexedInstanced?.IsEnabled ?? false)}, waiting since frame {_volPendingFrame} of {_lqFrame}, failed {_lqFailed}, effects error '{_error}'; {LiquidError}";
@@ -211,8 +211,9 @@ POut PsBlob(VOut i)
     float bright = max(E.r, max(E.g, E.b));
     float3 L = normalize(LightDir.xyz), H = normalize(L + V);
     float ndv = saturate(dot(n, V)), ndh = saturate(dot(n, H));
-    float shade = lerp(1, lerp(0.72, 1.0, pow(ndv, 0.7)) * lerp(0.86, 1.06, n.y * 0.5 + 0.5), LightDir.w);
-    float glint = pow(ndh, Shine.y) * Shine.x + pow(1 - ndv, 4) * Shine.z;
+    float wrap = saturate(dot(n, L) * 0.5 + 0.5);
+    float shade = lerp(1, lerp(0.78, 1.0, pow(ndv, 0.7)) * lerp(0.74, 1.04, wrap), LightDir.w);
+    float glint = pow(ndh, Shine.y) * Shine.x + pow(ndh, 14) * Shine.x * 0.12 + pow(1 - ndv, 4) * Shine.z;
     float3 lit = Tint.rgb * E * shade + float3(1, 0.98, 0.95) * glint * (0.15 + bright);
     // how much liquid is behind this spot of its surface: down to the thing it lies on, or through itself
     float3 g2;
@@ -698,7 +699,7 @@ POut PsBlob(VOut i)
                 View = new Vector4(1f / td.Width, 1f / td.Height, VolCell, LqTable),
                 Par = new Vector4(VolIso, VolSmooth * VolSmooth, VolDebug, VolAlbedo),
                 Tint = new Vector4(look.Color, Math.Clamp(look.Finish, 0, 2)),
-                Shine = new Vector4(LiquidGlint, 90f, LiquidSheen, _volZSrv != 0 && VolSoft ? 1 : 0),
+                Shine = new Vector4(VolGlint, 140f, LiquidSheen, _volZSrv != 0 && VolSoft ? 1 : 0),
                 LightDir = new Vector4(Vector3.Normalize(-fwd * 0.6f - rightV * 0.45f + upV * 0.75f), VolShade),
                 Right = new Vector4(rightV, VolRatioMax),
                 Up = new Vector4(upV, VolChroma),
