@@ -506,7 +506,7 @@ float4 PsComposite(FullOut i) : SV_Target0
     // outline comes from the thickness, which is smooth; cut at the drops' own edges it was scalloped)
     if (t <= 0)
     {
-        if (Thickness.Load(int3(px, 0)) < Blur3.y * 0.45 || SceneUv.w < 0.5) discard;
+        if (Thickness.Load(int3(px, 0)) < Blur3.y * 0.12 || SceneUv.w < 0.5) discard;
         t = SceneDistance(uv) - 0.0005;
         if (t > 1e8) discard;
         // (only on the same surface as the liquid beside it: past the body's edge the smoothed thickness reaches over
@@ -598,7 +598,7 @@ float4 PsComposite(FullOut i) : SV_Target0
     float3 under = behind * lerp(float3(1, 1, 1), Color.rgb, 0.35) + Color.rgb * illum * 0.12;
     float3 col = lerp(lit, under + spec * Shade2.w * (0.35 + 0.65 * illum), through);
     // (there where enough liquid adds up: Blur3.y is a lone landed drop's depth)
-    float alpha = (Finish.x > 1.5 ? smoothstep(Blur3.y * 0.6, Blur3.y * 0.7, thick) : smoothstep(Blur3.y * 0.45, Blur3.y * 0.8, thick)) * Color.a;
+    float alpha = (Finish.x > 1.5 ? smoothstep(Blur3.y * 0.2, Blur3.y * 0.26, thick) : smoothstep(Blur3.y * 0.12, Blur3.y * 0.32, thick)) * Color.a;
     if (Blur3.w > 0.5)
     {
         float sT = SceneUv.w > 0.5 ? SceneDistance(uv) : 1e9;
