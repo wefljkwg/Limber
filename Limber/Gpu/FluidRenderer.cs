@@ -374,14 +374,14 @@ float Coat(float3 ro, float3 rd, float4 A, float4 B, float3 nrm, float sceneT, o
         if (sceneT < 1e8 && abs(sceneT - tp) > max(R * 1.5, 0.012)) return -1;
         float kp = 1 - d2p / (R * R);
         h = Blur3.y * kp * kp * kp;
-        return (sceneT < 1e8 ? min(sceneT, tp) : tp) - h;
+        return (sceneT < 1e8 ? min(sceneT, tp) : tp) - h * 5;
     }
     float along; float d2 = RaySeg(ro, rd, A.xyz, B.xyz, along);
     if (d2 >= R * R) return -1;
     float k = 1 - d2 / (R * R);
     h = Blur3.y * k * k * k;
     if (sceneT < 1e8 && abs(sceneT - along) > max(R * 1.5, 0.012)) return -1;
-    return (sceneT < 1e8 ? sceneT : along) - h;
+    return (sceneT < 1e8 ? sceneT : along) - h * 5;
 }
 
 // A ray through an ellipsoid (centre c, axes a1 a2 a3, each as long as that radius): the distance in (-1 if missed),
@@ -546,11 +546,11 @@ float4 PsComposite(FullOut i) : SV_Target0
         int sp = clamp((int)(0.0015 / max(mpp, 1e-6)), 1, 6);
         float hr = Thickness.Load(int3(px + int2(sp, 0), 0)), hl = Thickness.Load(int3(px - int2(sp, 0), 0));
         float hd = Thickness.Load(int3(px + int2(0, sp), 0)), hu = Thickness.Load(int3(px - int2(0, sp), 0));
-        float lvl = Blur3.y * 1.5;
+        float lvl = Blur3.y * 4;
         hr = lvl * (1 - exp(-hr / lvl)); hl = lvl * (1 - exp(-hl / lvl)); hd = lvl * (1 - exp(-hd / lvl)); hu = lvl * (1 - exp(-hu / lvl));
         float3 rn = normalize(Right.xyz), un = normalize(Up.xyz);
         float2 g = float2(hr - hl, hu - hd) * 0.5 / max(mpp * sp, 1e-6);
-        n = normalize(n - (rn * g.x + un * g.y) * 1.6);
+        n = normalize(n - (rn * g.x + un * g.y) * 3.5);
         if (dot(n, -rd) < 0.05) n = normalize(n + (-rd) * (0.05 - dot(n, -rd)));
     }
     float3 v = -rd;
@@ -627,8 +627,8 @@ float4 PsComposite(FullOut i) : SV_Target0
     // in its ropes and where it has gathered. Opaque: white but for its thin edges. Solid: white to a firm edge.
     // (as in real footage: two things, not one haze. Where it has gathered it's white, with a soft but definite
     // edge; where it's only a film it's nearly clear, the skin under it sharp, with just a milky tint and the sheen)
-    float lo = Finish.x < 0.5 ? 2.2 : (Finish.x < 1.5 ? 0.9 : 0.35), hi = Finish.x < 0.5 ? 5.0 : (Finish.x < 1.5 ? 2.4 : 0.6);
-    float film = (Finish.x < 0.5 ? 0.10 : (Finish.x < 1.5 ? 0.22 : 0)) * smoothstep(0.25, 1.0, deep);
+    float lo = Finish.x < 0.5 ? 1.3 : (Finish.x < 1.5 ? 0.7 : 0.35), hi = Finish.x < 0.5 ? 3.6 : (Finish.x < 1.5 ? 2.0 : 0.6);
+    float film = (Finish.x < 0.5 ? 0.3 : (Finish.x < 1.5 ? 0.5 : 0)) * smoothstep(0.25, 1.0, deep);
     float cover = max(smoothstep(lo, hi, deep) * (Finish.x < 0.5 ? 0.96 : 1), film);
     // (in the air it's a rope seen whole: white, only its rim soft)
     {
@@ -1257,7 +1257,7 @@ float4 PsComposite(FullOut i) : SV_Target0
             Probe1 = probes.Length > 1 ? new Vector4(probes[1], 1) : default,
             Probe2 = probes.Length > 2 ? new Vector4(probes[2], 1) : default,
             Probe3 = probes.Length > 3 ? new Vector4(probes[3], 1) : default,
-            Blur = new Vector4(1, 0, MathF.Max(look.Smoothing, 0f) * 0.6f, pixelsPerMetre),
+            Blur = new Vector4(1, 0, MathF.Max(look.Smoothing, 0f) * 1.5f, pixelsPerMetre),
             // (the widest smoothing, in pixels: big enough at this resolution to melt the drops into one surface)
             Blur2 = new Vector4(MathF.Max(look.MergeDepth, 0.001f), cap, MathF.Max(look.CoatSpread, 0.2f), MathF.Max(look.CoatHeight, 0.01f)),
             Mode = new Vector4(Math.Clamp(look.Finish, 0, 2), 0, 0, 0),
