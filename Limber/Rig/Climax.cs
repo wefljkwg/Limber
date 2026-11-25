@@ -1344,7 +1344,7 @@ public sealed class ClimaxService
                                 _run[i] = MathF.Max(_run[i] - step, 0f);
                                 // (its trail: a thin drop left behind every little way)
                                 float gone = MathF.Max(_ran[i], 0f) + step;
-                                if(gone > r * 0.9f)
+                                if(gone > r * 1.5f)
                                 {
                                     gone = 0f;
                                     int t2 = _n < _capacity - 64 ? New(on, Vector3.Zero) : -1;
@@ -1356,7 +1356,7 @@ public sealed class ClimaxService
                                         _pointOff[t2] = _pointOff[i];
                                         _local[t2] = beside;
                                         _wn[t2] = sn;
-                                        _size[t2] = 0.62f;
+                                        _size[t2] = 0.6f;
                                         _ran[t2] = -1f;
                                         _landedAge[t2] = 0.001f;
                                         _clearOfSelf[t2] = true;

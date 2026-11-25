@@ -539,12 +539,17 @@ float4 PsComposite(FullOut i) : SV_Target0
     // more of it has gathered, so its shine runs over one soft surface instead of a pebbling of drops.
     {
         float cap = Blur3.y * 8;
-        float h0 = min(thick, cap), hr = min(Thickness.Load(int3(px + int2(1, 0), 0)), cap), hl = min(Thickness.Load(int3(px - int2(1, 0), 0)), cap);
-        float hd = min(Thickness.Load(int3(px + int2(0, 1), 0)), cap), hu = min(Thickness.Load(int3(px - int2(0, 1), 0)), cap);
+        // (over a few pixels, and levelling off where it's deep: a rope is round across, a pool is flat on top with
+        // round edges; each drop's own bump isn't shown)
         float mpp = t / max(Blur.w, 1);   // metres a pixel here
+        int sp = clamp((int)(0.0015 / max(mpp, 1e-6)), 1, 6);
+        float hr = Thickness.Load(int3(px + int2(sp, 0), 0)), hl = Thickness.Load(int3(px - int2(sp, 0), 0));
+        float hd = Thickness.Load(int3(px + int2(0, sp), 0)), hu = Thickness.Load(int3(px - int2(0, sp), 0));
+        float lvl = Blur3.y * 1.5;
+        hr = lvl * (1 - exp(-hr / lvl)); hl = lvl * (1 - exp(-hl / lvl)); hd = lvl * (1 - exp(-hd / lvl)); hu = lvl * (1 - exp(-hu / lvl));
         float3 rn = normalize(Right.xyz), un = normalize(Up.xyz);
-        float2 g = float2(hr - hl, hu - hd) * 0.5 / max(mpp, 1e-6);
-        n = normalize(n - (rn * g.x + un * g.y) * 6);
+        float2 g = float2(hr - hl, hu - hd) * 0.5 / max(mpp * sp, 1e-6);
+        n = normalize(n - (rn * g.x + un * g.y) * 5);
         if (dot(n, -rd) < 0.05) n = normalize(n + (-rd) * (0.05 - dot(n, -rd)));
     }
     float3 v = -rd;
