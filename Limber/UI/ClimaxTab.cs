@@ -1,4 +1,4 @@
-using System;
+﻿using System;
 using System.Collections.Generic;
 using System.Linq;
 using System.Numerics;
@@ -313,6 +313,26 @@ public sealed class ClimaxTab
             _dirty = true;
         }
 
+        int consistency = e.Consistency;
+        ImGui.SetNextItemWidth(Limber.UI.Fit.Fixed(160f * ImGuiHelpers.GlobalScale));
+        if(ImGui.Combo("Consistency###consistency", ref consistency, ClimaxEmitter.Consistencies, ClimaxEmitter.Consistencies.Length))
+        {
+            e.SetConsistency(consistency);
+            _dirty = true;
+        }
+        if(ImGui.IsItemHovered())
+            ImGui.SetTooltip("Runny: flows off in long drips. Sticky: clings, with long gooey strings and slow short drips.\nThin: fine ropes and a light film. Thick: heavy ropes that pile up and barely move.\n(Sets the liquid's sliders below; change any of them after and it's yours.)");
+        ImGui.SameLine();
+        float coat = e.Coat;
+        ImGui.SetNextItemWidth(Limber.UI.Fit.Fixed(160f * ImGuiHelpers.GlobalScale));
+        if(ImGui.SliderFloat("Coats her###coats", ref coat, 0.5f, 3f, "x%.2f"))
+        {
+            e.Coat = coat;
+            _dirty = true;
+        }
+        if(ImGui.IsItemHovered())
+            ImGui.SetTooltip("How far what lands spreads over the skin: low leaves ropes and beads, high joins it into one coat over her.");
+
         ImGui.TextUnformatted("Behaves like:");
         bool firstPreset = false; // (the first goes next to the label)
         foreach(var (pname, tip, make) in Presets)
@@ -604,7 +624,32 @@ public sealed class ClimaxTab
 
     private void DrawLookControls(ClimaxLook l)
     {
-        ImGui.TextDisabled("Drawn by the game itself, so it's lit, shadowed and blurred like everything else.");
+        int finish = l.Finish;
+        ImGui.SetNextItemWidth(Limber.UI.Fit.Fixed(160f * ImGuiHelpers.GlobalScale));
+        if(ImGui.Combo("Finish###look_finish", ref finish, "Translucent\0Opaque\0Solid\0"))
+        {
+            l.Finish = finish;
+            _dirty = true;
+        }
+        if(ImGui.IsItemHovered())
+            ImGui.SetTooltip("Translucent: skin shows through wherever it isn't deep. Opaque: milky, only its thin edges let anything through.\nSolid: nothing shows through.");
+        ImGui.SameLine();
+        var finishColor = l.Color;
+        ImGui.SetNextItemWidth(Limber.UI.Fit.Fixed(200f * ImGuiHelpers.GlobalScale));
+        if(ImGui.ColorEdit3("Colour###look_color_top", ref finishColor))
+        {
+            l.Color = finishColor;
+            _dirty = true;
+        }
+        int drawer = l.Drawer;
+        ImGui.SetNextItemWidth(Limber.UI.Fit.Fixed(260f * ImGuiHelpers.GlobalScale));
+        if(ImGui.Combo("Drawn by###look_drawer", ref drawer, "The game (carrier models)\0Limber (on the finished picture)\0"))
+        {
+            l.Drawer = drawer;
+            _dirty = true;
+        }
+        if(ImGui.IsItemHovered())
+            ImGui.SetTooltip("Limber's own drawing lies exactly on the skin and has the finishes above. The game's drawing is lit and shadowed by the game,\nbut its surface is coarser and the finishes don't apply to it.");
         ImGui.TextUnformatted("Looks like:");
         bool firstLook = false;
         foreach(var (pname, tip, apply) in LookPresets)

@@ -1886,6 +1886,14 @@ public sealed class Plugin : IDalamudPlugin
             case "fit":
                 Limber.Rig.ClimaxSurface.FitVariant = int.Parse(a[1]);
                 return $"  refit variant {Limber.Rig.ClimaxSurface.FitVariant} (takes a change of outfit or a reload of the skin to show)";
+            case "consistency":
+            {
+                var ce = Find(a[1]);
+                if(ce == null)
+                    return "  no such emitter";
+                ce.SetConsistency(int.Parse(a[2]));
+                return $"  {ce.Name}: {Limber.Rig.ClimaxEmitter.Consistencies[ce.Consistency]}";
+            }
             case "view":
                 Limber.Gpu.FluidRenderer.DebugView = a.Length > 1 ? int.Parse(a[1]) : 0;
                 return $"  view {Limber.Gpu.FluidRenderer.DebugView}";

@@ -49,7 +49,10 @@ public sealed class ClimaxLook
     public float Subsurface { get; set; } = 0.12f;
     /// <summary>Experimental: drawn by the game itself (in a carrier model, by its path), and Limber's own drawing as well.</summary>
     /// <summary>What draws it: 0 the game (a surface written into carrier models), 1 Limber (worked out per pixel on the finished picture).</summary>
-    public int Drawer { get; set; }
+    public int Drawer { get; set; } = 1;
+    /// <summary>The finish: 0 translucent (skin shows through where it's thin), 1 opaque (milky, only its thin edges let
+    /// anything through), 2 solid (nothing shows through).</summary>
+    public int Finish { get; set; }
     public bool GameDrawn { get; set; }
     public string GameCarrier { get; set; } = "";
     public bool AlsoLimberDrawn { get; set; }
@@ -213,6 +216,13 @@ public sealed class ClimaxEmitter
     public bool DripStrings { get; set; } = true;
     /// <summary>How much liquid on the skin keeps creeping down after it's slowed (a share of how fast it first ran).</summary>
     public float Creep { get; set; } = 0.2f;
+    /// <summary>Drips: the share of landed drops that run on down the skin as a drip (0..1), how far each runs (metres,
+    /// about), and how fast (metres a second on a steep surface). A drip leaves a thin trail and ends in a bead.</summary>
+    public float DripShare { get; set; } = 0.25f;
+    public float DripLength { get; set; } = 0.05f;
+    public float DripSpeed { get; set; } = 0.03f;
+    /// <summary>The consistency last picked (0: set by hand, 1 runny, 2 sticky, 3 thin, 4 thick).</summary>
+    public int Consistency { get; set; }
     /// <summary>How far stuck drops sit out from the skin (times their size; lower sinks them in).</summary>
     public float SitOut { get; set; } = 0.35f;
     /// <summary>Stuck drops drawn this much bigger (a coat instead of beads).</summary>
@@ -236,6 +246,37 @@ public sealed class ClimaxEmitter
     public int MaxDrops { get; set; } = 15000;
     /// <summary>The aim shown as a wireframe: the emitter, its spread and the arcs of the first and last spurts.</summary>
     public bool ShowAim { get; set; }
+
+    public static readonly string[] Consistencies = ["By hand", "Runny", "Sticky", "Thin", "Thick"];
+
+    /// <summary>One of the four consistencies put on: how it flows, strings, drips and how much of it there is.</summary>
+    public void SetConsistency(int which)
+    {
+        Consistency = Math.Clamp(which, 0, 4);
+        switch(Consistency)
+        {
+            case 1: // runny: flows off quickly in long drips, little stringing
+                (Viscosity, Cohesion, Friction, Settle, Stretch, StringLength) = (0.2f, 0.45f, 0.5f, 0.12f, 2f, 0.08f);
+                (DripShare, DripLength, DripSpeed, Creep, DripChance) = (0.45f, 0.11f, 0.07f, 0.3f, 0.7f);
+                (Thickness, Drop, Coat) = (0.0045f, 0.003f, 0.9f);
+                break;
+            case 2: // sticky: clings where it lands, long gooey strings, slow short drips
+                (Viscosity, Cohesion, Friction, Settle, Stretch, StringLength) = (0.85f, 1.3f, 0.95f, 0.4f, 5f, 0.22f);
+                (DripShare, DripLength, DripSpeed, Creep, DripChance) = (0.18f, 0.035f, 0.012f, 0.1f, 0.35f);
+                (Thickness, Drop, Coat) = (0.0055f, 0.003f, 1f);
+                break;
+            case 3: // thin: fine ropes, a light watery film
+                (Viscosity, Cohesion, Friction, Settle, Stretch, StringLength) = (0.35f, 0.6f, 0.7f, 0.2f, 2.5f, 0.1f);
+                (DripShare, DripLength, DripSpeed, Creep, DripChance) = (0.3f, 0.06f, 0.04f, 0.2f, 0.5f);
+                (Thickness, Drop, Coat) = (0.003f, 0.0022f, 0.8f);
+                break;
+            case 4: // thick: heavy ropes that pile up and barely move
+                (Viscosity, Cohesion, Friction, Settle, Stretch, StringLength) = (0.95f, 1.5f, 0.9f, 0.35f, 3.5f, 0.15f);
+                (DripShare, DripLength, DripSpeed, Creep, DripChance) = (0.12f, 0.025f, 0.008f, 0.08f, 0.2f);
+                (Thickness, Drop, Coat) = (0.009f, 0.0038f, 1.3f);
+                break;
+        }
+    }
 
     public ClimaxEmitter Copy()
     {
@@ -730,7 +771,7 @@ public sealed class ClimaxService
         private Vector3[] _x = [], _v = [], _p = [], _local = [], _localNormal = [], _newV = [], _wn = [];
         private float[] _age = [], _landedAge = [], _lambda = [], _rest = [];
         private int[] _bone = [], _link = [], _remap = [], _point = [];
-        private float[] _pointOff = [];
+        private float[] _pointOff = [], _size = [], _run = [], _ran = [];
         private Vector3[] _dp = [];
         /// <summary>Flying drops' and strings' drawn size, as a share of landed liquid's.</summary>
         public static float AirSize = 0.5f;
@@ -784,6 +825,9 @@ public sealed class ClimaxService
             Array.Resize(ref _link, capacity);
             Array.Resize(ref _point, capacity);
             Array.Resize(ref _pointOff, capacity);
+            Array.Resize(ref _size, capacity);
+            Array.Resize(ref _run, capacity);
+            Array.Resize(ref _ran, capacity);
             Array.Resize(ref _rest, capacity);
             Array.Resize(ref _remap, capacity);
             Array.Resize(ref _dp, capacity);
@@ -825,6 +869,10 @@ public sealed class ClimaxService
             _link[i] = -1;
             _rest[i] = 0f;
             _point[i] = -1;
+            _size[i] = 1f;
+            _run[i] = 0f;
+            _ran[i] = 0f;
+            _local[i] = Vector3.Zero;
             return i;
         }
 
@@ -859,6 +907,9 @@ public sealed class ClimaxService
                     _rest[w] = _rest[i];
                     _point[w] = _point[i];
                     _pointOff[w] = _pointOff[i];
+                    _size[w] = _size[i];
+                    _run[w] = _run[i];
+                    _ran[w] = _ran[i];
                     _shapeC[w] = _shapeC[i];
                     _ax1[w] = _ax1[i];
                     _ax2[w] = _ax2[i];
@@ -1261,12 +1312,24 @@ public sealed class ClimaxService
                     continue;
                 if(_point[i] >= 0 && bodies.TryGetValue(_body[i], out var sb2) && sb2.Skin is { } skin && _point[i] < skin.Count && skin.Valid[_point[i]])
                 {
-                    // on the real skin: where its point is now; running down it, onto the next point down
+                    // on the real skin: beside its point, where that is now; a drip runs on down it
                     int k = _point[i];
-                    var on = skin.Pos[k] + skin.Nrm[k] * _pointOff[i];
                     var sn = skin.Nrm[k];
+                    var beside = _local[i] - sn * Vector3.Dot(_local[i], sn);
+                    var on = skin.Pos[k] + beside + sn * _pointOff[i];
+                    if(_landedAge[i] == 0f && _run[i] == 0f && _ran[i] == 0f)
+                    {
+                        // (just landed: some become drips, each with its own way to go, a bead at its end)
+                        _ran[i] = -1f;
+                        if(Rand() < Math.Clamp(e.DripShare, 0f, 1f))
+                        {
+                            _run[i] = MathF.Max(e.DripLength, 0f) * (0.25f + 1.5f * Rand() * Rand());
+                            _size[i] = 1.25f;
+                        }
+                    }
                     _landedAge[i] += dt;
-                    float runS = e.RunSpeed * MathF.Max(1f - _landedAge[i] / MathF.Max(e.RunTime, 0.01f), Math.Clamp(e.Creep, 0f, 1f));
+                    float slow = e.RunSpeed * MathF.Max(1f - _landedAge[i] / MathF.Max(e.RunTime, 0.01f), Math.Clamp(e.Creep, 0f, 1f)) * 0.25f;
+                    float runS = _run[i] > 0f ? MathF.Max(e.DripSpeed, 0f) * (0.5f + ((i * 7919) % 100) / 100f) : slow;
                     if(runS > 0f)
                     {
                         var down = new Vector3(0, -1, 0);
@@ -1274,16 +1337,52 @@ public sealed class ClimaxService
                         float l = along.Length();
                         if(l > 0.05f)
                         {
-                            var to = on + along / l * (runS * l * dt * (0.6f + 0.8f * ((i * 7919) % 100) / 100f));
+                            float step = runS * l * dt;
+                            var to = on + along / l * step;
+                            if(_run[i] > 0f)
+                            {
+                                _run[i] = MathF.Max(_run[i] - step, 0f);
+                                // (its trail: a thin drop left behind every little way)
+                                float gone = MathF.Max(_ran[i], 0f) + step;
+                                if(gone > r * 0.9f)
+                                {
+                                    gone = 0f;
+                                    int t2 = _n < _capacity - 64 ? New(on, Vector3.Zero) : -1;
+                                    if(t2 >= 0)
+                                    {
+                                        _state[t2] = Stuck;
+                                        _body[t2] = _body[i];
+                                        _point[t2] = k;
+                                        _pointOff[t2] = _pointOff[i];
+                                        _local[t2] = beside;
+                                        _wn[t2] = sn;
+                                        _size[t2] = 0.62f;
+                                        _ran[t2] = -1f;
+                                        _landedAge[t2] = 0.001f;
+                                        _clearOfSelf[t2] = true;
+                                        _dripped[t2] = true;
+                                    }
+                                }
+                                _ran[i] = gone;
+                                if(_run[i] <= 0f)
+                                    _ran[i] = -1f;
+                            }
                             int k2 = ClimaxSurface.Nearest(skin, to, 0.02f, out _);
                             if(k2 >= 0)
                             {
                                 _point[i] = k2;
-                                on = skin.Pos[k2] + skin.Nrm[k2] * _pointOff[i];
                                 sn = skin.Nrm[k2];
+                                beside = to - skin.Pos[k2];
+                                beside -= sn * Vector3.Dot(beside, sn);
+                                if(beside.Length() > 0.012f)
+                                    beside *= 0.012f / beside.Length();
+                                on = skin.Pos[k2] + beside + sn * _pointOff[i];
                             }
                         }
+                        else if(_run[i] > 0f && sn.Y > 0.5f)
+                            _run[i] = 0f; // (on a flat place: it stops there)
                     }
+                    _local[i] = beside;
                     _x[i] = on;
                     _wn[i] = sn;
                     if(sn.Y < -0.3f && _landedAge[i] > 0.5f && !_dripped[i] && Rand() < e.DripChance * -sn.Y * dt)
@@ -1825,8 +1924,18 @@ public sealed class ClimaxService
             _bone[i] = -1;
             _point[i] = point;
             _pointOff[i] = off;
-            _x[i] = skin.Pos[point] + skin.Nrm[point] * off;
+            // (where it landed beside that point, along the skin: set on the point itself, the drops gathered into
+            // clumps at the skin's points, a centimetre apart, and a rope landed as a row of blobs)
+            var beside = _x[i] - skin.Pos[point];
+            beside -= skin.Nrm[point] * Vector3.Dot(beside, skin.Nrm[point]);
+            if(beside.Length() > 0.012f)
+                beside *= 0.012f / beside.Length();
+            _local[i] = MathUtil.IsFinite(beside) ? beside : Vector3.Zero;
+            _x[i] = skin.Pos[point] + _local[i] + skin.Nrm[point] * off;
             _wn[i] = skin.Nrm[point];
+            _size[i] = 1f;
+            _run[i] = 0f;
+            _ran[i] = 0f;
             _p[i] = _x[i];
             _v[i] = Vector3.Zero;
             _landedAge[i] = 0f;
@@ -1908,7 +2017,7 @@ public sealed class ClimaxService
                 float r = size;
                 bool landed = _state[i] != Air;
                 if(landed)
-                    r *= e.Coat * (_state[i] == Puddle ? MathF.Max(e.PuddleSpread, 0.2f) / 1.4f : 1f);
+                    r *= e.Coat * (_state[i] == Puddle ? MathF.Max(e.PuddleSpread, 0.2f) / 1.4f : 1f) * (_size[i] > 0f ? _size[i] : 1f);
                 if(stay > 0f && landed && _landedAge[i] > stay)
                     r *= MathF.Max(1f - (_landedAge[i] - stay) / fade, 0f);
                 if(r <= 1e-5f)
