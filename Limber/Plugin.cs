@@ -1857,6 +1857,7 @@ public sealed class Plugin : IDalamudPlugin
                 if(pr == null)
                     return "  no such setting";
                 pr.SetValue(look, Parse(pr.PropertyType, a[2]));
+                SaveConfig();
                 return $"  look.{pr.Name} = {pr.GetValue(look)}";
             }
             case "fire":
