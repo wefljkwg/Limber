@@ -407,7 +407,7 @@ DepthOut PsDepth(ShapeOut i)
     else if (i.B.w < 0) { if (dot(i.U.xyz, i.U.xyz) > 0.25 && dot(i.U.xyz, rd) > 0.3) discard; t = Coat(ro, rd, i.A, i.B, i.U.xyz, sceneT, h); }
     else t = Hit(ro, rd, i.A.xyz, i.B.xyz, min(i.A.w, i.B.w));
     if (t <= 0) discard;
-    if (t > sceneT + 0.004) discard;
+    if (t > sceneT + 0.004 && Blur3.w < 3.5) discard;
     DepthOut o; o.t = t; o.z = saturate(t / 2000.0); return o;
 }
 
@@ -596,7 +596,10 @@ float4 PsComposite(FullOut i) : SV_Target0
         float sT = SceneUv.w > 0.5 ? SceneDistance(uv) : 1e9;
         if (Blur3.w < 1.5) return float4(saturate(thick / (Blur3.y * 4)), thick > Blur3.y * 0.7 ? 1 : 0, thick > Blur3.y * 0.35 ? 1 : 0, 1);
         if (Blur3.w < 2.5) return float4(saturate((sT - t) * 50), saturate((t - sT) * 50), sT > 1e8 ? 1 : 0, 1);
-        return float4(n * 0.5 + 0.5, 1);
+        if (Blur3.w < 3.5) return float4(n * 0.5 + 0.5, 1);
+        // 4: how far from what the game drew there: red in front, green behind, full at 1 cm; blue: within 1.5 mm
+        float dd = sT - LiquidDepth.Load(int3(px, 0));
+        return float4(saturate(dd * 100), saturate(-dd * 100), abs(dd) < 0.0015 ? 1 : 0, 1);
     }
     return float4(col, alpha);
 }
