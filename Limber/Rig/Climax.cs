@@ -565,7 +565,7 @@ public sealed class ClimaxService
     /// <summary>How long a hanging strand lasts before it has thinned away, seconds.</summary>
     public static float HangLife = 7f;
     /// <summary>How much thicker a hanging strand is where it leaves (a tongue of liquid tapering to a thread).</summary>
-    public static float HangRoot = 2.4f, HangFatMost = 2.6f;
+    public static float HangRoot = 3.2f, HangFatMost = 3.2f;
     public static bool DripOffParts;
 
     private void Add(Vector3 a, float ra, Vector3 b, float rb, float kind = 0f)
@@ -2000,7 +2000,7 @@ public sealed class ClimaxService
                 if(_state[o] != Air && d2 < 0.03f * 0.03f)
                     gathered++;
             }
-            float fat = Math.Clamp(0.8f + gathered / 25f, 0.8f, HangFatMost);
+            float fat = Math.Clamp(1.1f + gathered / 14f, 1.1f, HangFatMost);
             // A strand of several drops, each strung to the one above, let out slowly under its own weight (see the
             // strings in Simulate): it hangs in a curve, sways and swings with the body, drapes over what it touches,
             // thins in the middle, and its end is a bead that pinches off when the strand has run out. One drop on one
