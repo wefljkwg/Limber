@@ -68,6 +68,9 @@ StructuredBuffer<float4> Drops : register(t20);
 StructuredBuffer<uint> Cells : register(t21);
 Texture2D<float4> LightD : register(t0);
 Texture2D<float4> LightS : register(t1);
+Texture2D<float4> Tex2 : register(t2);
+Texture2D<float4> Tex3 : register(t3);
+SamplerState Smp : register(s0);
 
 uint HashOf(int3 c)
 {
@@ -131,6 +134,11 @@ Out PsLiquid(float4 pos : SV_Position)
         o.mul = float4((1 - cover).xxx, 1);
     }
     if (Grid.w > 2.5 && Grid.w < 3.5) { o.add = float4(LightD.Load(int3(pos.xy, 0)).rgb, 0); o.mul = float4(0, 0, 0, 1); }
+    if (Grid.w > 4.5 && Grid.w < 5.5) { o.add = float4(LightD.Load(int3(pos.xy, 0)).rgb * 100, 0); o.mul = float4(0, 0, 0, 1); }
+    if (Grid.w > 5.5 && Grid.w < 6.5) { o.add = float4(LightD.Load(int3(pos.xy, 0)).aaa, 0); o.mul = float4(0, 0, 0, 1); }
+    if (Grid.w > 6.5 && Grid.w < 7.5) { o.add = float4(Tex2.Load(int3(pos.xy, 0)).rgb, 0); o.mul = float4(0, 0, 0, 1); }
+    if (Grid.w > 7.5 && Grid.w < 8.5) { o.add = float4(Tex3.Load(int3(pos.xy, 0)).rgb, 0); o.mul = float4(0, 0, 0, 1); }
+    if (Grid.w > 8.5 && Grid.w < 9.5) { float2 suv = pos.xy * View.zw; o.add = float4(LightD.SampleLevel(Smp, suv, 0).rgb, 0); o.mul = float4(0, 0, 0, 1); }
     if (Grid.w > 3.5 && Grid.w < 4.5) { o.add = float4(LightS.Load(int3(pos.xy, 0)).rgb, 0); o.mul = float4(0, 0, 0, 1); }
     if (Grid.w > 0.5 && Grid.w < 1.5) { o.add = float4(cover, 0, cover, 0); o.mul = float4(0, 0, 0, 1); }
     if (Grid.w > 1.5 && Grid.w < 2.5) { o.add = float4(n * 0.5 + 0.5, 0); o.mul = float4(0, 0, 0, 1); }
