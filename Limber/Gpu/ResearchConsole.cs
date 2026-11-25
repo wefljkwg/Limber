@@ -48,6 +48,7 @@ public static unsafe class ResearchConsole
     public static Func<string[], string>? Minion;
     /// <summary>"actor ...": actors added, and their mod collection set as the Appearance page does; set by the plugin.</summary>
     public static Func<string[], string>? Actor;
+    public static Func<string[], string>? Climax;
     /// <summary>"prop ...": housing props placed (place NAME, list, clear) for tests; set by the plugin.</summary>
     public static Func<string[], string>? Prop;
     /// <summary>"screen ...": the screen shaders (look NAME, on, off, and what they drew); set by the plugin.</summary>
@@ -641,6 +642,16 @@ public static unsafe class ResearchConsole
                 try
                 {
                     Out(Actor?.Invoke(parts.Skip(1).ToArray()) ?? "  not ready");
+                }
+                catch(Exception e)
+                {
+                    Out("  " + e.Message);
+                }
+                return false;
+            case "climax":
+                try
+                {
+                    Out(Climax?.Invoke(parts.Skip(1).ToArray()) ?? "  not ready");
                 }
                 catch(Exception e)
                 {

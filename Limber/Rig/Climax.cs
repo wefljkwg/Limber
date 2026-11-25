@@ -1,6 +1,7 @@
-using System;
+﻿using System;
 using System.Collections.Generic;
 using System.Diagnostics;
+using System.Linq;
 using System.Numerics;
 using Dalamud.Plugin.Services;
 using Limber.Core;
@@ -292,6 +293,8 @@ public sealed class ClimaxService
     public int Flying { get; private set; }
     public int Landed { get; private set; }
     public string Status { get; private set; } = "";
+    /// <summary>What's around and what the liquid is doing, for the research console.</summary>
+    public string Debug { get; private set; } = "";
 
     public ClimaxService(IObjectTable objects, RigSettings config)
     {
@@ -409,6 +412,7 @@ public sealed class ClimaxService
         {
             var bodies = ReadBodies();
             _surface.Keep(bodies.Keys);
+            Debug = "bodies: " + string.Join("; ", bodies.Values.Select(b => $"{b.Name} {(b.Adult ? "" : "(not hit) ")}{(b.Skin is { } sk0 ? sk0.Count + " skin points" : "shapes only")} at {b.Root.X:0.00} {b.Root.Y:0.00} {b.Root.Z:0.00}"));
             var probes = new List<Vector3>();
             foreach(var b in bodies.Values)
                 if(probes.Count < 4)

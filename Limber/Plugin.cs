@@ -488,6 +488,7 @@ public sealed class Plugin : IDalamudPlugin
                         _mainWindow.CurrentPage = page;
                 };
                 Limber.Gpu.ResearchConsole.Actor = args => ActorProbe(args);
+                Limber.Gpu.ResearchConsole.Climax = args => ClimaxProbe(args);
                 Limber.Gpu.ResearchConsole.Prop = args => PropProbe(args);
                 Limber.Gpu.ResearchConsole.Screen = args =>
                 {
@@ -1771,6 +1772,116 @@ public sealed class Plugin : IDalamudPlugin
         }
         return string.Join("\n", housing.Spawned.Select(p => $"  {Limber.Rig.Shaders.PropName(p)} at {p.Position.X:0.00} {p.Position.Y:0.00} {p.Position.Z:0.00}, {p.Objects.Length} part(s)").DefaultIfEmpty("  none placed"))
                + "\n  " + Limber.Gpu.EffectRenderer.PropStatus;
+    }
+
+    // The research console's "climax" command: emitters made, set, fired and cleared without the page, and what the
+    // liquid is doing (to work on it from outside the game).
+    private string ClimaxProbe(string[] a)
+    {
+        var list = _config.Ik.ClimaxEmitters ??= new();
+        var inv = System.Globalization.CultureInfo.InvariantCulture;
+        static object Parse(Type t, string v)
+        {
+            var inv = System.Globalization.CultureInfo.InvariantCulture;
+            if(t == typeof(float)) return float.Parse(v, inv);
+            if(t == typeof(int)) return int.Parse(v, inv);
+            if(t == typeof(bool)) return bool.Parse(v);
+            if(t == typeof(string)) return v == "-" ? "" : v.Replace('_', ' ');
+            if(t.IsEnum) return Enum.Parse(t, v, true);
+            if(t == typeof(System.Numerics.Vector3))
+            {
+                var f = v.Split(',').Select(x => float.Parse(x, inv)).ToArray();
+                return new System.Numerics.Vector3(f[0], f[1], f[2]);
+            }
+            throw new Exception("can't set a " + t.Name);
+        }
+        string what = a.Length > 0 ? a[0] : "";
+        Limber.Rig.ClimaxEmitter? Find(string name) => list.FindLast(e => e.Name.Replace(' ', '_') == name);
+        switch(what)
+        {
+            case "add":
+            {
+                // climax add NAME CHARACTER BONE [TARGET TARGETBONE]: names with _ for spaces
+                var e = new Limber.Rig.ClimaxEmitter { Name = a[1].Replace('_', ' '), Character = a[2].Replace('_', ' '), Bone = a[3] };
+                if(a.Length > 5)
+                {
+                    e.Aim = Limber.Rig.ClimaxAim.AtTarget;
+                    e.Target = a[4].Replace('_', ' ');
+                    e.TargetBone = a[5];
+                }
+                list.Add(e);
+                return $"  added {e.Name}";
+            }
+            case "world":
+            {
+                // climax world NAME X Y Z YAW PITCH: an emitter in the world, shooting a fixed way
+                var e = new Limber.Rig.ClimaxEmitter
+                {
+                    Name = a[1].Replace('_', ' '), Character = "", Aim = Limber.Rig.ClimaxAim.World,
+                    WorldPosition = new(float.Parse(a[2], inv), float.Parse(a[3], inv), float.Parse(a[4], inv)),
+                    Yaw = float.Parse(a[5], inv), Pitch = float.Parse(a[6], inv),
+                };
+                list.Add(e);
+                return $"  added {e.Name}";
+            }
+            case "remove":
+            {
+                var e = Find(a[1]);
+                if(e == null)
+                    return "  no such emitter";
+                list.Remove(e);
+                return $"  removed {e.Name}";
+            }
+            case "set":
+            {
+                // climax set NAME FIELD VALUE (a Vector3 as x,y,z)
+                var e = Find(a[1]);
+                var pr = typeof(Limber.Rig.ClimaxEmitter).GetProperty(a[2]);
+                if(e == null || pr == null)
+                    return "  no such emitter or setting";
+                pr.SetValue(e, Parse(pr.PropertyType, a[3]));
+                return $"  {e.Name}.{pr.Name} = {pr.GetValue(e)}";
+            }
+            case "look":
+            {
+                // climax look [FIELD VALUE]
+                var look = _config.Ik.ClimaxLook ??= new();
+                if(a.Length < 3)
+                    return "  " + string.Join(", ", typeof(Limber.Rig.ClimaxLook).GetProperties().Where(p => p.PropertyType.IsPrimitive || p.PropertyType == typeof(System.Numerics.Vector3))
+                        .Select(p => $"{p.Name} {p.GetValue(look)}"));
+                var pr = typeof(Limber.Rig.ClimaxLook).GetProperty(a[1]);
+                if(pr == null)
+                    return "  no such setting";
+                pr.SetValue(look, Parse(pr.PropertyType, a[2]));
+                return $"  look.{pr.Name} = {pr.GetValue(look)}";
+            }
+            case "fire":
+            case "stop":
+            {
+                int n = 0;
+                foreach(var e in list)
+                    if(a.Length < 2 || e.Name.Replace(' ', '_') == a[1])
+                    {
+                        _climax.Shoot(e, what == "fire");
+                        n++;
+                    }
+                return $"  {what}: {n} emitter(s)";
+            }
+            case "clear":
+                _climax.Clear();
+                return "  cleared";
+            case "get":
+            {
+                var e = Find(a[1]);
+                if(e == null)
+                    return "  no such emitter";
+                return "  " + string.Join(", ", typeof(Limber.Rig.ClimaxEmitter).GetProperties().Where(p => p.PropertyType.IsPrimitive || p.PropertyType.IsEnum || p.PropertyType == typeof(string) || p.PropertyType == typeof(System.Numerics.Vector3))
+                    .Select(p => $"{p.Name} {p.GetValue(e)}"));
+            }
+        }
+        return $"  {list.Count} emitter(s): " + string.Join("; ", list.Select(e => $"{e.Name.Replace(' ', '_')} on {(e.Character.Length > 0 ? e.Character + "/" + e.Bone : "the world")} {e.Aim}{(e.Shooting ? " SHOOTING" : "")}"))
+            + $"\n  flying {_climax.Flying}, landed {_climax.Landed}; {_climax.Status}\n  {_climax.Debug}"
+            + "\n  climax add NAME CHARACTER BONE [TARGET TARGETBONE] | world NAME X Y Z YAW PITCH | set NAME FIELD VALUE | get NAME | look [FIELD VALUE] | fire [NAME] | stop | clear | remove NAME";
     }
 
     // The research console's "actor" command: actors added as the Actors page does, and their collection set as the
