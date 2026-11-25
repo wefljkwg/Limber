@@ -1929,6 +1929,7 @@ public sealed class Plugin : IDalamudPlugin
                 if(a.Length > 2 && a[1] == "merge") Limber.Gpu.EffectRenderer.VolMerge = float.Parse(a[2], inv);
                 if(a.Length > 2 && a[1] == "heap") Limber.Gpu.EffectRenderer.VolSinkHeap = float.Parse(a[2], inv);
                 if(a.Length > 2 && a[1] == "film") Limber.Gpu.EffectRenderer.VolFilm = float.Parse(a[2], inv);
+                if(a.Length > 2 && a[1] == "grow") Limber.Gpu.EffectRenderer.VolGrow = float.Parse(a[2], inv);
                 if(a.Length > 2 && a[1] == "albedo") Limber.Gpu.EffectRenderer.VolAlbedo = int.Parse(a[2]);
                 if(a.Length > 2 && a[1] == "vdebug") Limber.Gpu.EffectRenderer.VolDebug = int.Parse(a[2]);
                 if(a.Length > 2 && a[1] == "lit") Limber.Gpu.EffectRenderer.LiquidLit = float.Parse(a[2], inv);

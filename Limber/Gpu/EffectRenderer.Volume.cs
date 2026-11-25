@@ -19,7 +19,7 @@ public static unsafe partial class EffectRenderer
     public static bool LiquidVolumeOn = true;
     /// <summary>Tunables (research console): the surface's level, how far the landed balls sit in the skin (of their
     /// size), sizes of landed / airborne balls, which of the game's layers is the colour of things (-1: none).</summary>
-    public static float VolIso = 0.7f, VolSink = 0.36f, VolSinkHeap = 0.12f, VolCoat = 1.15f, VolAir = 2.4f, VolGamma = 1f, VolShade = 1f, VolRatioMax = 3f, VolSmooth = 1.4f, VolGain = 1.28f, VolGlint = 0.9f, VolLink = 2.2f, VolFilm = 0.001f, VolMerge = 0.0035f, VolString = 1.15f, VolChroma = 0.25f;
+    public static float VolIso = 0.7f, VolSink = 0.36f, VolSinkHeap = 0.12f, VolCoat = 1.15f, VolAir = 2.4f, VolGamma = 1f, VolShade = 1f, VolRatioMax = 3f, VolSmooth = 1.4f, VolGain = 1.28f, VolGlint = 0.9f, VolLink = 2.2f, VolFilm = 0.001f, VolGrow = 0.04f, VolMerge = 0.0035f, VolString = 1.15f, VolChroma = 0.25f;
     public static int VolAlbedo = 2, VolDebug;
     public static bool VolSoft = true;
     public static string VolInfo => $"body: {_volBlobs} balls (typical {_volMeanR * 1000f:0.0} mm), drawn {_volDrawn} time(s) last frame, landed {VolLandedIn} made {VolLandedOut}, layers {_volGSeen}, a frame takes {_lqFrameMs:0.0} ms, its build {_volBuildMs:0.00} ms; targets {LiquidTargets.Count}, watched meshes {_map.Count}, hooks {(_drawIndexed?.IsEnabled ?? false)}/{(_drawIndexedInstanced?.IsEnabled ?? false)}, waiting since frame {_volPendingFrame} of {_lqFrame}, failed {_lqFailed}, effects error '{_error}'; {LiquidError}";
@@ -611,7 +611,7 @@ POut PsBlob(VOut i)
         {
             var sum = _vcSum[k];
             // (a little bigger for each one more that's in it: where much has gathered it stands higher)
-            _volBalls[k] = new Vector4(sum.X / sum.W, sum.Y / sum.W, sum.Z / sum.W, MathF.Min(_vcMax[k] * (1f + 0.04f * MathF.Min(sum.W - 1f, 5f)), VolCell * 0.5f / 1.45f));
+            _volBalls[k] = new Vector4(sum.X / sum.W, sum.Y / sum.W, sum.Z / sum.W, MathF.Min(_vcMax[k] * (1f + VolGrow * MathF.Min(sum.W - 1f, 5f)), VolCell * 0.5f / 1.45f));
             _volNrm[k] = _vcNrm[k];
         }
         VolLandedIn = landed;
