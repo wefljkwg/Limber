@@ -146,10 +146,32 @@ public static unsafe partial class EffectRenderer
     public static void Dispose()
     {
         _map = new();
+        // (off first, then wait for the render thread to be out of them, and only then taken away)
+        try
+        {
+            if(_drawIndexed is { IsEnabled: true })
+                _drawIndexed.Disable();
+            if(_drawIndexedInstanced is { IsEnabled: true })
+                _drawIndexedInstanced.Disable();
+        }
+        catch
+        {
+        }
+        var waited = System.Diagnostics.Stopwatch.StartNew();
+        int quiet = 0;
+        while(waited.ElapsedMilliseconds < 3000 && quiet < 3)
+        {
+            quiet = System.Threading.Volatile.Read(ref _inDetour) == 0 ? quiet + 1 : 0;
+            System.Threading.Thread.Sleep(2);
+        }
         _drawIndexed?.Dispose();
         _drawIndexedInstanced?.Dispose();
-        _drawIndexed = null;
-        _drawIndexedInstanced = null;
+        if(System.Threading.Volatile.Read(ref _inDetour) == 0)
+        {
+            _drawIndexed = null;
+            _drawIndexedInstanced = null;
+        }
+        VolDispose();
         Release(_psPixel);
         Release(_psMaterial);
         Release(_fxSrv);
@@ -1788,7 +1810,37 @@ float4 PsOutline(float4 pos : SV_Position) : SV_Target0
         }
     }
 
+    // How many of the game's draws are inside Limber's code right now (the render thread's). Turning the plugin off
+    // waits for none: taking the hooks away under a draw that's still in here crashed the game (25 Nov).
+    private static int _inDetour;
+
     private static void DrawIndexedDetour(nint ctx, uint count, uint start, int baseVertex)
+    {
+        System.Threading.Interlocked.Increment(ref _inDetour);
+        try
+        {
+            DrawIndexedBody(ctx, count, start, baseVertex);
+        }
+        finally
+        {
+            System.Threading.Interlocked.Decrement(ref _inDetour);
+        }
+    }
+
+    private static void DrawIndexedInstancedDetour(nint ctx, uint count, uint instances, uint start, int baseVertex, uint startInstance)
+    {
+        System.Threading.Interlocked.Increment(ref _inDetour);
+        try
+        {
+            DrawIndexedInstancedBody(ctx, count, instances, start, baseVertex, startInstance);
+        }
+        finally
+        {
+            System.Threading.Interlocked.Decrement(ref _inDetour);
+        }
+    }
+
+    private static void DrawIndexedBody(nint ctx, uint count, uint start, int baseVertex)
     {
         int look = -1;
         bool seeThrough = false, ours = false, live = false;
@@ -1849,7 +1901,7 @@ float4 PsOutline(float4 pos : SV_Position) : SV_Target0
         return look >= 0 && look < hidden.Length && hidden[look];
     }
 
-    private static void DrawIndexedInstancedDetour(nint ctx, uint count, uint instances, uint start, int baseVertex, uint startInstance)
+    private static void DrawIndexedInstancedBody(nint ctx, uint count, uint instances, uint start, int baseVertex, uint startInstance)
     {
         int look = -1;
         bool seeThrough = false, ours = false, live = false;

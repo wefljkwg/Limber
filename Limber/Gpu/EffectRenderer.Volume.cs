@@ -212,6 +212,20 @@ POut PsBlob(VOut i)
 }
 ";
 
+    private static void VolDispose()
+    {
+        foreach(var o in new[] { _volVs, _volPs, _volCb, _volRaster, _volDepthLess, _volDepthGreater, _volBgSrv, _volBg, _volZSrv, _volZ, _volRtv, _volDsv })
+            Release(o);
+        _volVs = _volPs = _volCb = _volRaster = _volDepthLess = _volDepthGreater = _volBgSrv = _volBg = _volZSrv = _volZ = _volRtv = _volDsv = 0;
+        for(int i = 0; i < 5; i++)
+        {
+            Release(_volGSrv[i]);
+            Release(_volG[i]);
+            _volGSrv[i] = _volG[i] = 0;
+        }
+        _volPendingFrame = _volDoneFrame = -2;
+    }
+
     private static void VolSetup()
     {
         var device = Device();
