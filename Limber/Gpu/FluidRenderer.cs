@@ -1060,6 +1060,10 @@ float4 PsComposite(FullOut i) : SV_Target0
                     ((delegate* unmanaged[Stdcall]<nint, nint, uint, void>)V(c, 15))(c, _probeStage, 0);
                     if(float.IsFinite(found))
                         FoundDepth = (int)MathF.Round(found);
+                    // (settled on once it has read the same way many times: worked out anew each frame it flipped
+                    // between two ways as the camera moved, and the liquid flashed in and out behind the body)
+                    if(FoundDepth is >= 0 and <= 3 && _lockedDepth < 0 && ++_depthVotes[FoundDepth] >= 40)
+                        _lockedDepth = FoundDepth;
                 }
                 ((delegate* unmanaged[Stdcall]<nint, nint, nint, void>)V(c, 47))(c, _probeStage, _probe);
             }
@@ -1167,8 +1171,10 @@ float4 PsComposite(FullOut i) : SV_Target0
     }
 
     private static float _typical, _coatDepth;
+    private static readonly int[] _depthVotes = new int[4];
+    private static int _lockedDepth = -1;
     /// <summary>For the research console: the picture's size, how the depth reads, the frame's distances.</summary>
-    public static string Info => $"{_infoW}x{_infoH}, depth mode found {FoundDepth}, light mode {_infoLight}, typical distance {_typical:0.00} m, coat depth {_coatDepth * 1000f:0.00} mm; {Error}";
+    public static string Info => $"{_infoW}x{_infoH}, depth mode found {FoundDepth} (settled on {_lockedDepth}; votes {string.Join("/", _depthVotes)}), light mode {_infoLight}, typical distance {_typical:0.00} m, coat depth {_coatDepth * 1000f:0.00} mm; {Error}";
     private static uint _infoW, _infoH;
     private static int _infoLight;
     /// <summary>A view for working on it (0 none): 1 thickness, 2 how far in front of the scene, 3 the surface's facing.</summary>
@@ -1246,7 +1252,7 @@ float4 PsComposite(FullOut i) : SV_Target0
             Cam = new Vector4(cam, 0),
             Screen = new Vector4(w, h, 1f / w, 1f / h),
             // (z: 0 worked out on the GPU, 1 as it is, 2 the other way round)
-            SceneUv = new Vector4(uvScale.X, uvScale.Y, Math.Clamp(look.DepthMode, 0, 4), useScene ? 1 : 0),
+            SceneUv = new Vector4(uvScale.X, uvScale.Y, look.DepthMode != 0 ? Math.Clamp(look.DepthMode, 0, 4) : _lockedDepth + 1, useScene ? 1 : 0),
             Probe0 = probes.Length > 0 ? new Vector4(probes[0], 1) : default,
             Probe1 = probes.Length > 1 ? new Vector4(probes[1], 1) : default,
             Probe2 = probes.Length > 2 ? new Vector4(probes[2], 1) : default,
