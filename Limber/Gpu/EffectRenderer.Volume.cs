@@ -19,7 +19,7 @@ public static unsafe partial class EffectRenderer
     public static bool LiquidVolumeOn = true;
     /// <summary>Tunables (research console): the surface's level, how far the landed balls sit in the skin (of their
     /// size), sizes of landed / airborne balls, which of the game's layers is the colour of things (-1: none).</summary>
-    public static float VolIso = 0.7f, VolSink = 0.45f, VolSinkHeap = 0.12f, VolCoat = 1.15f, VolAir = 2.4f, VolGamma = 1f, VolShade = 1f, VolRatioMax = 3f, VolSmooth = 1.4f, VolGain = 1.28f, VolGlint = 0.9f, VolLink = 2.2f, VolMerge = 0.0035f, VolString = 1.15f, VolChroma = 0.25f;
+    public static float VolIso = 0.7f, VolSink = 0.5f, VolSinkHeap = 0.12f, VolCoat = 1.15f, VolAir = 2.4f, VolGamma = 1f, VolShade = 1f, VolRatioMax = 3f, VolSmooth = 1.4f, VolGain = 1.28f, VolGlint = 0.9f, VolLink = 2.2f, VolFilm = 0.001f, VolMerge = 0.0035f, VolString = 1.15f, VolChroma = 0.25f;
     public static int VolAlbedo = 2, VolDebug;
     public static bool VolSoft = true;
     public static string VolInfo => $"body: {_volBlobs} balls (typical {_volMeanR * 1000f:0.0} mm), drawn {_volDrawn} time(s) last frame, landed {VolLandedIn} made {VolLandedOut}, layers {_volGSeen}, a frame takes {_lqFrameMs:0.0} ms, its build {_volBuildMs:0.00} ms; targets {LiquidTargets.Count}, watched meshes {_map.Count}, hooks {(_drawIndexed?.IsEnabled ?? false)}/{(_drawIndexedInstanced?.IsEnabled ?? false)}, waiting since frame {_volPendingFrame} of {_lqFrame}, failed {_lqFailed}, effects error '{_error}'; {LiquidError}";
@@ -50,6 +50,7 @@ public static unsafe partial class EffectRenderer
         public Vector4 LightDir; // a light for its own shine, strength of its own shading
         public Vector4 Right;    // the camera's right, most the light under it may be multiplied
         public Vector4 Up;       // the camera's up
+        public Vector4 More;     // how far round its rims the film reaches (metres of depth)
     }
 
     private const string VolHlsl = @"
@@ -57,7 +58,7 @@ cbuffer L : register(b5)
 {
     row_major float4x4 VP;
     row_major float4x4 IVP;
-    float4 Cam; float4 View; float4 Par; float4 Tint; float4 Shine; float4 LightDir; float4 Right; float4 Up;
+    float4 Cam; float4 View; float4 Par; float4 Tint; float4 Shine; float4 LightDir; float4 Right; float4 Up; float4 More;
 };
 StructuredBuffer<float4> Drops : register(t20);
 StructuredBuffer<uint> Cells : register(t21);
@@ -156,33 +157,59 @@ POut PsBlob(VOut i)
     float t0 = max(-b - h, 0), t1 = -b + h;
     float3 g;
     float iso = 0;
-    // (already inside the liquid where the line of sight enters this ball: its surface is nearer, another ball's to find)
-    if (Field(ro + rd * t0, g) >= iso) discard;
-    float ta = t0, tb = t1; bool hit = false;
-    float t = t0, least = (t1 - t0) / 24, most = (t1 - t0) / 5;
-    [loop] for (int k = 0; k < 20; k++)
+    int2 px = int2(i.pos.xy);
+    // how far along this line of sight the game's own things are (what the liquid lies on, or what hides it)
+    float zs = 0, sd = 1e9;
+    if (Shine.w > 0)
     {
-        float fv = Field(ro + rd * t, g);
-        if (fv >= 0) { tb = t; hit = true; break; }
-        ta = t;
-        t += clamp(-fv * 0.8, least, most);
-        if (t > t1) break;
+        zs = SceneZ.Load(int3(px, 0));
+        float4 sw = mul(float4((i.pos.xy * View.xy) * float2(2, -2) + float2(-1, 1), zs, 1), IVP);
+        sd = dot(sw.xyz / sw.w - ro, rd);
     }
-    if (!hit) discard;
-    [loop] for (int m = 0; m < 5; m++)
+    float ta = t0, tb = t1; bool hit = false;
+    if (t0 < sd)
     {
-        float tm = (ta + tb) * 0.5;
-        if (Field(ro + rd * tm, g) >= iso) tb = tm; else ta = tm;
+        // (already inside the liquid where the line of sight enters this ball: its surface is nearer, another ball's to find)
+        if (Field(ro + rd * t0, g) >= iso) discard;
+        float t = t0, least = (t1 - t0) / 24, most = (t1 - t0) / 5, end = min(t1, sd);
+        [loop] for (int k = 0; k < 20; k++)
+        {
+            float fv = Field(ro + rd * t, g);
+            if (fv >= 0) { tb = t; hit = true; break; }
+            ta = t;
+            t += clamp(-fv * 0.8, least, most);
+            if (t > end) break;
+        }
+    }
+    // A film: where the liquid's surface dips under what it lies on (the skin the drops are set on is a millimetre
+    // or so off the real one in places, and a thin coat would come and go), and a little way round its rims, the
+    // liquid is laid on the thing itself, as thick as the thing is deep in it.
+    bool film = false; float filmT = 0;
+    if (!hit)
+    {
+        if (!landed || sd > t1 + 0.004 || sd > 1e8) discard;
+        float3 S = ro + rd * (sd - 0.0002);
+        filmT = FieldW(S, g, Par.y) + More.x;
+        if (filmT <= 0) discard;
+        film = true; tb = sd - 0.0002;
+    }
+    else
+    {
+        [loop] for (int m = 0; m < 5; m++)
+        {
+            float tm = (ta + tb) * 0.5;
+            if (Field(ro + rd * tm, g) >= iso) tb = tm; else ta = tm;
+        }
     }
     float3 p = ro + rd * tb;
-    float f = FieldW(p, g, Par.y);
+    if (!film) FieldW(p, g, Par.y);
     float3 n = normalize(-g + rd * -1e-6);
     float3 V = -rd;
     if (dot(n, V) < 0) n = normalize(n - 2 * dot(n, V) * V * 0.5);
+    if (film) n = normalize(lerp(V, n, 0.5));
     float4 clip = mul(float4(p, 1), VP);
     POut o;
-    o.depth = clip.z / clip.w;
-    int2 px = int2(i.pos.xy);
+    o.depth = film ? zs : clip.z / clip.w;
     int2 hi = int2(1.0 / View.xy) - 1;
     // the light here: from around the pixel (not the one spot: the skin's own little highlights aren't the liquid's)
     float3 E = 0;
@@ -198,13 +225,7 @@ POut PsBlob(VOut i)
     [unroll] for (int a = 0; a < 5; a++) E += LightAt(clamp(lp + taps[a], int2(0, 0), hi));
     E /= 5;
     // how far behind the liquid's surface the thing it lies on is (far: it's in the air)
-    float gap = 1;
-    if (Shine.w > 0)
-    {
-        float zs = SceneZ.Load(int3(px, 0));
-        float4 sw = mul(float4((i.pos.xy * View.xy) * float2(2, -2) + float2(-1, 1), zs, 1), IVP);
-        gap = max(dot(sw.xyz / sw.w - ro, rd) - tb, 0);
-    }
+    float gap = max(sd - tb, 0);
     // (never much brighter than the picture is around there: a lamp behind a drop in the air isn't light on the drop)
     float2 wp = i.pos.xy / 64.0 - 0.5;
     float3 wide = WideAt(wp, hi >> 6);
@@ -225,13 +246,17 @@ POut PsBlob(VOut i)
     float wrap = saturate(dot(n, L) * 0.5 + 0.5);
     float shade = lerp(1, lerp(0.78, 1.0, pow(ndv, 0.7)) * lerp(0.84, 1.04, wrap), LightDir.w);
     float glint = pow(ndh, Shine.y) * Shine.x + pow(ndh, 14) * Shine.x * 0.12 + pow(1 - ndv, 4) * Shine.z;
-    float3 lit = Tint.rgb * E * shade + float3(1, 0.98, 0.95) * glint * (0.15 + bright);
     // how much liquid is behind this spot of its surface: down to the thing it lies on, or through itself
     float3 g2;
-    float est = max(max(Field(p + rd * 0.0007, g2), 0) * 2.5, max(Field(p + rd * 0.002, g2), 0) * 2) + 0.0006;
-    float thick = min(gap, est);
-    float alpha = Tint.w < 0.5 ? lerp(0.3, 0.97, smoothstep(0.0003, 0.0045, thick)) : (Tint.w < 1.5 ? lerp(0.8, 1, smoothstep(0.0002, 0.0018, thick)) : 1);
-    alpha *= smoothstep(0, Tint.w < 1.5 ? 0.0006 : 0.0002, gap);
+    float thick = filmT;
+    if (!film)
+    {
+        float est = max(max(Field(p + rd * 0.0007, g2), 0) * 2.5, max(Field(p + rd * 0.002, g2), 0) * 2) + 0.0006;
+        thick = min(gap, est) + (landed ? More.x : 0.001);
+    }
+    float alpha = Tint.w < 0.5 ? 0.97 * smoothstep(0, 0.005, thick) : (Tint.w < 1.5 ? smoothstep(0, 0.0022, thick) : smoothstep(0, 0.0007, thick));
+    if (film) glint *= alpha;
+    float3 lit = Tint.rgb * E * shade + float3(1, 0.98, 0.95) * glint * (0.15 + bright);
     float2 bend = float2(dot(n, Right.xyz), -dot(n, Up.xyz)) * 14;
     float3 through = Bg.Load(int3(clamp(px + int2(bend), int2(0, 0), hi), 0)).rgb * float3(0.93, 0.93, 0.9);
     o.col = float4(lerp(through, lit, alpha), 1);
@@ -273,7 +298,7 @@ POut PsBlob(VOut i)
         uint* dd = stackalloc uint[13];
         for(int pass = 0; pass < 2; pass++)
         {
-            dd[0] = 1; dd[1] = 1; dd[2] = pass == 0 ? 2u : 5u; dd[3] = 0; dd[4] = 0;
+            dd[0] = 1; dd[1] = 1; dd[2] = pass == 0 ? 4u : 7u; dd[3] = 0; dd[4] = 0;
             dd[5] = 1; dd[6] = 1; dd[7] = 1; dd[8] = 8;
             dd[9] = 1; dd[10] = 1; dd[11] = 1; dd[12] = 8;
             o = 0;
@@ -795,6 +820,7 @@ POut PsBlob(VOut i)
                 LightDir = new Vector4(Vector3.Normalize(-fwd * 0.6f - rightV * 0.45f + upV * 0.75f), VolShade),
                 Right = new Vector4(rightV, VolRatioMax),
                 Up = new Vector4(upV, VolChroma),
+                More = new Vector4(VolFilm, 0, 0, 0),
             };
             if(((delegate* unmanaged[Stdcall]<nint, nint, uint, uint, uint, Mapped*, int>)V(c, 14))(c, _volCb, 0, 4, 0, &m) < 0)
                 return;
