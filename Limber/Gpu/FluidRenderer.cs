@@ -211,7 +211,7 @@ struct ShapeOut { float4 pos : SV_Position; nointerpolation float4 A : TEXCOORD0
 ShapeOut VsShape(uint vid : SV_VertexID, uint iid : SV_InstanceID)
 {
     Piece p = Pieces[iid];
-    float3 a = p.A.xyz, b = p.B.xyz; float r = max(abs(p.A.w), abs(p.B.w)) * (p.B.w < 0 ? Blur2.z * 1.1 : 1) * 1.05;
+    float3 a = p.A.xyz, b = p.B.xyz; float r = max(abs(p.A.w), abs(p.B.w)) * (p.B.w < 0 ? Blur2.z * 0.75 : 1) * 1.05;
     float3 ax = b - a; float len = length(ax);
     float3 X = len > 1e-6 ? ax / len : float3(0, 1, 0);
     float3 hint = abs(X.y) < 0.9 ? float3(0, 1, 0) : float3(1, 0, 0);
@@ -355,7 +355,7 @@ float Coat(float3 ro, float3 rd, float4 A, float4 B, float sceneT, out float h)
     // (each drop a soft mound, wider than the drop and falling smoothly to nothing: added up over the drops around
     // (the thickness), close ones flow into one sheet with a rounded outline, the way wet drops join; hard-edged
     // domes left a lace of holes between them)
-    float R = abs(A.w) * Blur2.z * 1.1; float along; float d2 = RaySeg(ro, rd, A.xyz, B.xyz, along);
+    float R = abs(A.w) * Blur2.z * 0.75; float along; float d2 = RaySeg(ro, rd, A.xyz, B.xyz, along);
     h = 0;
     if (d2 >= R * R) return -1;
     float k = 1 - d2 / (R * R);
@@ -487,7 +487,7 @@ float4 PsComposite(FullOut i) : SV_Target0
     // outline comes from the thickness, which is smooth; cut at the drops' own edges it was scalloped)
     if (t <= 0)
     {
-        if (Thickness.Load(int3(px, 0)) < Blur3.y * 0.3 || SceneUv.w < 0.5) discard;
+        if (Thickness.Load(int3(px, 0)) < Blur3.y * 0.45 || SceneUv.w < 0.5) discard;
         t = SceneDistance(uv) - 0.0005;
         if (t > 1e8) discard;
     }
@@ -536,8 +536,30 @@ float4 PsComposite(FullOut i) : SV_Target0
             near += Picture.SampleLevel(SampLinear, uv + float2(lx, ly) * 0.02, 0).rgb;
     near /= 9;
     float bright = max(near.r, max(near.g, near.b));
-    float illum = clamp(bright * 1.25 + 0.12, 0.2, 1.05);
+    float illum = clamp(bright * 1.25 + 0.12, 0.45, 1.05);
     float3 tintL = bright > 1e-3 ? lerp(float3(1, 1, 1), near / bright, 0.25) : float3(1, 1, 1);
+    // (better: the game's own light buffer, the light falling on each spot this frame, relative to the frame's light
+    // overall so it doesn't matter how bright the game keeps it: its shadows, bright spots and lamp colours)
+    if (SceneLight.z > 1.5 && SceneLight.w > 0)
+    {
+        float2 suv = uv * SceneLight.xy;
+        float avg = 0;
+        [unroll] for (int gy = 0; gy < 4; gy++)
+            [unroll] for (int gx = 0; gx < 4; gx++)
+                avg += dot(max(LightDiffuse.SampleLevel(SampLinear, (float2(gx, gy) + 0.5) * 0.25 * SceneLight.xy, 0).rgb, 0), float3(0.3, 0.59, 0.11));
+        avg /= 16;
+        float3 local = 0;
+        [unroll] for (int my = -1; my <= 1; my++)
+            [unroll] for (int mx = -1; mx <= 1; mx++)
+                local += max(LightDiffuse.SampleLevel(SampLinear, suv + float2(mx, my) * 0.012 * SceneLight.xy, 0).rgb, 0);
+        local /= 9;
+        float3 rel = local / max(avg, 1e-4);
+        float lum = dot(rel, float3(0.3, 0.59, 0.11));
+        float3 tint2 = lum > 1e-4 ? saturate(rel / lum) : float3(1, 1, 1);
+        float il2 = clamp(lum * 0.85, 0.3, 1.1);
+        illum = lerp(illum, il2, saturate(SceneLight.w * 2));
+        tintL = lerp(tintL, lerp(float3(1, 1, 1), tint2, 0.3), saturate(SceneLight.w * 2));
+    }
     float spec = pow(ndh, max(Shade1.x, 1)) * Shade1.y + pow(ndh, max(Shade4.z, 1)) * Shade4.w;
     float3 body = Color.rgb * tintL * illum * (Shade1.w + (1 - Shade1.w) * diffuse) * (1 + Extra.w);
     float3 lit = body + spec * Shade2.w * (0.35 + 0.65 * illum) + around * fres * Shade4.x + fres * Shade1.z * 0.35 * illum;
@@ -547,7 +569,7 @@ float4 PsComposite(FullOut i) : SV_Target0
     float3 under = behind * lerp(float3(1, 1, 1), Color.rgb, 0.35) + Color.rgb * illum * 0.12;
     float3 col = lerp(lit, under + spec * Shade2.w * (0.35 + 0.65 * illum), through);
     // (there where enough liquid adds up: Blur3.y is a lone landed drop's depth)
-    float alpha = smoothstep(Blur3.y * 0.3, Blur3.y * 0.62, thick) * Color.a;
+    float alpha = smoothstep(Blur3.y * 0.45, Blur3.y * 0.8, thick) * Color.a;
     if (Blur3.w > 0.5)
     {
         float sT = SceneUv.w > 0.5 ? SceneDistance(uv) : 1e9;
@@ -896,6 +918,7 @@ float4 PsComposite(FullOut i) : SV_Target0
             if(constants is { } kk)
             {
                 kk.SceneLight = new Vector4(lightUv.X, lightUv.Y, sceneMode, Math.Clamp(look.SceneLight, 0f, 1f));
+                _infoLight = sceneMode;
                 constants = kk;
             }
             if(constants == null)
@@ -1069,8 +1092,9 @@ float4 PsComposite(FullOut i) : SV_Target0
 
     private static float _typical, _coatDepth;
     /// <summary>For the research console: the picture's size, how the depth reads, the frame's distances.</summary>
-    public static string Info => $"{_infoW}x{_infoH}, depth mode found {FoundDepth}, typical distance {_typical:0.00} m, coat depth {_coatDepth * 1000f:0.00} mm; {Error}";
+    public static string Info => $"{_infoW}x{_infoH}, depth mode found {FoundDepth}, light mode {_infoLight}, typical distance {_typical:0.00} m, coat depth {_coatDepth * 1000f:0.00} mm; {Error}";
     private static uint _infoW, _infoH;
+    private static int _infoLight;
     /// <summary>A view for working on it (0 none): 1 thickness, 2 how far in front of the scene, 3 the surface's facing.</summary>
     public static int DebugView;
 
