@@ -625,8 +625,11 @@ float4 PsComposite(FullOut i) : SV_Target0
     // The finish: how quickly it goes from a faint milky film (the skin plain through it) to white, with how much of
     // it there is. Its edge is never a line: it thins away to nothing. Translucent: a film over most of it, white only
     // in its ropes and where it has gathered. Opaque: white but for its thin edges. Solid: white to a firm edge.
-    float k = Finish.x < 0.5 ? 0.5 : (Finish.x < 1.5 ? 1.1 : 3.0);
-    float cover = 1 - exp(-max(deep - 0.25, 0) * k);
+    // (as in real footage: two things, not one haze. Where it has gathered it's white, with a soft but definite
+    // edge; where it's only a film it's nearly clear, the skin under it sharp, with just a milky tint and the sheen)
+    float lo = Finish.x < 0.5 ? 2.2 : (Finish.x < 1.5 ? 0.9 : 0.35), hi = Finish.x < 0.5 ? 5.0 : (Finish.x < 1.5 ? 2.4 : 0.6);
+    float film = (Finish.x < 0.5 ? 0.10 : (Finish.x < 1.5 ? 0.22 : 0)) * smoothstep(0.25, 1.0, deep);
+    float cover = max(smoothstep(lo, hi, deep) * (Finish.x < 0.5 ? 0.96 : 1), film);
     // (in the air it's a rope seen whole: white, only its rim soft)
     {
         float sT3 = SceneUv.w > 0.5 ? SceneDistance(uv) : 1e9;
