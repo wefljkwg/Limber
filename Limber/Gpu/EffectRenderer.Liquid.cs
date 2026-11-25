@@ -28,6 +28,8 @@ public static unsafe partial class EffectRenderer
     public static int LiquidFormat = -1;
     public static float LiquidWhiten = 1f, LiquidKernel = 1f, LiquidRelief = 0.0022f, LiquidGlint = 0.5f, LiquidSheen = 0.05f;
     public static int LiquidDebug;
+    /// <summary>The game's own light on the liquid's own colour (its strength; 0: the old way, the lit skin made white).</summary>
+    public static float LiquidLit = 1f, LiquidKeepShine = 0.5f;
 
     [ThreadStatic] private static bool _liquidHit;
     private static nint _lqPs, _lqCb, _lqBlend, _lqDepth, _lqDrops_, _lqDropsSrv, _lqCells, _lqCellsSrv;
@@ -53,16 +55,19 @@ public static unsafe partial class EffectRenderer
         public Vector4 Cam;      // the camera's place
         public Vector4 LightDir; // a light for its own shine (from the camera's upper left), strength of the relief
         public Vector4 Shine;    // the highlight's strength (in the picture's own brightness), its sharpness, the sheen, the rim's shade
+        public Vector4 Tint;     // the liquid's own colour; how much of the game's shine on what's under it is kept
     }
 
     private const string LqHlsl = @"
 cbuffer L : register(b5)
 {
     row_major float4x4 IVP;
-    float4 View; float4 Grid; float4 Whiten; float4 Look; float4 Cam; float4 LightDir; float4 Shine;
+    float4 View; float4 Grid; float4 Whiten; float4 Look; float4 Cam; float4 LightDir; float4 Shine; float4 Tint;
 };
 StructuredBuffer<float4> Drops : register(t20);
 StructuredBuffer<uint> Cells : register(t21);
+Texture2D<float4> LightD : register(t0);
+Texture2D<float4> LightS : register(t1);
 
 uint HashOf(int3 c)
 {
@@ -115,6 +120,18 @@ Out PsLiquid(float4 pos : SV_Position)
     Out o;
     o.add = float4(float3(1, 0.98, 0.95) * glint * cover, 0);
     o.mul = float4(lerp(float3(1, 1, 1), Whiten.rgb * shape, cover), 1);
+    if (Whiten.w > 0.5)
+    {
+        // The game's own light at this very spot (what it has gathered for the skin under it), on the liquid's
+        // own colour: lit as the world lights it, whatever is underneath.
+        float3 ld = LightD.Load(int3(pos.xy, 0)).rgb, ls = LightS.Load(int3(pos.xy, 0)).rgb;
+        float bright = max(ld.r, max(ld.g, ld.b));
+        float3 body = Tint.rgb * ld * shape * Whiten.w + ls * Tint.w;
+        o.add = float4((body + float3(1, 0.98, 0.95) * glint * (0.25 + bright)) * cover, 0);
+        o.mul = float4((1 - cover).xxx, 1);
+    }
+    if (Grid.w > 2.5 && Grid.w < 3.5) { o.add = float4(LightD.Load(int3(pos.xy, 0)).rgb, 0); o.mul = float4(0, 0, 0, 1); }
+    if (Grid.w > 3.5 && Grid.w < 4.5) { o.add = float4(LightS.Load(int3(pos.xy, 0)).rgb, 0); o.mul = float4(0, 0, 0, 1); }
     if (Grid.w > 0.5 && Grid.w < 1.5) { o.add = float4(cover, 0, cover, 0); o.mul = float4(0, 0, 0, 1); }
     if (Grid.w > 1.5) { o.add = float4(n * 0.5 + 0.5, 0); o.mul = float4(0, 0, 0, 1); }
     return o;
@@ -292,7 +309,8 @@ Out PsLiquid(float4 pos : SV_Position)
             InvViewProj = ivp,
             View = new Vector4(vp.X, vp.Y, 1f / vp.Width, 1f / vp.Height),
             Grid = new Vector4(LqCell, LqTable, LiquidKernel, LiquidDebug),
-            Whiten = new Vector4(white, 0),
+            Whiten = new Vector4(white, LiquidLit),
+            Tint = new Vector4(look.Color, LiquidKeepShine),
             Look = new Vector4(Math.Clamp(look.Finish, 0, 2), 0, 0, 0),
             Cam = new Vector4(cam, 0),
             LightDir = new Vector4(light, LiquidRelief),

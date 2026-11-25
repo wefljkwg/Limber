@@ -1908,6 +1908,8 @@ public sealed class Plugin : IDalamudPlugin
                 if(a.Length > 2 && a[1] == "relief") Limber.Gpu.EffectRenderer.LiquidRelief = float.Parse(a[2], inv);
                 if(a.Length > 2 && a[1] == "glint") Limber.Gpu.EffectRenderer.LiquidGlint = float.Parse(a[2], inv);
                 if(a.Length > 2 && a[1] == "sheen") Limber.Gpu.EffectRenderer.LiquidSheen = float.Parse(a[2], inv);
+                if(a.Length > 2 && a[1] == "lit") Limber.Gpu.EffectRenderer.LiquidLit = float.Parse(a[2], inv);
+                if(a.Length > 2 && a[1] == "keepshine") Limber.Gpu.EffectRenderer.LiquidKeepShine = float.Parse(a[2], inv);
                 if(a.Length > 1 && a[1] == "probe") { lock(Limber.Gpu.EffectRenderer.LiquidProbeSeen) Limber.Gpu.EffectRenderer.LiquidProbeSeen.Clear(); Limber.Gpu.EffectRenderer.LiquidProbeLeft = 200; }
                 if(a.Length > 1 && a[1] == "probed") { var pb = new System.Text.StringBuilder(); lock(Limber.Gpu.EffectRenderer.LiquidProbeSeen) foreach(var kv in Limber.Gpu.EffectRenderer.LiquidProbeSeen) pb.Append($"  shader {kv.Key:X}:{kv.Value}\n"); return pb.ToString(); }
                 if(a.Length > 2 && a[1] == "exposure") Limber.Gpu.FluidRenderer.AirExposure = float.Parse(a[2], inv);
