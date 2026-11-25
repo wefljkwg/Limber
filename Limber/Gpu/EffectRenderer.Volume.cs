@@ -19,7 +19,7 @@ public static unsafe partial class EffectRenderer
     public static bool LiquidVolumeOn = true;
     /// <summary>Tunables (research console): the surface's level, how far the landed balls sit in the skin (of their
     /// size), sizes of landed / airborne balls, which of the game's layers is the colour of things (-1: none).</summary>
-    public static float VolIso = 0.44f, VolSink = 0.16f, VolSinkHeap = 0.05f, VolCoat = 1.6f, VolAir = 3.8f, VolGamma = 1f, VolShade = 1f, VolRatioMax = 3f, VolSmooth = 1.4f, VolGain = 1.28f, VolGlint = 0.9f, VolLink = 2.2f, VolFilm = 0.001f, VolLone = 0.55f, VolMilkMax = 0.88f, VolMilkAt = 0.0028f, VolMilkRim = 2.2f, VolMilkGlint = 0.4f, VolFlat = 0.42f, VolFlatHeap = 0.62f, VolHeapAt = 9f, VolGrow = 0.04f, VolMerge = 0.005f, VolString = 1.6f, VolChroma = 0.25f;
+    public static float VolIso = 0.44f, VolSink = 0.16f, VolSinkHeap = 0.05f, VolCoat = 1.6f, VolAir = 3.8f, VolGamma = 1f, VolShade = 1f, VolRatioMax = 3f, VolSmooth = 1.4f, VolGain = 1.28f, VolGlint = 0.9f, VolLink = 2.2f, VolFilm = 0.001f, VolLone = 0.55f, VolMilkMax = 0.88f, VolMilkAt = 0.004f, VolMilkRim = 3.5f, VolMilkGlint = 0.2f, VolFlat = 0.42f, VolFlatHeap = 0.62f, VolHeapAt = 9f, VolGrow = 0.04f, VolMerge = 0.005f, VolString = 1.6f, VolChroma = 0.25f;
     public static int VolAlbedo = 2, VolDebug;
     public static bool VolSoft = true;
     public static string VolInfo => $"body: {_volBlobs} balls (typical {_volMeanR * 1000f:0.0} mm), drawn {_volDrawn} time(s) last frame, landed {VolLandedIn} made {VolLandedOut}, layers {_volGSeen}, a frame takes {_lqFrameMs:0.0} ms, its build {_volBuildMs:0.00} ms; targets {LiquidTargets.Count}, watched meshes {_map.Count}, hooks {(_drawIndexed?.IsEnabled ?? false)}/{(_drawIndexedInstanced?.IsEnabled ?? false)}, waiting since frame {_volPendingFrame} of {_lqFrame}, failed {_lqFailed}, effects error '{_error}'; {LiquidError}";
@@ -239,6 +239,8 @@ POut PsBlob(VOut i)
     float3 V = -rd;
     if (dot(n, V) < 0) n = normalize(n - 2 * dot(n, V) * V * 0.5);
     if (film) { float3 nl = n - nS * dot(n, nS); n = normalize(nS + nl * 0.6); }
+    // (translucent, lying on something: a smooth sheet, most of its little humps levelled in the shading)
+    else if (landed && Tint.w < 0.5 && sd < 1e8) n = normalize(lerp(n, nS, More2.w > 0.99 ? 0 : 0.55));
     float4 clip = mul(float4(p, 1), VP);
     POut o;
     o.depth = film ? zs : clip.z / clip.w;
@@ -704,7 +706,7 @@ POut PsBlob(VOut i)
     // trail, not a string of pearls.
     private static int VolJoin(int n, int landed)
     {
-        const float cell = 0.016f;
+        const float cell = 0.026f;
         if(_vjNext.Length < landed)
             _vjNext = new int[Math.Max(landed, _vjNext.Length * 2)];
         Array.Fill(_vjHead, -1);
