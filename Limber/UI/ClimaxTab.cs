@@ -643,13 +643,13 @@ public sealed class ClimaxTab
         }
         int drawer = l.Drawer;
         ImGui.SetNextItemWidth(Limber.UI.Fit.Fixed(260f * ImGuiHelpers.GlobalScale));
-        if(ImGui.Combo("Drawn by###look_drawer", ref drawer, "The game (carrier models)\0Limber (on the finished picture)\0"))
+        if(ImGui.Combo("Drawn by###look_drawer", ref drawer, "The game (carrier models)\0Limber (on the finished picture)\0Limber, in the game's world (a body with thickness)\0"))
         {
             l.Drawer = drawer;
             _dirty = true;
         }
         if(ImGui.IsItemHovered())
-            ImGui.SetTooltip("Limber's own drawing lies exactly on the skin and has the finishes above. The game's drawing is lit and shadowed by the game,\nbut its surface is coarser and the finishes don't apply to it.");
+            ImGui.SetTooltip("In the game's world: the liquid is one body with thickness, drawn into the game's own picture with its depth and its light\n(hidden by what's in front of it, lit like what it lies on, under the game's fog and bloom). The finishes and colour above apply.\nOn the finished picture: Limber's older drawing, laid over the picture afterwards.\nThe game (carrier models): the game's own water drawing; coarser, and the finishes don't apply.");
         ImGui.TextUnformatted("Looks like:");
         bool firstLook = false;
         foreach(var (pname, tip, apply) in LookPresets)

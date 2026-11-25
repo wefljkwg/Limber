@@ -49,7 +49,7 @@ public sealed class ClimaxLook
     public float Subsurface { get; set; } = 0.12f;
     /// <summary>Experimental: drawn by the game itself (in a carrier model, by its path), and Limber's own drawing as well.</summary>
     /// <summary>What draws it: 0 the game (a surface written into carrier models), 1 Limber (worked out per pixel on the finished picture).</summary>
-    public int Drawer { get; set; } = 1;
+    public int Drawer { get; set; } = 2;
     /// <summary>The finish: 0 translucent (skin shows through where it's thin), 1 opaque (milky, only its thin edges let
     /// anything through), 2 solid (nothing shows through).</summary>
     public int Finish { get; set; }
