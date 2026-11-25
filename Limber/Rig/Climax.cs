@@ -561,11 +561,12 @@ public sealed class ClimaxService
         }
     }
 
-    private void Add(Vector3 a, float ra, Vector3 b, float rb)
+    /// <summary><paramref name="kind"/>: 0 a drop, 1 the string between two drops in flight, 2 a piece of a hanging strand.</summary>
+    private void Add(Vector3 a, float ra, Vector3 b, float rb, float kind = 0f)
     {
         if(_buildCount >= _build.Length)
             Array.Resize(ref _build, _build.Length * 2);
-        _build[_buildCount++] = new Piece { A = new Vector4(a, ra), B = new Vector4(b, rb) };
+        _build[_buildCount++] = new Piece { A = new Vector4(a, ra), B = new Vector4(b, rb), V = new Vector4(0f, 0f, 0f, kind) };
     }
 
     /// <summary>Liquid lying on skin (or the floor): which way is out from it in U (zero if not known).</summary>
@@ -2185,7 +2186,7 @@ public sealed class ClimaxService
                     {
                         float t = c / (float)Cuts, t2 = t * t, t3 = t2 * t;
                         var q = 0.5f * (2f * p1 + (p2 - p0) * t + (2f * p0 - 5f * p1 + 4f * p2 - p3) * t2 + (3f * p1 - p0 - 3f * p2 + p3) * t3);
-                        s.Add(was, rr, q, rr);
+                        s.Add(was, rr, q, rr, 2f);
                         was = q;
                     }
                     continue;
@@ -2195,7 +2196,7 @@ public sealed class ClimaxService
                 float l = Vector3.Distance(a, b);
                 float thin = Math.Clamp(MathF.Sqrt(MathF.Max(_ran[i] > 0f ? _ran[i] : _rest[i], 1e-6f) / MathF.Max(l, 1e-6f)), 0.3f, 1f);
                 if(l > size * AirSize * 0.5f)
-                    s.Add(a, size * AirSize * 0.6f * thin, b, size * AirSize * 0.6f * thin);
+                    s.Add(a, size * AirSize * 0.6f * thin, b, size * AirSize * 0.6f * thin, 1f);
             }
         }
     }

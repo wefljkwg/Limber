@@ -19,7 +19,7 @@ public static unsafe partial class EffectRenderer
     public static bool LiquidVolumeOn = true;
     /// <summary>Tunables (research console): the surface's level, how far the landed balls sit in the skin (of their
     /// size), sizes of landed / airborne balls, which of the game's layers is the colour of things (-1: none).</summary>
-    public static float VolIso = 0.7f, VolSink = 0.2f, VolCoat = 1f, VolAir = 1.7f, VolGamma = 1f, VolShade = 1f, VolRatioMax = 3f, VolSmooth = 1.4f, VolGain = 1.3f, VolLink = 2.2f, VolString = 1.15f, VolChroma = 0.25f;
+    public static float VolIso = 0.7f, VolSink = 0.2f, VolCoat = 1f, VolAir = 2.4f, VolGamma = 1f, VolShade = 1f, VolRatioMax = 3f, VolSmooth = 1.4f, VolGain = 1.3f, VolLink = 2.2f, VolString = 1.15f, VolChroma = 0.25f;
     public static int VolAlbedo = 2, VolDebug;
     public static bool VolSoft = true;
     public static string VolInfo => $"body: {_volBlobs} balls (typical {_volMeanR * 1000f:0.0} mm), drawn {_volDrawn} time(s) last frame, layers {_volGSeen}, a frame takes {_lqFrameMs:0.0} ms, its build {_volBuildMs:0.00} ms; targets {LiquidTargets.Count}, watched meshes {_map.Count}, hooks {(_drawIndexed?.IsEnabled ?? false)}/{(_drawIndexedInstanced?.IsEnabled ?? false)}, waiting since frame {_volPendingFrame} of {_lqFrame}, failed {_lqFailed}, effects error '{_error}'; {LiquidError}";
@@ -191,7 +191,7 @@ POut PsBlob(VOut i)
     float3 lit = Tint.rgb * E * shade + float3(1, 0.98, 0.95) * glint * (0.15 + bright);
     // how much liquid is behind this spot of its surface: down to the thing it lies on, or through itself
     float3 g2;
-    float est = max(Field(p + rd * 0.002, g2), 0) * 2 + 0.0004;
+    float est = max(max(Field(p + rd * 0.0007, g2), 0) * 2.5, max(Field(p + rd * 0.002, g2), 0) * 2) + 0.0006;
     float gap = 1;
     if (Up.w > -0.5 && Shine.w > 0)
     {
@@ -200,7 +200,7 @@ POut PsBlob(VOut i)
         gap = max(dot(sw.xyz / sw.w - ro, rd) - tb, 0);
     }
     float thick = min(gap, est);
-    float alpha = Tint.w < 0.5 ? lerp(0.3, 0.97, smoothstep(0.0003, 0.0045, thick)) : (Tint.w < 1.5 ? lerp(0.72, 1, smoothstep(0.0002, 0.002, thick)) : 1);
+    float alpha = Tint.w < 0.5 ? lerp(0.3, 0.97, smoothstep(0.0003, 0.0045, thick)) : (Tint.w < 1.5 ? lerp(0.8, 1, smoothstep(0.0002, 0.0018, thick)) : 1);
     alpha *= smoothstep(0, Tint.w < 1.5 ? 0.0006 : 0.0002, gap);
     float2 bend = float2(dot(n, Right.xyz), -dot(n, Up.xyz)) * 14;
     float3 through = Bg.Load(int3(clamp(px + int2(bend), int2(0, 0), hi), 0)).rgb * float3(0.93, 0.93, 0.9);
@@ -459,7 +459,7 @@ POut PsBlob(VOut i)
                 for(int k = 0; k <= steps; k++)
                 {
                     float t = (float)k / steps;
-                    VolAdd(ref n, Vector3.Lerp(a, b, t), (ra + (rb - ra) * t) * (len > 1e-5f ? VolString : VolAir));
+                    VolAdd(ref n, Vector3.Lerp(a, b, t), (ra + (rb - ra) * t) * (pc.V.W > 1.5f ? VolString : (pc.V.W > 0.5f ? VolAir / 0.6f * 0.92f : VolAir)));
                 }
             }
         }
