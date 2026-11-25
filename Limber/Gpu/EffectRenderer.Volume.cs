@@ -159,13 +159,18 @@ POut PsBlob(VOut i)
     float iso = 0;
     int2 px = int2(i.pos.xy);
     // how far along this line of sight the game's own things are (what the liquid lies on, or what hides it)
-    float zs = 0, sd = 1e9;
+    float zs = 0, sd = 1e9; float3 S0 = ro + rd * 100;
     if (Shine.w > 0)
     {
         zs = SceneZ.Load(int3(px, 0));
         float4 sw = mul(float4((i.pos.xy * View.xy) * float2(2, -2) + float2(-1, 1), zs, 1), IVP);
-        sd = dot(sw.xyz / sw.w - ro, rd);
+        S0 = sw.xyz / sw.w;
+        sd = dot(S0 - ro, rd);
     }
+    // (which way the thing there faces: from how its place changes from pixel to pixel)
+    float3 nS = cross(ddx(S0), ddy(S0));
+    nS = dot(nS, nS) > 1e-20 ? normalize(nS) : -rd;
+    if (dot(nS, rd) > 0) nS = -nS;
     float ta = t0, tb = t1; bool hit = false;
     if (t0 < sd)
     {
@@ -189,7 +194,14 @@ POut PsBlob(VOut i)
     {
         if (!landed || sd > t1 + 0.004 || sd > 1e8) discard;
         float3 S = ro + rd * (sd - 0.0002);
-        filmT = FieldW(S, g, Par.y) + More.x;
+        float fS = FieldW(S, g, Par.y);
+        if (fS <= -0.5) discard;
+        // (only how far it is across the thing's face from the liquid's middle counts, not how deep: the drops are
+        // taken to lie as far under the real face as they're set to be sunk)
+        float3 off = -g;
+        float rbar = (fS + length(off)) / Par.x;
+        float3 lat = off - nS * dot(off, nS);
+        filmT = Par.x * rbar - sqrt(dot(lat, lat) + More.y * More.y * rbar * rbar) + More.x;
         if (filmT <= 0) discard;
         film = true; tb = sd - 0.0002;
     }
@@ -206,7 +218,7 @@ POut PsBlob(VOut i)
     float3 n = normalize(-g + rd * -1e-6);
     float3 V = -rd;
     if (dot(n, V) < 0) n = normalize(n - 2 * dot(n, V) * V * 0.5);
-    if (film) n = normalize(lerp(V, n, 0.5));
+    if (film) { float3 nl = n - nS * dot(n, nS); n = normalize(nS + nl * 0.6); }
     float4 clip = mul(float4(p, 1), VP);
     POut o;
     o.depth = film ? zs : clip.z / clip.w;
@@ -820,7 +832,7 @@ POut PsBlob(VOut i)
                 LightDir = new Vector4(Vector3.Normalize(-fwd * 0.6f - rightV * 0.45f + upV * 0.75f), VolShade),
                 Right = new Vector4(rightV, VolRatioMax),
                 Up = new Vector4(upV, VolChroma),
-                More = new Vector4(VolFilm, 0, 0, 0),
+                More = new Vector4(VolFilm, VolSink, 0, 0),
             };
             if(((delegate* unmanaged[Stdcall]<nint, nint, uint, uint, uint, Mapped*, int>)V(c, 14))(c, _volCb, 0, 4, 0, &m) < 0)
                 return;
