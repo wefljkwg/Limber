@@ -213,7 +213,7 @@ struct ShapeOut { float4 pos : SV_Position; nointerpolation float4 A : TEXCOORD0
 ShapeOut VsShape(uint vid : SV_VertexID, uint iid : SV_InstanceID)
 {
     Piece p = Pieces[iid];
-    float3 a = p.A.xyz, b = p.B.xyz; float r = max(abs(p.A.w), abs(p.B.w)) * (p.B.w < 0 ? Blur2.z * 0.6 : 1) * 1.05;
+    float3 a = p.A.xyz, b = p.B.xyz; float r = max(abs(p.A.w), abs(p.B.w)) * (p.B.w < 0 ? Blur2.z * 0.42 : 1) * 1.05;
     float3 ax = b - a; float len = length(ax);
     float3 X = len > 1e-6 ? ax / len : float3(0, 1, 0);
     float3 hint = abs(X.y) < 0.9 ? float3(0, 1, 0) : float3(1, 0, 0);
@@ -357,7 +357,7 @@ float Coat(float3 ro, float3 rd, float4 A, float4 B, float3 nrm, float sceneT, o
     // (each drop a soft mound, wider than the drop and falling smoothly to nothing: added up over the drops around
     // (the thickness), close ones flow into one sheet with a rounded outline, the way wet drops join; hard-edged
     // domes left a lace of holes between them)
-    float R = abs(A.w) * Blur2.z * 0.6;
+    float R = abs(A.w) * Blur2.z * 0.42;
     h = 0;
     // The mound lies in the skin's own plane there (the drop's normal), and only on what's drawn at that place: as a
     // disc facing the camera it hung out past the edge of a breast or an arm, over whatever was behind, and the liquid
@@ -544,7 +544,7 @@ float4 PsComposite(FullOut i) : SV_Target0
         float mpp = t / max(Blur.w, 1);   // metres a pixel here
         float3 rn = normalize(Right.xyz), un = normalize(Up.xyz);
         float2 g = float2(hr - hl, hu - hd) * 0.5 / max(mpp, 1e-6);
-        n = normalize(n - (rn * g.x + un * g.y) * 0.7);
+        n = normalize(n - (rn * g.x + un * g.y) * 6);
         if (dot(n, -rd) < 0.05) n = normalize(n + (-rd) * (0.05 - dot(n, -rd)));
     }
     float3 v = -rd;
@@ -1211,7 +1211,7 @@ float4 PsComposite(FullOut i) : SV_Target0
             // (the widest smoothing, in pixels: big enough at this resolution to melt the drops into one surface)
             Blur2 = new Vector4(MathF.Max(look.MergeDepth, 0.001f), cap, MathF.Max(look.CoatSpread, 0.2f), MathF.Max(look.CoatHeight, 0.01f)),
             Mode = new Vector4(Math.Clamp(look.Finish, 0, 2), 0, 0, 0),
-            Blur3 = new Vector4(MathF.Max(look.EdgeSmoothing, 0f) * 0.45f, _coatDepth, _typical, DebugView),
+            Blur3 = new Vector4(MathF.Max(look.EdgeSmoothing, 0f) * 0.22f, _coatDepth, _typical, DebugView),
             // (the yellow hue: less blue, a little less green)
             Color = new Vector4(look.Color.X, look.Color.Y * (1f - 0.1f * look.Yellow), look.Color.Z * (1f - 0.38f * look.Yellow), Math.Clamp(look.Opacity, 0f, 1f)),
             Extra = new Vector4(Math.Clamp(look.Transparency, 0f, 1f), camNear, camFar, MathF.Max(look.Subsurface, 0f)),
