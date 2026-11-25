@@ -26,7 +26,7 @@ public static unsafe partial class EffectRenderer
     public static string LiquidInfo => $"skin layer: {_lqDraws} draws last frame, {_lqDrops} drops, passes seen: {_lqPasses}; {LiquidError}";
     /// <summary>Research: which of the game's passes it draws in (-1: any with one target; else only a target of this format).</summary>
     public static int LiquidFormat = -1;
-    public static float LiquidWhiten = 1f, LiquidKernel = 1f;
+    public static float LiquidWhiten = 1f, LiquidKernel = 1f, LiquidRelief = 0.004f, LiquidGlint = 0.5f, LiquidSheen = 0.05f;
     public static int LiquidDebug;
 
     [ThreadStatic] private static bool _liquidHit;
@@ -50,13 +50,16 @@ public static unsafe partial class EffectRenderer
         public Vector4 Grid;     // cell size, table size, kernel scale, debug
         public Vector4 Whiten;   // what the lit skin is multiplied by where the liquid is full (rgb), 0
         public Vector4 Look;     // finish (0 translucent, 1 opaque, 2 solid), a lone drop's weight, 0, 0
+        public Vector4 Cam;      // the camera's place
+        public Vector4 LightDir; // a light for its own shine (from the camera's upper left), strength of the relief
+        public Vector4 Shine;    // the highlight's strength (in the picture's own brightness), its sharpness, the sheen, the rim's shade
     }
 
     private const string LqHlsl = @"
 cbuffer L : register(b5)
 {
     row_major float4x4 IVP;
-    float4 View; float4 Grid; float4 Whiten; float4 Look;
+    float4 View; float4 Grid; float4 Whiten; float4 Look; float4 Cam; float4 LightDir; float4 Shine;
 };
 StructuredBuffer<float4> Drops : register(t20);
 StructuredBuffer<uint> Cells : register(t21);
@@ -74,7 +77,7 @@ Out PsLiquid(float4 pos : SV_Position)
     float4 w = mul(float4(uv.x * 2 - 1, 1 - uv.y * 2, pos.z, 1), IVP);
     float3 p = w.xyz / w.w;
     int3 c0 = (int3)floor(p / Grid.x);
-    float sum = 0;
+    float sum = 0; float3 grad = 0;
     [loop] for (int dz = -1; dz <= 1; dz++)
     [loop] for (int dy = -1; dy <= 1; dy++)
     [loop] for (int dx = -1; dx <= 1; dx++)
@@ -86,18 +89,34 @@ Out PsLiquid(float4 pos : SV_Position)
             float4 d = Drops[start + k];
             float3 v = p - d.xyz; float R = min(d.w * Grid.z, Grid.x);
             float q = 1 - dot(v, v) / (R * R);
-            if (q > 0) sum += q * q * q;
+            if (q > 0) { sum += q * q * q; grad += v * (-6 * q * q / (R * R)); }
         }
     }
     if (sum < 0.02) discard;
-    // (as the picture-drawn look: white where it has gathered, a milky film where it's thin)
+    // (white where it has gathered, a milky film where it's thin)
     float lo = Look.x < 0.5 ? 0.9 : (Look.x < 1.5 ? 0.5 : 0.25), hi = Look.x < 0.5 ? 2.6 : (Look.x < 1.5 ? 1.5 : 0.45);
     float film = (Look.x < 0.5 ? 0.3 : (Look.x < 1.5 ? 0.5 : 0)) * smoothstep(0.1, 0.6, sum);
     float cover = max(smoothstep(lo, hi, sum), film);
+    // Its own surface: the skin's (from how the pixel's place changes across the screen), raised where there's more
+    // liquid, levelling off where it's deep: round at its rims and along a rope, flat on top of a pool.
+    float3 N = normalize(cross(ddy(p), ddx(p)));
+    float3 V = normalize(Cam.xyz - p);
+    if (dot(N, V) < 0) N = -N;
+    float lvl = 2.5;
+    float3 gh = grad * exp(-sum / lvl);              // the slope of lvl * (1 - exp(-sum / lvl))
+    float3 gt = gh - N * dot(gh, N);
+    float3 n = normalize(N - gt * LightDir.w);
+    float3 L = normalize(LightDir.xyz);
+    float3 H = normalize(L + V);
+    float ndl = dot(n, L), ndh = saturate(dot(n, H)), ndv = saturate(dot(n, V));
+    // lit a little by its own shape (on top of the game's light on the skin under it), darker at its rim
+    float shape = lerp(0.82, 1.08, saturate(ndl * 0.5 + 0.5)) * lerp(Shine.w, 1, smoothstep(0.15, 0.9, cover));
+    float glint = pow(ndh, Shine.y) * Shine.x + pow(ndh, 12) * Shine.z + pow(1 - ndv, 4) * Shine.z * 0.6;
     Out o;
-    o.add = float4(0, 0, 0, 0);
-    o.mul = float4(lerp(float3(1, 1, 1), Whiten.rgb, cover), 1);
-    if (Grid.w > 0.5) { o.add = float4(cover, 0, cover, 0); o.mul = float4(0, 0, 0, 1); }
+    o.add = float4(float3(1, 0.98, 0.95) * glint * cover, 0);
+    o.mul = float4(lerp(float3(1, 1, 1), Whiten.rgb * shape, cover), 1);
+    if (Grid.w > 0.5 && Grid.w < 1.5) { o.add = float4(cover, 0, cover, 0); o.mul = float4(0, 0, 0, 1); }
+    if (Grid.w > 1.5) { o.add = float4(n * 0.5 + 0.5, 0); o.mul = float4(0, 0, 0, 1); }
     return o;
 }
 ";
@@ -202,7 +221,7 @@ Out PsLiquid(float4 pos : SV_Position)
         var cellOf = new uint[count];
         var counts = new int[LqTable];
         var where = new int[count];
-        float spread = MathF.Max(look.CoatSpread, 0.2f) * 0.62f;
+        float spread = MathF.Max(look.CoatSpread, 0.2f) * 0.5f;
         for(int i = 0; i < count; i++)
         {
             ref var pc = ref _lqTake[i];
@@ -247,6 +266,19 @@ Out PsLiquid(float4 pos : SV_Position)
         var control = FFXIVClientStructs.FFXIV.Client.Game.Control.Control.Instance();
         if(control == null || !Matrix4x4.Invert(control->ViewProjectionMatrix, out var ivp))
             return false;
+        var chh = Vector4.Transform(new Vector4(0, 0, 1, 0), ivp);
+        if(MathF.Abs(chh.W) < 1e-12f)
+            return false;
+        var cam = new Vector3(chh.X, chh.Y, chh.Z) / chh.W;
+        Vector3 Un(float x, float y)
+        {
+            var v4 = Vector4.Transform(new Vector4(x, y, 0.5f, 1), ivp);
+            return new Vector3(v4.X, v4.Y, v4.Z) / v4.W;
+        }
+        var fwd = Vector3.Normalize(Un(0, 0) - cam);
+        var rightV = Vector3.Normalize(Un(1, 0) - Un(-1, 0));
+        var upV = Vector3.Normalize(Un(0, 1) - Un(0, -1));
+        var light = Vector3.Normalize(-fwd * 0.6f - rightV * 0.45f + upV * 0.75f);
         Viewport vp;
         uint vps = 1;
         ((delegate* unmanaged[Stdcall]<nint, uint*, Viewport*, void>)V(c, 95))(c, &vps, &vp);
@@ -262,6 +294,9 @@ Out PsLiquid(float4 pos : SV_Position)
             Grid = new Vector4(LqCell, LqTable, LiquidKernel, LiquidDebug),
             Whiten = new Vector4(white, 0),
             Look = new Vector4(Math.Clamp(look.Finish, 0, 2), 0, 0, 0),
+            Cam = new Vector4(cam, 0),
+            LightDir = new Vector4(light, LiquidRelief),
+            Shine = new Vector4(LiquidGlint, 90f, LiquidSheen, 0.8f),
         };
         if(((delegate* unmanaged[Stdcall]<nint, nint, uint, uint, uint, Mapped*, int>)V(c, 14))(c, _lqCb, 0, 4, 0, &m) < 0)
             return false;
