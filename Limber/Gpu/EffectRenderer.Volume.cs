@@ -22,7 +22,7 @@ public static unsafe partial class EffectRenderer
     public static float VolIso = 0.7f, VolSink = 0.2f, VolCoat = 1f, VolAir = 1.7f, VolGamma = 1f, VolShade = 1f, VolRatioMax = 3f, VolSmooth = 1.4f, VolGain = 1.3f, VolLink = 2.2f, VolString = 1.15f, VolChroma = 0.25f;
     public static int VolAlbedo = 2, VolDebug;
     public static bool VolSoft = true;
-    public static string VolInfo => $"body: {_volBlobs} balls (typical {_volMeanR * 1000f:0.0} mm), drawn {_volDrawn} time(s) last frame, layers {_volGSeen}, a frame takes {_lqFrameMs:0.0} ms, its build {_volBuildMs:0.00} ms; {LiquidError}";
+    public static string VolInfo => $"body: {_volBlobs} balls (typical {_volMeanR * 1000f:0.0} mm), drawn {_volDrawn} time(s) last frame, layers {_volGSeen}, a frame takes {_lqFrameMs:0.0} ms, its build {_volBuildMs:0.00} ms; targets {LiquidTargets.Count}, watched meshes {_map.Count}, hooks {(_drawIndexed?.IsEnabled ?? false)}/{(_drawIndexedInstanced?.IsEnabled ?? false)}, waiting since frame {_volPendingFrame} of {_lqFrame}, failed {_lqFailed}, effects error '{_error}'; {LiquidError}";
 
     private const float VolCell = 0.02f;
     private static nint _volVs, _volPs, _volCb, _volRaster, _volDepthLess, _volDepthGreater, _volBg, _volBgSrv;
