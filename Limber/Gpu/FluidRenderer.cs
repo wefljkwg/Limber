@@ -513,7 +513,7 @@ float4 PsComposite(FullOut i) : SV_Target0
                 float3 ec = Picture.SampleLevel(SampLinear, (float2(ex, ey) + 0.5) * 0.25, 0).rgb;
                 float eb = max(ec.r, max(ec.g, ec.b)); top = max(top, eb); mean += eb;
             }
-        ExposureE = max(min(top, mean / 16 * 3.5), 1e-4);
+        ExposureE = max((Finish.w > 0 ? Finish.w : min(top, mean / 16 * 3.5)) * Finish.z, 1e-4);
     }
     int2 px = int2(i.pos.xy);
     float t = LiquidDepth.Load(int3(px, 0));
@@ -1223,6 +1223,7 @@ float4 PsComposite(FullOut i) : SV_Target0
 
     private static float _typical, _coatDepth;
     private static bool _midFrame;
+    public static float AirExposure = 1f, AirExposureFixed = 0f;
     private static readonly int[] _depthVotes = new int[4];
     private static int _lockedDepth = -1;
     /// <summary>For the research console: the picture's size, how the depth reads, the frame's distances.</summary>
@@ -1312,7 +1313,7 @@ float4 PsComposite(FullOut i) : SV_Target0
             Blur = new Vector4(1, 0, MathF.Max(look.Smoothing, 0f) * (look.Drawer == 2 ? 1.2f : 1.5f), pixelsPerMetre),
             // (the widest smoothing, in pixels: big enough at this resolution to melt the drops into one surface)
             Blur2 = new Vector4(MathF.Max(look.MergeDepth, 0.001f), cap, MathF.Max(look.CoatSpread, 0.2f), MathF.Max(look.CoatHeight, 0.01f)),
-            Mode = new Vector4(look.Drawer == 2 ? 2 : Math.Clamp(look.Finish, 0, 2), _midFrame ? 1 : 0, 0, 0),
+            Mode = new Vector4(look.Drawer == 2 ? 2 : Math.Clamp(look.Finish, 0, 2), _midFrame ? 1 : 0, AirExposure, AirExposureFixed),
             Blur3 = new Vector4(MathF.Max(look.EdgeSmoothing, 0f) * (look.Drawer == 2 ? 0.06f : 0.32f), _coatDepth, _typical, DebugView),
             // (the yellow hue: less blue, a little less green)
             Color = new Vector4(look.Color.X, look.Color.Y * (1f - 0.1f * look.Yellow), look.Color.Z * (1f - 0.38f * look.Yellow), Math.Clamp(look.Opacity, 0f, 1f)),

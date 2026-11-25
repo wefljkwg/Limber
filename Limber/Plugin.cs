@@ -1908,6 +1908,8 @@ public sealed class Plugin : IDalamudPlugin
                 if(a.Length > 2 && a[1] == "relief") Limber.Gpu.EffectRenderer.LiquidRelief = float.Parse(a[2], inv);
                 if(a.Length > 2 && a[1] == "glint") Limber.Gpu.EffectRenderer.LiquidGlint = float.Parse(a[2], inv);
                 if(a.Length > 2 && a[1] == "sheen") Limber.Gpu.EffectRenderer.LiquidSheen = float.Parse(a[2], inv);
+                if(a.Length > 2 && a[1] == "exposure") Limber.Gpu.FluidRenderer.AirExposure = float.Parse(a[2], inv);
+                if(a.Length > 2 && a[1] == "exposurefixed") Limber.Gpu.FluidRenderer.AirExposureFixed = float.Parse(a[2], inv);
                 if(a.Length > 1 && a[1] == "retry") Limber.Gpu.EffectRenderer.LiquidRetry();
                 return "  " + Limber.Gpu.EffectRenderer.LiquidInfo;
             case "view":
