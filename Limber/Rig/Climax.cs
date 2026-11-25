@@ -301,6 +301,7 @@ public sealed class ClimaxService
     public static float ShowSkin;
     public static Vector3 ShowSkinAt;
     public static int ShowSkinFile = -1, ShowSkinMesh = -1;
+    public static float ShowSkinOut;
     public string SkinFiles { get; private set; } = "";
 
     public ClimaxService(IObjectTable objects, RigSettings config)
@@ -476,7 +477,7 @@ public sealed class ClimaxService
                         for(int i = 0; i < dbg.Count; i += 1)
                             if(dbg.Valid[i] && Vector3.DistanceSquared(dbg.Pos[i], ShowSkinAt) < ShowSkin * ShowSkin
                                && (ShowSkinFile < 0 || (i < dbg.File.Length && dbg.File[i] == ShowSkinFile && (ShowSkinMesh < 0 || dbg.Mesh[i] == ShowSkinMesh))))
-                                Add(dbg.Pos[i], 0.0015f, dbg.Pos[i], 0.0015f);
+                                Add(dbg.Pos[i] + dbg.Nrm[i] * ShowSkinOut, 0.0015f, dbg.Pos[i] + dbg.Nrm[i] * ShowSkinOut, 0.0015f);
             Status = "";
         }
         catch(Exception ex)
