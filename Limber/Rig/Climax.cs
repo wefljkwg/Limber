@@ -2199,7 +2199,7 @@ public sealed class ClimaxService
                     // (thick where it leaves the skin, drawn out thin toward its middle, swelling again into the bead)
                     float fAt = Math.Clamp(_run[i], 0f, 1f);
                     float let = Math.Clamp(MathF.Sqrt(MathF.Max(_ran[i], 1e-5f) / MathF.Max(len, 1e-5f)), 0.5f, 1f);
-                    float shape = 0.3f + 1.9f * MathF.Pow(1f - fAt, 2.2f) + 0.55f * MathF.Pow(fAt, 8f);
+                    float shape = 0.28f + 0.95f * MathF.Pow(1f - fAt, 2.2f) + 0.45f * MathF.Pow(fAt, 8f);
                     float rr = size * AirSize * 0.6f * let * shape * Math.Clamp((HangLife - _age[i]) / 2f, 0f, 1f);
                     if(rr <= 1e-5f)
                         continue;
