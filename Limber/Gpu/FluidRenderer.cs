@@ -213,7 +213,7 @@ struct ShapeOut { float4 pos : SV_Position; nointerpolation float4 A : TEXCOORD0
 ShapeOut VsShape(uint vid : SV_VertexID, uint iid : SV_InstanceID)
 {
     Piece p = Pieces[iid];
-    float3 a = p.A.xyz, b = p.B.xyz; float r = max(abs(p.A.w), abs(p.B.w)) * (p.B.w < 0 ? Blur2.z * 0.5 : 1) * 1.05;
+    float3 a = p.A.xyz, b = p.B.xyz; float r = max(abs(p.A.w), abs(p.B.w)) * (p.B.w < 0 ? Blur2.z * 0.62 : 1) * 1.05;
     float3 ax = b - a; float len = length(ax);
     float3 X = len > 1e-6 ? ax / len : float3(0, 1, 0);
     float3 hint = abs(X.y) < 0.9 ? float3(0, 1, 0) : float3(1, 0, 0);
@@ -357,7 +357,7 @@ float Coat(float3 ro, float3 rd, float4 A, float4 B, float3 nrm, float sceneT, o
     // (each drop a soft mound, wider than the drop and falling smoothly to nothing: added up over the drops around
     // (the thickness), close ones flow into one sheet with a rounded outline, the way wet drops join; hard-edged
     // domes left a lace of holes between them)
-    float R = abs(A.w) * Blur2.z * 0.5;
+    float R = abs(A.w) * Blur2.z * 0.62;
     h = 0;
     // The mound lies in the skin's own plane there (the drop's normal), and only on what's drawn at that place: as a
     // disc facing the camera it hung out past the edge of a breast or an arm, over whatever was behind, and the liquid
@@ -549,7 +549,7 @@ float4 PsComposite(FullOut i) : SV_Target0
         hr = lvl * (1 - exp(-hr / lvl)); hl = lvl * (1 - exp(-hl / lvl)); hd = lvl * (1 - exp(-hd / lvl)); hu = lvl * (1 - exp(-hu / lvl));
         float3 rn = normalize(Right.xyz), un = normalize(Up.xyz);
         float2 g = float2(hr - hl, hu - hd) * 0.5 / max(mpp * sp, 1e-6);
-        n = normalize(n - (rn * g.x + un * g.y) * 5);
+        n = normalize(n - (rn * g.x + un * g.y) * 1.6);
         if (dot(n, -rd) < 0.05) n = normalize(n + (-rd) * (0.05 - dot(n, -rd)));
     }
     float3 v = -rd;
@@ -596,7 +596,8 @@ float4 PsComposite(FullOut i) : SV_Target0
     float ndh2 = saturate(dot(n, normalize(l2 + v)));
     float glint = pow(ndh, max(Shade4.z, 1)) * Shade4.w + pow(ndh2, max(Shade4.z, 1) * 0.6) * Shade4.w * 0.55;
     float sheen = pow(ndh, max(Shade1.x, 1)) * Shade1.y + pow(ndh2, max(Shade1.x, 1)) * Shade1.y * 0.6;
-    float spec = (sheen * 1.6 + glint * 1.5) * (0.3 + 0.7 * illum);
+    // (soft: a broad sheen and only a little glint; hard glints on every bump read as plastic)
+    float spec = (sheen * 1.3 + glint * 0.35) * (0.3 + 0.7 * illum);
     // The body of it: milky, lit softly all round (light gets into it and comes back out), a little darker and greyer
     // toward its edges and where its surface turns away, which is what makes a rope read as round.
     float amb = max(Shade1.w, 0.62);
@@ -607,20 +608,18 @@ float4 PsComposite(FullOut i) : SV_Target0
     float3 lit = milk * (1 - 0.12 * (1 - inside)) + skinGlow * (Finish.x > 1.5 ? 0 : 1) + spec * Shade2.w + around * fres * (Shade4.x + 0.06) + fres * Shade1.z * 0.35 * illum;
     // The finish. Translucent: the skin shows through wherever it isn't deep (a wet, glassy film, milky only in its
     // ropes and beads). Opaque: milky all through, only its thinnest edges let anything show. Solid: nothing shows.
-    float through;
-    if (Finish.x < 0.5) through = saturate(exp(-deep * 0.16) * max(Shade3.x, 0.85));
-    else if (Finish.x < 1.5) through = saturate(exp(-deep * 0.8) * 0.6);
-    else through = 0;
-    through = through + (1 - through) * Extra.x;
-    float3 under = behind * lerp(float3(1, 1, 1), Color.rgb, 0.3) * 0.94 + Color.rgb * illum * 0.1;
-    float3 col = lerp(lit, under + spec * Shade2.w, through);
-    // Where it is (enough liquid adds up: Blur3.y is a lone landed drop's depth), and just outside that, the shadow it
-    // casts on what it lies on: a soft dark line round it, which sets it on the skin instead of pasted over it.
-    float aLiq = (Finish.x > 1.5 ? smoothstep(Blur3.y * 0.40, Blur3.y * 0.48, thick) : smoothstep(Blur3.y * 0.30, Blur3.y * 0.55, thick));
-    float aSh = smoothstep(Blur3.y * 0.04, Blur3.y * 0.30, thick) * (1 - aLiq) * 0.30;
-    float3 shade = behind * 0.5;
-    col = (col * aLiq + shade * aSh) / max(aLiq + aSh, 1e-4);
-    float alpha = saturate(aLiq + aSh) * Color.a;
+    // The finish: how quickly it goes from a faint milky film (the skin plain through it) to white, with how much of
+    // it there is. Its edge is never a line: it thins away to nothing. Translucent: a film over most of it, white only
+    // in its ropes and where it has gathered. Opaque: white but for its thin edges. Solid: white to a firm edge.
+    float k = Finish.x < 0.5 ? 0.28 : (Finish.x < 1.5 ? 0.75 : 3.0);
+    float cover = 1 - exp(-max(deep - 0.12, 0) * k);
+    cover = cover + (0 - cover) * Extra.x;
+    float3 col = lit;
+    // (a soft shadow just outside it, on what it lies on)
+    float aSh = smoothstep(0.03, 0.3, deep) * (1 - smoothstep(0.3, 1.2, deep)) * 0.10;
+    float3 shade = behind * 0.55;
+    col = (col * cover + shade * aSh * (1 - cover)) / max(cover + aSh * (1 - cover), 1e-4);
+    float alpha = saturate(cover + aSh * (1 - cover)) * Color.a;
     if (Blur3.w > 0.5)
     {
         float sT = SceneUv.w > 0.5 ? SceneDistance(uv) : 1e9;
@@ -1233,7 +1232,7 @@ float4 PsComposite(FullOut i) : SV_Target0
             // (the widest smoothing, in pixels: big enough at this resolution to melt the drops into one surface)
             Blur2 = new Vector4(MathF.Max(look.MergeDepth, 0.001f), cap, MathF.Max(look.CoatSpread, 0.2f), MathF.Max(look.CoatHeight, 0.01f)),
             Mode = new Vector4(Math.Clamp(look.Finish, 0, 2), 0, 0, 0),
-            Blur3 = new Vector4(MathF.Max(look.EdgeSmoothing, 0f) * 0.3f, _coatDepth, _typical, DebugView),
+            Blur3 = new Vector4(MathF.Max(look.EdgeSmoothing, 0f) * 0.55f, _coatDepth, _typical, DebugView),
             // (the yellow hue: less blue, a little less green)
             Color = new Vector4(look.Color.X, look.Color.Y * (1f - 0.1f * look.Yellow), look.Color.Z * (1f - 0.38f * look.Yellow), Math.Clamp(look.Opacity, 0f, 1f)),
             Extra = new Vector4(Math.Clamp(look.Transparency, 0f, 1f), camNear, camFar, MathF.Max(look.Subsurface, 0f)),
