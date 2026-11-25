@@ -541,6 +541,9 @@ public static unsafe class ResearchConsole
             case "wait":
                 _waitFrames = (int)Number(Arg(1));
                 return false;
+            case "ms":
+                _waitUntil = Environment.TickCount64 + long.Parse(Arg(1), CultureInfo.InvariantCulture);
+                return false;
             case "secs":
                 _waitUntil = Environment.TickCount64 + (long)(Number(Arg(1)) * 1000);
                 return false;
