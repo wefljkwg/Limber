@@ -1170,7 +1170,7 @@ public sealed class Plugin : IDalamudPlugin
                 look.GameCarriers = Limber.Gpu.GameLiquid.Candidates.Take(Math.Clamp(look.GameCarrierCount, 1, 12)).Select(c => c.Path).ToList();
                 SaveConfig();
             }
-            if(liquid && look.GameCarriers.Count > 0)
+            if(liquid && look.GameCarriers.Count > 0 && look.Drawer == 0)
             {
                 var tint = System.Numerics.Vector3.Lerp(look.Color, new System.Numerics.Vector3(0.95f, 0.86f, 0.45f), Math.Clamp(look.Yellow, 0f, 1f));
                 Limber.Gpu.GameLiquid.SetColour(tint, look.GameGloss);
@@ -1447,7 +1447,10 @@ public sealed class Plugin : IDalamudPlugin
                 perf.Mark("live rig (vertices to the GPU)");
                 var liquidLook = _config.Ik.ClimaxLook ??= new();
                 Limber.Gpu.GameLiquid.SetLook(liquidLook);
-                Limber.Gpu.GameLiquid.Render(_climax);
+                if(liquidLook.Drawer == 0)
+                    Limber.Gpu.GameLiquid.Render(_climax);
+                else
+                    Limber.Gpu.FluidRenderer.Draw(_climax, liquidLook);
                 Limber.Gpu.SteamRenderer.Draw(_steam, _config.Ik.SteamHideBehind);
                 Limber.Gpu.EffectRenderer.Draw(Limber.Rig.Shaders.EffectTargets);
                 Limber.Gpu.EffectRenderer.DrawRay();
@@ -1885,6 +1888,7 @@ public sealed class Plugin : IDalamudPlugin
         return $"  {list.Count} emitter(s): " + string.Join("; ", list.Select(e => $"{e.Name.Replace(' ', '_')} on {(e.Character.Length > 0 ? e.Character + "/" + e.Bone : "the world")} {e.Aim}{(e.Shooting ? " SHOOTING" : "")}"))
             + $"\n  flying {_climax.Flying}, landed {_climax.Landed}; {_climax.Status}\n  {_climax.Debug}"
             + $"\n  drawn: {Limber.Gpu.FluidRenderer.Info}"
+            + $"\n  game: {Limber.Gpu.GameLiquid.Status} {Limber.Gpu.GameLiquid.LookStatus}"
             + "\n  climax add NAME CHARACTER BONE [TARGET TARGETBONE] | world NAME X Y Z YAW PITCH | set NAME FIELD VALUE | get NAME | look [FIELD VALUE] | fire [NAME] | stop | clear | remove NAME";
     }
 
