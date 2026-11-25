@@ -1471,8 +1471,14 @@ public sealed class ClimaxService
                         if(_hang[i])
                         {
                             // (never quite still: a slow drift, different for each, so strands curl and sway)
+                            // and as it comes down it snakes: a wave running down it, in its own direction, dying away
+                            // as it settles (goo let down in a strand coils and wavers, it doesn't drop like a rod)
                             float ph = _clockTime * 1.3f + i * 0.37f;
-                            _v[i] += new Vector3(MathF.Sin(ph), 0f, MathF.Cos(ph * 0.8f + 1.7f)) * (0.06f * hs);
+                            _v[i] += new Vector3(MathF.Sin(ph), 0f, MathF.Cos(ph * 0.8f + 1.7f)) * (0.15f * hs);
+                            float wave = MathF.Sin(_run[i] * 9f - _age[i] * 5f) * MathF.Exp(-_age[i] * 0.35f) * _run[i];
+                            _v[i] += _local[i] * (wave * 2.2f * hs);
+                            var cross = new Vector3(-_local[i].Z, 0f, _local[i].X);
+                            _v[i] += cross * (MathF.Cos(_run[i] * 7f - _age[i] * 3.3f) * MathF.Exp(-_age[i] * 0.35f) * _run[i] * 1.2f * hs);
                         }
                         _v[i] = (_v[i] + g * hs) * keep;
                         _p[i] = _x[i] + _v[i] * hs;
@@ -1959,6 +1965,9 @@ public sealed class ClimaxService
             int links = Math.Clamp((int)(MathF.Max(e.StringLength, 0.02f) / (r * 2.2f)), 4, 14);
             int above = i;
             var from = at + n * (r * 1.2f);
+            // (the way this strand wobbles as it comes down: its own direction and beat)
+            float turn = Rand() * MathF.Tau;
+            var wobble = new Vector3(MathF.Cos(turn), 0f, MathF.Sin(turn)) * (0.6f + 0.8f * Rand());
             for(int q = 0; q < links; q++)
             {
                 var jitter = new Vector3(Signed(), 0f, Signed()) * (r * 0.25f);
@@ -1968,6 +1977,7 @@ public sealed class ClimaxService
                 _clearOfSelf[k] = true;
                 _dripped[k] = true;
                 _hang[k] = true;
+                _local[k] = wobble;
                 _link[k] = above;
                 _rest[k] = r * 0.4f;
                 _ran[k] = r * 0.4f;                  // (its length when let go: how thin it's drawn goes by this)
@@ -2098,7 +2108,17 @@ public sealed class ClimaxService
                 {
                     // (a strand's drops are drawn by its curve below; only the bead at its end as a drop)
                     if(_size[i] > 1.2f)
-                        s.Add(_x[i], size * AirSize * 0.95f, _x[i], size * AirSize * 0.95f);
+                    {
+                        // (a teardrop: the bead, and its neck up toward the strand)
+                        s.Add(_x[i], size * AirSize * 1.0f, _x[i], size * AirSize * 1.0f);
+                        int upB = _link[i];
+                        if(upB >= 0 && upB < _n)
+                        {
+                            var toUp = _x[upB] - _x[i];
+                            if(toUp.Length() > 1e-5f)
+                                s.Add(_x[i], size * AirSize * 0.75f, _x[i] + Vector3.Normalize(toUp) * (size * AirSize * 1.1f), size * AirSize * 0.4f);
+                        }
+                    }
                     continue;
                 }
                 r *= thinOf[i] * AirSize;
@@ -2130,9 +2150,11 @@ public sealed class ClimaxService
                     var p0 = up >= 0 && _hang[j] ? _x[up] : p1 + (p1 - p2);
                     var p3 = dn >= 0 ? _x[dn] : p2 + (p2 - p1);
                     float len = Vector3.Distance(p1, p2);
-                    float let = Math.Clamp(MathF.Sqrt(MathF.Max(_ran[i], 1e-5f) / MathF.Max(len, 1e-5f)), 0.28f, 1f);
-                    float mid = 1f - 0.45f * MathF.Sin(MathF.PI * Math.Clamp(_run[i], 0f, 1f));
-                    float rr = size * AirSize * 0.6f * let * mid;
+                    // (thick where it leaves the skin, drawn out thin toward its middle, swelling again into the bead)
+                    float fAt = Math.Clamp(_run[i], 0f, 1f);
+                    float let = Math.Clamp(MathF.Sqrt(MathF.Max(_ran[i], 1e-5f) / MathF.Max(len, 1e-5f)), 0.5f, 1f);
+                    float shape = 0.5f + 1.1f * MathF.Pow(1f - fAt, 3f) + 0.7f * MathF.Pow(fAt, 6f);
+                    float rr = size * AirSize * 0.6f * let * shape;
                     const int Cuts = 3;
                     var was = p1;
                     for(int c = 1; c <= Cuts; c++)
