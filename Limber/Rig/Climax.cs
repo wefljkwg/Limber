@@ -440,7 +440,7 @@ public sealed class ClimaxService
         {
             var bodies = ReadBodies();
             _surface.Keep(bodies.Keys);
-            Debug = "bodies: " + string.Join("; ", bodies.Values.Select(b => $"{b.Name} {(b.Adult ? "" : "(not hit) ")}{(b.Skin is { } sk0 ? sk0.Count + " skin points" : "shapes only")} at {b.Root.X:0.00} {b.Root.Y:0.00} {b.Root.Z:0.00}")) + $"; {_surface.LivePoints} points from the live rig; refit: {_surface.FitNote}";
+            Debug = "bodies: " + string.Join("; ", bodies.Values.Select(b => $"{b.Name} {(b.Adult ? "" : "(not hit) ")}{(b.Skin is { } sk0 ? sk0.Count + " skin points" : "shapes only")} at {b.Root.X:0.00} {b.Root.Y:0.00} {b.Root.Z:0.00}")) + $"; {_surface.LivePoints} points from the live rig; refit: {_surface.FitNote}\n  bind: {ClimaxSurface.BindNote}";
             var probes = new List<Vector3>();
             foreach(var b in bodies.Values)
                 if(probes.Count < 4)

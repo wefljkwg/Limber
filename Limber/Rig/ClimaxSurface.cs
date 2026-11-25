@@ -489,6 +489,11 @@ public sealed class ClimaxSurface
         }
         person.FitOf = fitOf;
         person.AnyFit = any;
+        var missing = new List<string>();
+        for(int sl = 0; sl < real.Length; sl++)
+            if(real[sl] < 0)
+                missing.Add(rest.Names[sl]);
+        BindNote = $"{real.Length} bones used, {missing.Count} not in the skeleton ({info.Count} bones): " + string.Join(" ", missing.Take(40));
     }
 
     // ---- Each frame: every point where the body has it now
@@ -526,6 +531,7 @@ public sealed class ClimaxSurface
     /// <summary>Which way the refit file's numbers are read (as Oral's: 0 is what the game does); -1: no refit.</summary>
     public static int FitVariant;
     public string FitNote { get; private set; } = "";
+    public static string BindNote = "";
 
     /// <summary>Use the bones as last drawn (see Capture); off: as the bone update has them.</summary>
     public static bool UseDrawn = true;
