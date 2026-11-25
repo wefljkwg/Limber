@@ -19,7 +19,7 @@ public static unsafe partial class EffectRenderer
     public static bool LiquidVolumeOn = true;
     /// <summary>Tunables (research console): the surface's level, how far the landed balls sit in the skin (of their
     /// size), sizes of landed / airborne balls, which of the game's layers is the colour of things (-1: none).</summary>
-    public static float VolIso = 0.3f, VolSink = 0.55f, VolCoat = 1f, VolAir = 1.7f, VolGamma = 1f, VolShade = 1f, VolRatioMax = 3f, VolSmooth = 1.4f, VolChroma = 0.35f;
+    public static float VolIso = 0.5f, VolSink = 0.2f, VolCoat = 1f, VolAir = 1.7f, VolGamma = 1f, VolShade = 1f, VolRatioMax = 3f, VolSmooth = 1.4f, VolChroma = 0.35f;
     public static int VolAlbedo = 2, VolDebug;
     public static string VolInfo => $"body: {_volBlobs} balls (typical {_volMeanR * 1000f:0.0} mm), drawn {_volDrawn} time(s) last frame, layers {_volGSeen}; {LiquidError}";
 
@@ -83,10 +83,13 @@ uint HashOf(int3 c)
     return (((uint)(c.x * 73856093)) ^ ((uint)(c.y * 19349663)) ^ ((uint)(c.z * 83492791))) % (uint)View.w;
 }
 
+// How far inside the liquid a place is (metres; negative outside): the balls around it are averaged into one ball
+// (their centres and sizes, the nearer the more), and it's that ball's surface. A sheet of drops gives a level
+// surface this way, a row of them a rope, not a string of beads.
 float FieldW(float3 p, out float3 g, float wide)
 {
     int3 c0 = (int3)floor(p / View.z - 0.5);
-    float s = 0; g = 0;
+    float sw = 0, sr = 0; float3 sx = 0; g = 0;
     [loop] for (int k = 0; k < 8; k++)
     {
         uint e = Cells[HashOf(c0 + int3(k & 1, (k >> 1) & 1, (k >> 2) & 1))];
@@ -95,12 +98,14 @@ float FieldW(float3 p, out float3 g, float wide)
         {
             float4 d = Drops[start + j];
             float3 v = p - d.xyz;
-            float R2 = d.w * d.w * wide;
-            float q = 1 - dot(v, v) / R2;
-            if (q > 0) { s += q * q * q; g += v * (-6 * q * q / R2); }
+            float q = 1 - dot(v, v) / (d.w * d.w * wide);
+            if (q > 0) { float w = q * q * q; sw += w; sx += d.xyz * w; sr += d.w * w; }
         }
     }
-    return s;
+    if (sw < 1e-5) return -1;
+    float3 off = p - sx / sw;
+    g = -off;
+    return Par.x * sr / sw - length(off);
 }
 
 float Field(float3 p, out float3 g) { return FieldW(p, g, 1); }
@@ -133,7 +138,7 @@ POut PsBlob(VOut i)
     h = sqrt(h);
     float t0 = max(-b - h, 0), t1 = -b + h;
     float3 g;
-    float iso = Par.x;
+    float iso = 0;
     // (already inside the liquid where the line of sight enters this ball: its surface is nearer, another ball's to find)
     if (Field(ro + rd * t0, g) >= iso) discard;
     float ta = t0, tb = t1; bool hit = false;
@@ -176,7 +181,7 @@ POut PsBlob(VOut i)
     // how much liquid is behind this spot of its surface
     float3 g2;
     float deep = Field(p + rd * 0.0025, g2);
-    float body = smoothstep(iso, iso * 3.5, deep);
+    float body = smoothstep(0.0002, 0.0022, deep);
     float alpha = Tint.w < 0.5 ? lerp(0.5, 0.94, body) : (Tint.w < 1.5 ? lerp(0.86, 1, body) : 1);
     float2 bend = float2(dot(n, Right.xyz), -dot(n, Up.xyz)) * 14;
     float3 through = Bg.Load(int3(clamp(px + int2(bend), int2(0, 0), hi), 0)).rgb * float3(0.93, 0.93, 0.9);
