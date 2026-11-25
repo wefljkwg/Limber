@@ -538,30 +538,24 @@ float4 PsComposite(FullOut i) : SV_Target0
     float bright = max(near.r, max(near.g, near.b));
     float illum = clamp(bright * 1.25 + 0.12, 0.45, 1.05);
     float3 tintL = bright > 1e-3 ? lerp(float3(1, 1, 1), near / bright, 0.25) : float3(1, 1, 1);
-    // (better: the game's own light buffer, the light falling on each spot this frame, relative to the frame's light
-    // overall so it doesn't matter how bright the game keeps it: its shadows, bright spots and lamp colours)
-    if (SceneLight.z > 1.5 && SceneLight.w > 0)
+    // (liquid in the air has nothing under it to go by: the light is taken from the whole picture instead, its
+    // brighter half; landed, from where it lies)
     {
-        float2 suv = uv * SceneLight.xy;
-        float avg = 0;
+        float sT2 = SceneUv.w > 0.5 ? SceneDistance(uv) : 1e9;
+        float inAir = saturate((sT2 - t - 0.01) / 0.04);
+        float top = 0, sum = 0;
         [unroll] for (int gy = 0; gy < 4; gy++)
             [unroll] for (int gx = 0; gx < 4; gx++)
-                avg += dot(max(LightDiffuse.SampleLevel(SampLinear, (float2(gx, gy) + 0.5) * 0.25 * SceneLight.xy, 0).rgb, 0), float3(0.3, 0.59, 0.11));
-        avg /= 16;
-        float3 local = 0;
-        [unroll] for (int my = -1; my <= 1; my++)
-            [unroll] for (int mx = -1; mx <= 1; mx++)
-                local += max(LightDiffuse.SampleLevel(SampLinear, suv + float2(mx, my) * 0.012 * SceneLight.xy, 0).rgb, 0);
-        local /= 9;
-        float3 rel = local / max(avg, 1e-4);
-        float lum = dot(rel, float3(0.3, 0.59, 0.11));
-        float3 tint2 = lum > 1e-4 ? saturate(rel / lum) : float3(1, 1, 1);
-        float il2 = clamp(lum * 0.85, 0.3, 1.1);
-        illum = lerp(illum, il2, saturate(SceneLight.w * 2));
-        tintL = lerp(tintL, lerp(float3(1, 1, 1), tint2, 0.3), saturate(SceneLight.w * 2));
+            {
+                float3 c = Picture.SampleLevel(SampLinear, (float2(gx, gy) + 0.5) * 0.25, 0).rgb;
+                float b = max(c.r, max(c.g, c.b)); sum += b; top = max(top, b);
+            }
+        float whole = clamp(lerp(sum / 16, top, 0.5) * 1.3 + 0.12, 0.45, 1.05);
+        illum = lerp(illum, max(illum, whole), inAir);
     }
     float spec = pow(ndh, max(Shade1.x, 1)) * Shade1.y + pow(ndh, max(Shade4.z, 1)) * Shade4.w;
-    float3 body = Color.rgb * tintL * illum * (Shade1.w + (1 - Shade1.w) * diffuse) * (1 + Extra.w);
+    float amb = max(Shade1.w, 0.68);
+    float3 body = Color.rgb * tintL * illum * (amb + (1 - amb) * diffuse) * (1 + Extra.w);
     float3 lit = body + spec * Shade2.w * (0.35 + 0.65 * illum) + around * fres * Shade4.x + fres * Shade1.z * 0.35 * illum;
     // thin liquid shows what's under it (bent a little, and milky)
     float through = saturate(exp(-thick * Shade3.y * 3) * Shade3.x);
