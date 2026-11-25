@@ -133,6 +133,13 @@ float3 LightAt(int2 px)
     return min(b / max(a, 0.12), b * Right.w + 0.02);
 }
 
+float3 WideAt(float2 wp, int2 wh)
+{
+    int2 w0 = (int2)floor(wp); float2 wf = wp - w0;
+    return lerp(lerp(Bg.Load(int3(clamp(w0, 0, wh), 6)).rgb, Bg.Load(int3(clamp(w0 + int2(1, 0), 0, wh), 6)).rgb, wf.x),
+                lerp(Bg.Load(int3(clamp(w0 + int2(0, 1), 0, wh), 6)).rgb, Bg.Load(int3(clamp(w0 + int2(1, 1), 0, wh), 6)).rgb, wf.x), wf.y);
+}
+
 struct POut { float4 col : SV_Target0; float depth : SV_Depth; };
 
 POut PsBlob(VOut i)
@@ -179,10 +186,28 @@ POut PsBlob(VOut i)
     static const int2 taps[5] = { int2(0, 0), int2(7, 3), int2(-7, -3), int2(3, -7), int2(-3, 7) };
     [unroll] for (int a = 0; a < 5; a++) E += LightAt(clamp(px + taps[a], int2(0, 0), hi));
     E /= 5;
+    // how far behind the liquid's surface the thing it lies on is (far: it's in the air)
+    float gap = 1;
+    if (Shine.w > 0)
+    {
+        float zs = SceneZ.Load(int3(px, 0));
+        float4 sw = mul(float4((i.pos.xy * View.xy) * float2(2, -2) + float2(-1, 1), zs, 1), IVP);
+        gap = max(dot(sw.xyz / sw.w - ro, rd) - tb, 0);
+    }
     // (never much brighter than the picture is around there: a lamp behind a drop in the air isn't light on the drop)
-    { float2 wp = i.pos.xy / 64.0 - 0.5; int2 w0 = (int2)floor(wp); float2 wf = wp - w0; int2 wh = (hi >> 6);
-      float3 wide = lerp(lerp(Bg.Load(int3(clamp(w0, 0, wh), 6)).rgb, Bg.Load(int3(clamp(w0 + int2(1, 0), 0, wh), 6)).rgb, wf.x), lerp(Bg.Load(int3(clamp(w0 + int2(0, 1), 0, wh), 6)).rgb, Bg.Load(int3(clamp(w0 + int2(1, 1), 0, wh), 6)).rgb, wf.x), wf.y); float wl = max(wide.r, max(wide.g, wide.b)) * 3.2 + 0.02; float el0 = max(E.r, max(E.g, E.b)); E *= min(1, wl / max(el0, 1e-4)); }
+    float2 wp = i.pos.xy / 64.0 - 0.5;
+    float3 wide = WideAt(wp, hi >> 6);
+    { float wl = max(wide.r, max(wide.g, wide.b)) * 3.2 + 0.02; float el0 = max(E.r, max(E.g, E.b)); E *= min(1, wl / max(el0, 1e-4)); }
     { float el = dot(E, float3(0.3, 0.5, 0.2)); E = lerp(float3(el, el, el), E, Up.w) * Cam.w; }
+    // In the air it isn't lit like whatever happens to be behind it (it looked see-through: dark over dark, light
+    // over light): there, the light is taken from all around in the picture.
+    {
+        int2 wh = hi >> 6;
+        float3 around = (wide + WideAt(wp + float2(2.5, 0), wh) + WideAt(wp - float2(2.5, 0), wh) + WideAt(wp + float2(0, 2.5), wh) + WideAt(wp - float2(0, 2.5), wh)) / 5;
+        float al = dot(around, float3(0.3, 0.5, 0.2));
+        float3 Ea = lerp(float3(al, al, al), around, Up.w) / 0.4 * Cam.w;
+        E = lerp(E, Ea, smoothstep(0.006, 0.04, gap));
+    }
     float bright = max(E.r, max(E.g, E.b));
     float3 L = normalize(LightDir.xyz), H = normalize(L + V);
     float ndv = saturate(dot(n, V)), ndh = saturate(dot(n, H));
@@ -192,13 +217,6 @@ POut PsBlob(VOut i)
     // how much liquid is behind this spot of its surface: down to the thing it lies on, or through itself
     float3 g2;
     float est = max(max(Field(p + rd * 0.0007, g2), 0) * 2.5, max(Field(p + rd * 0.002, g2), 0) * 2) + 0.0006;
-    float gap = 1;
-    if (Up.w > -0.5 && Shine.w > 0)
-    {
-        float zs = SceneZ.Load(int3(px, 0));
-        float4 sw = mul(float4((i.pos.xy * View.xy) * float2(2, -2) + float2(-1, 1), zs, 1), IVP);
-        gap = max(dot(sw.xyz / sw.w - ro, rd) - tb, 0);
-    }
     float thick = min(gap, est);
     float alpha = Tint.w < 0.5 ? lerp(0.3, 0.97, smoothstep(0.0003, 0.0045, thick)) : (Tint.w < 1.5 ? lerp(0.8, 1, smoothstep(0.0002, 0.0018, thick)) : 1);
     alpha *= smoothstep(0, Tint.w < 1.5 ? 0.0006 : 0.0002, gap);
