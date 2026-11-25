@@ -1981,6 +1981,10 @@ public sealed class ClimaxService
         {
             _dripped[i] = true;
             float r = MathF.Max(e.Drop, 0.0015f);
+            // (one strand from a place, not a comb of them side by side: none where another already hangs close by)
+            for(int o = 0; o < _n; o++)
+                if(_hang[o] && _state[o] == Air && Vector3.DistanceSquared(_x[o], at) < 0.035f * 0.035f)
+                    return;
             // A strand of several drops, each strung to the one above, let out slowly under its own weight (see the
             // strings in Simulate): it hangs in a curve, sways and swings with the body, drapes over what it touches,
             // thins in the middle, and its end is a bead that pinches off when the strand has run out. One drop on one
@@ -2195,7 +2199,7 @@ public sealed class ClimaxService
                     // (thick where it leaves the skin, drawn out thin toward its middle, swelling again into the bead)
                     float fAt = Math.Clamp(_run[i], 0f, 1f);
                     float let = Math.Clamp(MathF.Sqrt(MathF.Max(_ran[i], 1e-5f) / MathF.Max(len, 1e-5f)), 0.5f, 1f);
-                    float shape = 0.5f + 1.1f * MathF.Pow(1f - fAt, 3f) + 0.7f * MathF.Pow(fAt, 6f);
+                    float shape = 0.3f + 1.9f * MathF.Pow(1f - fAt, 2.2f) + 0.55f * MathF.Pow(fAt, 8f);
                     float rr = size * AirSize * 0.6f * let * shape * Math.Clamp((HangLife - _age[i]) / 2f, 0f, 1f);
                     if(rr <= 1e-5f)
                         continue;
