@@ -1899,8 +1899,6 @@ float4 PsOutline(float4 pos : SV_Position) : SV_Target0
     {
         int look = -1;
         bool seeThrough = false, ours = false, live = false;
-        if(_volPendingFrame == _lqFrame && _volDoneFrame != _lqFrame)
-            VolCheckEnd(ctx);
         if(OtherDraws.Active)
             OtherDraws.NoteIndexed(ctx, false, count, 0);
         if(TerrainScan.Active)
@@ -1960,8 +1958,6 @@ float4 PsOutline(float4 pos : SV_Position) : SV_Target0
     {
         int look = -1;
         bool seeThrough = false, ours = false, live = false;
-        if(_volPendingFrame == _lqFrame && _volDoneFrame != _lqFrame)
-            VolCheckEnd(ctx);
         if(OtherDraws.Active)
             OtherDraws.NoteIndexed(ctx, true, count, instances);
         if(TerrainScan.Active)

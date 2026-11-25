@@ -277,7 +277,10 @@ POut PsBlob(VOut i)
             ((delegate* unmanaged[Stdcall]<nint, uint>)V(dsv, 1))(dsv);
         }
         if(_volPendingFrame != _lqFrame)
+        {
+            _volHitsBefore = _volHits;
             _volHits = 0;
+        }
         _volHits++;
         _volPendingFrame = _lqFrame;
     }
@@ -315,7 +318,8 @@ POut PsBlob(VOut i)
 
     [ThreadStatic] private static bool _volInside;
     /// <summary>Which of the game's turnings-away from her picture the liquid is drawn at (research).</summary>
-    public static int VolLeaveAt;
+    public static int VolLeaveAt = -1;
+    private static int _volHitsBefore;
     public static int VolProbe;
     public static string VolLeaves = "";
     private static int _volLeaveFrame = -2, _volLeaveCount, _volHits;
@@ -358,7 +362,9 @@ POut PsBlob(VOut i)
                 }
                 _volLog.Append($" leave {_volLeaveCount} after {_volHits} of her draws -> format {f} width {w};");
             }
-            if(_volLeaveCount == VolLeaveAt && _volDoneFrame != _lqFrame)
+            // (when all of her has been drawn: as many of her draws as the frame before had. The game leaves and comes
+            // back between her parts, and what's in the picture before her last part isn't the finished skin)
+            if((VolLeaveAt >= 0 ? _volLeaveCount == VolLeaveAt : _volHits >= _volHitsBefore) && _volDoneFrame != _lqFrame)
                 VolLeaving(c);
             _volLeaveCount++;
         }
