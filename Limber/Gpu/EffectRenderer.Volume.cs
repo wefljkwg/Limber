@@ -32,7 +32,7 @@ public static unsafe partial class EffectRenderer
     private static nint _volRtv, _volDsv;
     private static readonly nint[] _volG = new nint[5], _volGSrv = new nint[5];
     private static int _volPendingFrame = -2, _volDoneFrame = -2, _volBlobs, _volDrawn, _volDrawnNow, _volGSeen;
-    private static float _volMeanR;
+    private static float _volMeanR, VolSinkNow = 0.5f;
     private static int _volLandedEnd, _volJoinStart;
     private static double _volBuildMs;
     private static Vector4[] _volBalls = new Vector4[4096];
@@ -260,7 +260,7 @@ POut PsBlob(VOut i)
     float ndv = saturate(dot(n, V)), ndh = saturate(dot(n, H));
     float wrap = saturate(dot(n, L) * 0.5 + 0.5);
     float shade = lerp(1, lerp(0.78, 1.0, pow(ndv, 0.7)) * lerp(0.84, 1.04, wrap), LightDir.w);
-    float glint = pow(ndh, Shine.y) * Shine.x + pow(ndh, 14) * Shine.x * 0.12 + pow(1 - ndv, 4) * Shine.z;
+    float glint = pow(ndh, Shine.y) * Shine.x + pow(ndh, 14) * More.w + pow(1 - ndv, 4) * Shine.z;
     // how much liquid is behind this spot of its surface: down to the thing it lies on, or through itself
     float3 g2;
     float thick = filmT;
@@ -271,6 +271,7 @@ POut PsBlob(VOut i)
     }
     float alpha = Tint.w < 0.5 ? 0.97 * smoothstep(0, 0.005, thick) : (Tint.w < 1.5 ? smoothstep(0, 0.0022, thick) : smoothstep(0, 0.0007, thick));
     if (film) glint *= alpha;
+    alpha *= More.z;
     float3 lit = Tint.rgb * E * shade + float3(1, 0.98, 0.95) * glint * (0.15 + bright);
     float2 bend = float2(dot(n, Right.xyz), -dot(n, Up.xyz)) * 14;
     float3 through = Bg.Load(int3(clamp(px + int2(bend), int2(0, 0), hi), 0)).rgb * float3(0.93, 0.93, 0.9);
@@ -488,6 +489,8 @@ POut PsBlob(VOut i)
     private static int VolBuild(ClimaxLook look)
     {
         int count = LiquidSource!.Take(ref _lqTake);
+        // ("how deep it is there": higher, and the drops sit less far in)
+        VolSinkNow = Math.Clamp(VolSink - (look.CoatHeight - 0.3f) * 0.45f, 0.05f, 0.62f);
         int n = 0;
         float spread = MathF.Max(look.CoatSpread, 0.2f) * 0.72f * VolCoat;
         // (the landed ones first: they're joined up afterwards)
@@ -513,7 +516,7 @@ POut PsBlob(VOut i)
             float len = MathF.Sqrt(nr.X * nr.X + nr.Y * nr.Y + nr.Z * nr.Z);
             if(len < 1e-5f)
                 continue;
-            float sink = VolSink + (VolSinkHeap - VolSink) * Math.Clamp((nr.W - 1f) / 5f, 0f, 1f);
+            float sink = VolSinkNow + (VolSinkHeap - VolSinkNow) * Math.Clamp((nr.W - 1f) / 5f, 0f, 1f);
             float k = b.W * sink / len;
             _volBalls[i] = new Vector4(b.X - nr.X * k, b.Y - nr.Y * k, b.Z - nr.Z * k, b.W);
         }
@@ -831,12 +834,12 @@ POut PsBlob(VOut i)
                 Cam = new Vector4(cam, VolGain),
                 View = new Vector4(1f / td.Width, 1f / td.Height, VolCell, LqTable),
                 Par = new Vector4(VolIso, VolSmooth * VolSmooth, VolDebug, VolAlbedo),
-                Tint = new Vector4(look.Color, Math.Clamp(look.Finish, 0, 2)),
-                Shine = new Vector4(VolGlint, 140f, LiquidSheen, _volZSrv != 0 && VolSoft ? 1 : 0),
-                LightDir = new Vector4(Vector3.Normalize(-fwd * 0.6f - rightV * 0.45f + upV * 0.75f), VolShade),
+                Tint = new Vector4(Vector3.Lerp(look.Color, look.Color * new Vector3(1f, 0.93f, 0.7f), Math.Clamp(look.Yellow, 0f, 1f)), Math.Clamp(look.Finish, 0, 2)),
+                Shine = new Vector4(VolGlint * MathF.Max(look.Shine2, 0f) / 1.4f, 140f * Math.Clamp(look.Gloss2 / 400f, 0.1f, 6f), LiquidSheen * MathF.Max(look.Rim, 0f) / 0.08f, _volZSrv != 0 && VolSoft ? 1 : 0),
+                LightDir = new Vector4(Vector3.Normalize(-fwd * 0.6f - rightV * 0.45f + upV * 0.75f), Math.Clamp(VolShade * 2.2f / MathF.Max(look.Softness, 0.3f), 0f, 2.5f)),
                 Right = new Vector4(rightV, VolRatioMax),
                 Up = new Vector4(upV, VolChroma),
-                More = new Vector4(VolFilm, VolSink, 0, 0),
+                More = new Vector4(VolFilm, VolSinkNow, Math.Clamp(look.Opacity, 0f, 1f) * (1f - Math.Clamp(look.Transparency, 0f, 1f)), 0.12f * MathF.Max(look.Shine, 0f) / 0.12f),
             };
             if(((delegate* unmanaged[Stdcall]<nint, nint, uint, uint, uint, Mapped*, int>)V(c, 14))(c, _volCb, 0, 4, 0, &m) < 0)
                 return;
