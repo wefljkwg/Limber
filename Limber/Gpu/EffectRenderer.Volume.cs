@@ -19,7 +19,7 @@ public static unsafe partial class EffectRenderer
     public static bool LiquidVolumeOn = true;
     /// <summary>Tunables (research console): the surface's level, how far the landed balls sit in the skin (of their
     /// size), sizes of landed / airborne balls, which of the game's layers is the colour of things (-1: none).</summary>
-    public static float VolIso = 0.7f, VolSink = 0.2f, VolCoat = 1f, VolAir = 1.7f, VolGamma = 1f, VolShade = 1f, VolRatioMax = 3f, VolSmooth = 1.4f, VolGain = 1.3f, VolLink = 2.2f, VolChroma = 0.25f;
+    public static float VolIso = 0.7f, VolSink = 0.2f, VolCoat = 1f, VolAir = 1.7f, VolGamma = 1f, VolShade = 1f, VolRatioMax = 3f, VolSmooth = 1.4f, VolGain = 1.3f, VolLink = 2.2f, VolString = 1.15f, VolChroma = 0.25f;
     public static int VolAlbedo = 2, VolDebug;
     public static bool VolSoft = true;
     public static string VolInfo => $"body: {_volBlobs} balls (typical {_volMeanR * 1000f:0.0} mm), drawn {_volDrawn} time(s) last frame, layers {_volGSeen}, a frame takes {_lqFrameMs:0.0} ms, its build {_volBuildMs:0.00} ms; {LiquidError}";
@@ -180,7 +180,8 @@ POut PsBlob(VOut i)
     [unroll] for (int a = 0; a < 5; a++) E += LightAt(clamp(px + taps[a], int2(0, 0), hi));
     E /= 5;
     // (never much brighter than the picture is around there: a lamp behind a drop in the air isn't light on the drop)
-    { float3 wide = Bg.Load(int3(px >> 6, 6)).rgb; float wl = max(wide.r, max(wide.g, wide.b)) * 3.2 + 0.02; float el0 = max(E.r, max(E.g, E.b)); E *= min(1, wl / max(el0, 1e-4)); }
+    { float2 wp = i.pos.xy / 64.0 - 0.5; int2 w0 = (int2)floor(wp); float2 wf = wp - w0; int2 wh = (hi >> 6);
+      float3 wide = lerp(lerp(Bg.Load(int3(clamp(w0, 0, wh), 6)).rgb, Bg.Load(int3(clamp(w0 + int2(1, 0), 0, wh), 6)).rgb, wf.x), lerp(Bg.Load(int3(clamp(w0 + int2(0, 1), 0, wh), 6)).rgb, Bg.Load(int3(clamp(w0 + int2(1, 1), 0, wh), 6)).rgb, wf.x), wf.y); float wl = max(wide.r, max(wide.g, wide.b)) * 3.2 + 0.02; float el0 = max(E.r, max(E.g, E.b)); E *= min(1, wl / max(el0, 1e-4)); }
     { float el = dot(E, float3(0.3, 0.5, 0.2)); E = lerp(float3(el, el, el), E, Up.w) * Cam.w; }
     float bright = max(E.r, max(E.g, E.b));
     float3 L = normalize(LightDir.xyz), H = normalize(L + V);
@@ -373,7 +374,7 @@ POut PsBlob(VOut i)
                 for(int k = 0; k <= steps; k++)
                 {
                     float t = (float)k / steps;
-                    VolAdd(ref n, Vector3.Lerp(a, b, t), (ra + (rb - ra) * t) * VolAir);
+                    VolAdd(ref n, Vector3.Lerp(a, b, t), (ra + (rb - ra) * t) * (len > 1e-5f ? VolString : VolAir));
                 }
             }
         }
