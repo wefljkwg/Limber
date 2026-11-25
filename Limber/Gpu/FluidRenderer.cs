@@ -584,8 +584,9 @@ float4 PsComposite(FullOut i) : SV_Target0
         }
     near /= max(nearW, 1);
     float bright = max(near.r, max(near.g, near.b));
-    float illum = clamp(bright * 1.25 + 0.2, 0.72, 1.08);
+    float illum = clamp(bright * 1.25 + 0.2, 0.5, 1.08);
     float3 tintL = bright > 1e-3 ? lerp(float3(1, 1, 1), near / bright, 0.25) : float3(1, 1, 1);
+    float skinLit = bright;   // how brightly what it lies on is lit, right here (its shadows too)
     // (liquid in the air has nothing under it to go by: the light is taken from the whole picture instead, its
     // brighter half; landed, from where it lies)
     {
@@ -600,6 +601,19 @@ float4 PsComposite(FullOut i) : SV_Target0
             }
         float whole = clamp(lerp(sum / 16, top, 0.5) * 1.3 + 0.12, 0.45, 1.05);
         illum = lerp(illum, max(illum, whole), inAir);
+        // In the game's own picture: never whiter than the brightest thing the game drew this frame (its picture is
+        // graded: its white isn't pure white), tinted the way the frame is (warm in lamplight), and where the skin
+        // under it is in shadow (hair, chin, an arm), in that shadow too.
+        float3 frame = 0;
+        [unroll] for (int fy = 0; fy < 3; fy++)
+            [unroll] for (int fx = 0; fx < 3; fx++)
+                frame += Picture.SampleLevel(SampLinear, (float2(fx, fy) + 0.5) / 3, 0).rgb;
+        frame /= 9;
+        float fl = max(frame.r, max(frame.g, frame.b));
+        float3 grade = fl > 1e-3 ? lerp(float3(1, 1, 1), frame / fl, 0.35) : float3(1, 1, 1);
+        tintL *= grade;
+        float shadowed = lerp(saturate(skinLit / max(sum / 16 * 1.1, 0.05)), 1, inAir);
+        illum = min(illum, top * 0.97) * lerp(0.62, 1.0, saturate(shadowed));
     }
     // How much liquid there is here, in drops deep, and how far in from its outline this is (0 at the outline, 1 well in).
     float deep = thick / max(Blur3.y, 1e-6);
