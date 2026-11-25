@@ -142,11 +142,14 @@ POut PsBlob(VOut i)
     // (already inside the liquid where the line of sight enters this ball: its surface is nearer, another ball's to find)
     if (Field(ro + rd * t0, g) >= iso) discard;
     float ta = t0, tb = t1; bool hit = false;
-    [loop] for (int k = 1; k <= 8; k++)
+    float t = t0, least = (t1 - t0) / 24, most = (t1 - t0) / 5;
+    [loop] for (int k = 0; k < 20; k++)
     {
-        float t = lerp(t0, t1, k / 8.0);
-        if (Field(ro + rd * t, g) >= iso) { tb = t; hit = true; break; }
+        float fv = Field(ro + rd * t, g);
+        if (fv >= 0) { tb = t; hit = true; break; }
         ta = t;
+        t += clamp(-fv * 0.8, least, most);
+        if (t > t1) break;
     }
     if (!hit) discard;
     [loop] for (int m = 0; m < 5; m++)
