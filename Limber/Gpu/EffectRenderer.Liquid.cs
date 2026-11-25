@@ -133,7 +133,7 @@ Out PsLiquid(float4 pos : SV_Position)
     if (Grid.w > 2.5 && Grid.w < 3.5) { o.add = float4(LightD.Load(int3(pos.xy, 0)).rgb, 0); o.mul = float4(0, 0, 0, 1); }
     if (Grid.w > 3.5 && Grid.w < 4.5) { o.add = float4(LightS.Load(int3(pos.xy, 0)).rgb, 0); o.mul = float4(0, 0, 0, 1); }
     if (Grid.w > 0.5 && Grid.w < 1.5) { o.add = float4(cover, 0, cover, 0); o.mul = float4(0, 0, 0, 1); }
-    if (Grid.w > 1.5) { o.add = float4(n * 0.5 + 0.5, 0); o.mul = float4(0, 0, 0, 1); }
+    if (Grid.w > 1.5 && Grid.w < 2.5) { o.add = float4(n * 0.5 + 0.5, 0); o.mul = float4(0, 0, 0, 1); }
     return o;
 }
 ";
