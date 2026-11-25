@@ -256,7 +256,7 @@ public sealed class ClimaxEmitter
         switch(Consistency)
         {
             case 1: // runny: flows off quickly in long drips, little stringing
-                (Viscosity, Cohesion, Friction, Settle, Stretch, StringLength) = (0.2f, 0.45f, 0.5f, 0.12f, 2f, 0.08f);
+                (Viscosity, Cohesion, Friction, Settle, Stretch, StringLength) = (0.2f, 0.45f, 0.5f, 0.25f, 2f, 0.08f);
                 (DripShare, DripLength, DripSpeed, Creep, DripChance) = (0.45f, 0.11f, 0.07f, 0.3f, 0.7f);
                 (Thickness, Drop, Coat) = (0.0045f, 0.003f, 0.9f);
                 break;
@@ -1622,7 +1622,9 @@ public sealed class ClimaxService
                     float hold = vn < -0.3f ? 1f - fr : MathF.Max(1f - fr * 12f * hs, 0f);
                     v = vt * hold - nrm * (Math.Clamp(e.Stickiness, 0f, 1f) * 2f * hs);
                     _v[i] = v;
-                    if(v.Length() < settle)
+                    // (striking the skin, most of it wets it there and then, however fast it came: thin liquid that had to
+                    // slow down first skidded off whole, and none of it stayed on her)
+                    if(v.Length() < settle || (vn < -0.3f && Rand() < Math.Clamp(e.Stickiness, 0f, 1f) * 0.8f))
                     {
                         if(point >= 0)
                             StickToSkin(i, hit!, point, r * e.SitOut);
