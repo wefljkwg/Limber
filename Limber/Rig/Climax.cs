@@ -1223,6 +1223,7 @@ public sealed class ClimaxService
                         {
                             _link[i] = j;
                             _rest[i] = MathF.Max(Vector3.Distance(_x[i], _x[j]), d * 0.5f);
+                            _ran[i] = _rest[i]; // (its length as it left: see the strings)
                         }
                         _curSlice.Add(i);
                     }
@@ -1551,7 +1552,7 @@ public sealed class ClimaxService
                         {
                             // (a hanging strand: let out under the weight below it, the upper links faster; at its full
                             // length it holds, and stretched well past that it pinches off there)
-                            float full = MathF.Max(e.StringLength, 0.02f) / 8f;
+                            float full = MathF.Max(e.StringLength, 0.02f) / Math.Clamp((int)(MathF.Max(e.StringLength, 0.02f) / (r * 2.2f)), 4, 14);
                             if(it == 0 && rest < full)
                                 _rest[i] = rest = MathF.Min(rest + hs * hangPay * (1.6f - _run[i]), full);
                             if(l > full * 2.2f + r)
@@ -1574,13 +1575,19 @@ public sealed class ClimaxService
                             }
                             continue;
                         }
-                        if(l > rest * stringFar)
+                        // (goo gives: a string held stretched grows longer, quicker the runnier it is, so a rope caught
+                        // between two places (chin and chest) sags into a curve and thins instead of staying a taut
+                        // straight line; it snaps once it's many times the length it left at)
+                        float rest0 = _ran[i] > 0f ? _ran[i] : rest;
+                        if(l > rest0 * stringFar)
                         {
                             _link[i] = -1;
                             continue;
                         }
                         if(l <= rest)
                             continue;
+                        if(it == 0)
+                            _rest[i] = rest = MathF.Min(rest + (l - rest) * MathF.Min(hs * (3.5f - 2.5f * visc), 0.5f), rest0 * stringFar);
                         var c = dv * ((l - rest) / l * stringK);
                         if(mi && mj)
                         {
@@ -2067,7 +2074,7 @@ public sealed class ClimaxService
                 if(j < 0 || j >= _n)
                     continue;
                 float l = Vector3.Distance(_x[i], _x[j]);
-                float thin = Math.Clamp(MathF.Sqrt(MathF.Max(_rest[i], 1e-6f) / MathF.Max(l, 1e-6f)), 0.3f, 1f);
+                float thin = Math.Clamp(MathF.Sqrt(MathF.Max(_ran[i] > 0f ? _ran[i] : _rest[i], 1e-6f) / MathF.Max(l, 1e-6f)), 0.3f, 1f);
                 thinOf[i] = MathF.Min(thinOf[i], thin);
                 thinOf[j] = MathF.Min(thinOf[j], thin);
             }
@@ -2140,7 +2147,7 @@ public sealed class ClimaxService
                 var a = _shaped[i] ? _shapeC[i] : _x[i];
                 var b = _shaped[j] ? _shapeC[j] : _x[j];
                 float l = Vector3.Distance(a, b);
-                float thin = Math.Clamp(MathF.Sqrt(MathF.Max(_rest[i], 1e-6f) / MathF.Max(l, 1e-6f)), 0.3f, 1f);
+                float thin = Math.Clamp(MathF.Sqrt(MathF.Max(_ran[i] > 0f ? _ran[i] : _rest[i], 1e-6f) / MathF.Max(l, 1e-6f)), 0.3f, 1f);
                 if(l > size * AirSize * 0.5f)
                     s.Add(a, size * AirSize * 0.6f * thin, b, size * AirSize * 0.6f * thin);
             }
