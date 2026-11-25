@@ -397,6 +397,26 @@ public sealed class ClimaxService
         }
     }
 
+    /// <summary>When the picture is finished: everyone's bones as they were drawn (see ClimaxSurface.Capture).</summary>
+    public void CaptureDrawn()
+    {
+        if(_emitters.Length == 0)
+            return;
+        foreach(var h in _here)
+        {
+            if(!h.Adult)
+                continue;
+            try
+            {
+                if(ActorSkeleton.TryGet(h.Address, h.Index, _cache, out var sk) && sk.Info.Count > 0)
+                    _surface.Capture(h.Address, sk);
+            }
+            catch
+            {
+            }
+        }
+    }
+
     // ---- Bone update
 
     public void UpdateFrame()

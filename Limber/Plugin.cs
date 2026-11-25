@@ -1447,6 +1447,7 @@ public sealed class Plugin : IDalamudPlugin
                 perf.Mark("live rig (vertices to the GPU)");
                 var liquidLook = _config.Ik.ClimaxLook ??= new();
                 Limber.Gpu.GameLiquid.SetLook(liquidLook);
+                _climax.CaptureDrawn();
                 if(liquidLook.Drawer == 0)
                     Limber.Gpu.GameLiquid.Render(_climax);
                 else
@@ -1876,6 +1877,9 @@ public sealed class Plugin : IDalamudPlugin
                 if(a.Length > 4)
                     Limber.Rig.ClimaxService.ShowSkinAt = new(float.Parse(a[2], inv), float.Parse(a[3], inv), float.Parse(a[4], inv));
                 return $"  skin dots within {Limber.Rig.ClimaxService.ShowSkin} m";
+            case "drawnbones":
+                Limber.Rig.ClimaxSurface.UseDrawn = a.Length < 2 || a[1] != "off";
+                return $"  bones as drawn: {Limber.Rig.ClimaxSurface.UseDrawn}";
             case "view":
                 Limber.Gpu.FluidRenderer.DebugView = a.Length > 1 ? int.Parse(a[1]) : 0;
                 return $"  view {Limber.Gpu.FluidRenderer.DebugView}";

@@ -58,6 +58,11 @@ public sealed class ClimaxSurface
         // The points as the live rig draws them (a body shape, a sculpt, the soft body's wobble and dents): Pos is Rest's
         // with those in; LiveToken the plan it was matched to; LiveMap, per drawn mesh, each of its vertices' point (-1 none).
         public Vector3[] Pos = [];
+        // The bones as they were when the last frame was drawn (model space, per slot): see Capture.
+        public Matrix4x4[]? DrawnMats;
+        public bool[]? DrawnOk;
+        public long DrawnAt;
+        public SkeletonInfo? DrawnInfo;
         public object? LiveToken;
         public Rest? LiveRest;
         public int[][] LiveMap = [];
@@ -423,17 +428,58 @@ public sealed class ClimaxSurface
 
     // ---- Each frame: every point where the body has it now
 
+    /// <summary>
+    /// The bones as the frame just drawn had them (called when the picture is finished). Other plugins change bones
+    /// after Limber's bone update, just before the game draws (Customize+ scales them then: bigger breasts, thinner
+    /// arms, smaller hands), so the skin worked out in the bone update wasn't the skin on screen, and liquid landed
+    /// on a body that wasn't quite the one shown. The skin is worked out from these instead (the character's place and
+    /// facing still from this frame), while they're fresh.
+    /// </summary>
+    public void Capture(nint address, in ActorSkeleton sk)
+    {
+        if(!_people.TryGetValue(address, out var person) || person.Rest == null || !ReferenceEquals(person.RestInfo, sk.Info))
+            return;
+        var real = person.Real;
+        var mats = new Matrix4x4[real.Length];
+        var ok = new bool[real.Length];
+        for(int s = 0; s < real.Length; s++)
+        {
+            int b = real[s];
+            if(b < 0)
+                continue;
+            var f = sk.GetModelFrame(b);
+            var sc = sk.GetModelScale(b);
+            mats[s] = person.RestInverse[s] * (Matrix4x4.CreateScale(sc) * Matrix4x4.CreateFromQuaternion(f.Rotation) * Matrix4x4.CreateTranslation(f.Position));
+            ok[s] = MathUtil.IsFinite(mats[s].Translation);
+        }
+        person.DrawnOk = ok;
+        person.DrawnMats = mats;
+        person.DrawnInfo = sk.Info;
+        person.DrawnAt = Environment.TickCount64;
+    }
+
+    /// <summary>Use the bones as last drawn (see Capture); off: as the bone update has them.</summary>
+    public static bool UseDrawn = true;
+
     private static void Skin(Person person, Rest rest, in ActorSkeleton sk)
     {
         var real = person.Real;
         var mats = new Matrix4x4[real.Length];
         var ok = new bool[real.Length];
         var toWorld = sk.ModelToWorld;
+        var drawn = UseDrawn && person.DrawnMats is { } dm && dm.Length == real.Length && person.DrawnOk is { } && ReferenceEquals(person.DrawnInfo, sk.Info)
+            && Environment.TickCount64 - person.DrawnAt < 250 ? person.DrawnMats : null;
         for(int s = 0; s < real.Length; s++)
         {
             int b = real[s];
             if(b < 0)
                 continue;
+            if(drawn != null)
+            {
+                mats[s] = drawn[s] * toWorld;
+                ok[s] = person.DrawnOk![s] && MathUtil.IsFinite(mats[s].Translation);
+                continue;
+            }
             var f = sk.GetModelFrame(b);
             var sc = sk.GetModelScale(b);
             mats[s] = person.RestInverse[s] * (Matrix4x4.CreateScale(sc) * Matrix4x4.CreateFromQuaternion(f.Rotation) * Matrix4x4.CreateTranslation(f.Position)) * toWorld;
