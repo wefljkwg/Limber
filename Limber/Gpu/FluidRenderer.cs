@@ -211,7 +211,7 @@ struct ShapeOut { float4 pos : SV_Position; nointerpolation float4 A : TEXCOORD0
 ShapeOut VsShape(uint vid : SV_VertexID, uint iid : SV_InstanceID)
 {
     Piece p = Pieces[iid];
-    float3 a = p.A.xyz, b = p.B.xyz; float r = max(abs(p.A.w), abs(p.B.w)) * (p.B.w < 0 ? Blur2.z : 1) * 1.05;
+    float3 a = p.A.xyz, b = p.B.xyz; float r = max(abs(p.A.w), abs(p.B.w)) * (p.B.w < 0 ? Blur2.z * 1.35 : 1) * 1.05;
     float3 ax = b - a; float len = length(ax);
     float3 X = len > 1e-6 ? ax / len : float3(0, 1, 0);
     float3 hint = abs(X.y) < 0.9 ? float3(0, 1, 0) : float3(1, 0, 0);
@@ -355,11 +355,11 @@ float Coat(float3 ro, float3 rd, float4 A, float4 B, float sceneT, out float h)
     // (each drop a soft mound, wider than the drop and falling smoothly to nothing: added up over the drops around
     // (the thickness), close ones flow into one sheet with a rounded outline, the way wet drops join; hard-edged
     // domes left a lace of holes between them)
-    float R = abs(A.w) * Blur2.z * 1.9; float along; float d2 = RaySeg(ro, rd, A.xyz, B.xyz, along);
+    float R = abs(A.w) * Blur2.z * 1.35; float along; float d2 = RaySeg(ro, rd, A.xyz, B.xyz, along);
     h = 0;
     if (d2 >= R * R) return -1;
     float k = 1 - d2 / (R * R);
-    h = abs(A.w) * Blur2.z * Blur2.w * 1.6 * k * k;
+    h = abs(A.w) * Blur2.z * Blur2.w * k * k;
     float tol = max(R * 2.5, 0.05);
     if (sceneT > 1e8 || abs(sceneT - along) > tol) return along - h;
     return sceneT - h;
@@ -538,11 +538,11 @@ float4 PsComposite(FullOut i) : SV_Target0
     through = through + (1 - through) * Extra.x;
     float3 col = lerp(lit, behind * lerp(float3(1, 1, 1), Color.rgb, 0.5) + spec * Shade2.w, through);
     // (there where enough liquid adds up: Blur3.y is a lone landed drop's depth)
-    float alpha = smoothstep(Blur3.y * 0.22, Blur3.y * 0.5, thick) * Color.a;
+    float alpha = smoothstep(Blur3.y * 0.35, Blur3.y * 0.7, thick) * Color.a;
     if (Blur3.w > 0.5)
     {
         float sT = SceneUv.w > 0.5 ? SceneDistance(uv) : 1e9;
-        if (Blur3.w < 1.5) return float4(saturate(thick / (Blur3.y * 2)), thick > Blur3.y * 0.5 ? 1 : 0, thick > Blur3.y * 0.22 ? 1 : 0, 1);
+        if (Blur3.w < 1.5) return float4(saturate(thick / (Blur3.y * 4)), thick > Blur3.y * 0.7 ? 1 : 0, thick > Blur3.y * 0.35 ? 1 : 0, 1);
         if (Blur3.w < 2.5) return float4(saturate((sT - t) * 50), saturate((t - sT) * 50), sT > 1e8 ? 1 : 0, 1);
         return float4(n * 0.5 + 0.5, 1);
     }
@@ -1110,7 +1110,7 @@ float4 PsComposite(FullOut i) : SV_Target0
                 coats++;
             }
         coatR = coats > 0 ? coatR / coats : 0.0035f;
-        float coatDepth = MathF.Max(coatR * MathF.Max(look.CoatSpread, 0.2f) * MathF.Max(look.CoatHeight, 0.01f) * 1.6f, 1e-5f);
+        float coatDepth = MathF.Max(coatR * MathF.Max(look.CoatSpread, 0.2f) * MathF.Max(look.CoatHeight, 0.01f), 1e-5f);
         _coatDepth = _coatDepth <= 0f ? coatDepth : _coatDepth + (coatDepth - _coatDepth) * 0.05f;
         float cap = Math.Clamp(48f * h / 1080f, 24f, 96f);
 
