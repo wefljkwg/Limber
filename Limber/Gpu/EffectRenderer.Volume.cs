@@ -19,7 +19,7 @@ public static unsafe partial class EffectRenderer
     public static bool LiquidVolumeOn = true;
     /// <summary>Tunables (research console): the surface's level, how far the landed balls sit in the skin (of their
     /// size), sizes of landed / airborne balls, which of the game's layers is the colour of things (-1: none).</summary>
-    public static float VolIso = 0.44f, VolSink = 0.16f, VolSinkHeap = 0.05f, VolCoat = 1.6f, VolAir = 3.8f, VolGamma = 1f, VolShade = 1f, VolRatioMax = 3f, VolSmooth = 1.4f, VolGain = 1.28f, VolGlint = 0.9f, VolLink = 2.2f, VolFilm = 0.001f, VolFlat = 0.42f, VolFlatHeap = 0.62f, VolHeapAt = 9f, VolGrow = 0.04f, VolMerge = 0.0035f, VolString = 1.6f, VolChroma = 0.25f;
+    public static float VolIso = 0.44f, VolSink = 0.16f, VolSinkHeap = 0.05f, VolCoat = 1.6f, VolAir = 3.8f, VolGamma = 1f, VolShade = 1f, VolRatioMax = 3f, VolSmooth = 1.4f, VolGain = 1.28f, VolGlint = 0.9f, VolLink = 2.2f, VolFilm = 0.001f, VolMilkMax = 0.88f, VolMilkAt = 0.0018f, VolFlat = 0.42f, VolFlatHeap = 0.62f, VolHeapAt = 9f, VolGrow = 0.04f, VolMerge = 0.0035f, VolString = 1.6f, VolChroma = 0.25f;
     public static int VolAlbedo = 2, VolDebug;
     public static bool VolSoft = true;
     public static string VolInfo => $"body: {_volBlobs} balls (typical {_volMeanR * 1000f:0.0} mm), drawn {_volDrawn} time(s) last frame, landed {VolLandedIn} made {VolLandedOut}, layers {_volGSeen}, a frame takes {_lqFrameMs:0.0} ms, its build {_volBuildMs:0.00} ms; targets {LiquidTargets.Count}, watched meshes {_map.Count}, hooks {(_drawIndexed?.IsEnabled ?? false)}/{(_drawIndexedInstanced?.IsEnabled ?? false)}, waiting since frame {_volPendingFrame} of {_lqFrame}, failed {_lqFailed}, effects error '{_error}'; {LiquidError}";
@@ -51,6 +51,7 @@ public static unsafe partial class EffectRenderer
         public Vector4 Right;    // the camera's right, most the light under it may be multiplied
         public Vector4 Up;       // the camera's up
         public Vector4 More;     // how far round its rims the film reaches (metres of depth)
+        public Vector4 More2;    // translucent: the most it covers, the thickness at which it's two thirds of that
     }
 
     private const string VolHlsl = @"
@@ -58,7 +59,7 @@ cbuffer L : register(b5)
 {
     row_major float4x4 VP;
     row_major float4x4 IVP;
-    float4 Cam; float4 View; float4 Par; float4 Tint; float4 Shine; float4 LightDir; float4 Right; float4 Up; float4 More;
+    float4 Cam; float4 View; float4 Par; float4 Tint; float4 Shine; float4 LightDir; float4 Right; float4 Up; float4 More; float4 More2;
 };
 struct Ball { float4 a; float4 b; };   // a: place, size (negative: lying on something); b: which way is out of what it lies on, how flat it lies
 StructuredBuffer<Ball> Drops : register(t20);
@@ -284,7 +285,7 @@ POut PsBlob(VOut i)
         float est = max(max(Field(p + rd * 0.0007, g2), 0) * 2.5, max(Field(p + rd * 0.002, g2), 0) * 2) + 0.0006;
         thick = min(gap, est) + (landed ? More.x : 0.001);
     }
-    float alpha = Tint.w < 0.5 ? 0.97 * smoothstep(0, 0.005, thick) : (Tint.w < 1.5 ? smoothstep(0, 0.0022, thick) : smoothstep(0, 0.0007, thick));
+    float alpha = Tint.w < 0.5 ? More2.x * (1 - exp(-thick / More2.y)) : (Tint.w < 1.5 ? smoothstep(0, 0.0022, thick) : smoothstep(0, 0.0007, thick));
     if (film) glint *= alpha;
     alpha *= More.z;
     float3 lit = Tint.rgb * E * shade + float3(1, 0.98, 0.95) * glint * (0.15 + bright);
@@ -934,6 +935,7 @@ POut PsBlob(VOut i)
                 LightDir = new Vector4(Vector3.Normalize(-fwd * 0.6f - rightV * 0.45f + upV * 0.75f), Math.Clamp(VolShade * 2.2f / MathF.Max(look.Softness, 0.3f), 0f, 2.5f)),
                 Right = new Vector4(rightV, VolRatioMax),
                 Up = new Vector4(upV, VolChroma),
+                More2 = new Vector4(VolMilkMax, VolMilkAt, 0, 0),
                 More = new Vector4(VolFilm, VolSinkNow * VolFlat, Math.Clamp(look.Opacity, 0f, 1f) * (1f - Math.Clamp(look.Transparency, 0f, 1f)), 0.12f * MathF.Max(look.Shine, 0f) / 0.12f),
             };
             if(((delegate* unmanaged[Stdcall]<nint, nint, uint, uint, uint, Mapped*, int>)V(c, 14))(c, _volCb, 0, 4, 0, &m) < 0)

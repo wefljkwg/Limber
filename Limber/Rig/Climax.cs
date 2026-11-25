@@ -564,6 +564,8 @@ public sealed class ClimaxService
     /// <summary><paramref name="kind"/>: 0 a drop, 1 the string between two drops in flight, 2 a piece of a hanging strand.</summary>
     /// <summary>How long a hanging strand lasts before it has thinned away, seconds.</summary>
     public static float HangLife = 7f;
+    /// <summary>How much thicker a hanging strand is where it leaves (a tongue of liquid tapering to a thread).</summary>
+    public static float HangRoot = 2.4f;
 
     private void Add(Vector3 a, float ra, Vector3 b, float rb, float kind = 0f)
     {
@@ -2199,7 +2201,7 @@ public sealed class ClimaxService
                     // (thick where it leaves the skin, drawn out thin toward its middle, swelling again into the bead)
                     float fAt = Math.Clamp(_run[i], 0f, 1f);
                     float let = Math.Clamp(MathF.Sqrt(MathF.Max(_ran[i], 1e-5f) / MathF.Max(len, 1e-5f)), 0.5f, 1f);
-                    float shape = 0.28f + 0.95f * MathF.Pow(1f - fAt, 2.2f) + 0.45f * MathF.Pow(fAt, 8f);
+                    float shape = 0.25f + HangRoot * MathF.Pow(1f - fAt, 3f) + 0.5f * MathF.Pow(fAt, 8f);
                     float rr = size * AirSize * 0.6f * let * shape * Math.Clamp((HangLife - _age[i]) / 2f, 0f, 1f);
                     if(rr <= 1e-5f)
                         continue;
