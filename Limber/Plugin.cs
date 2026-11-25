@@ -1936,6 +1936,8 @@ public sealed class Plugin : IDalamudPlugin
                 if(a.Length > 2 && a[1] == "milkmax") Limber.Gpu.EffectRenderer.VolMilkMax = float.Parse(a[2], inv);
                 if(a.Length > 2 && a[1] == "milkat") Limber.Gpu.EffectRenderer.VolMilkAt = float.Parse(a[2], inv);
                 if(a.Length > 2 && a[1] == "hangroot") Limber.Rig.ClimaxService.HangRoot = float.Parse(a[2], inv);
+                if(a.Length > 2 && a[1] == "milkrim") Limber.Gpu.EffectRenderer.VolMilkRim = float.Parse(a[2], inv);
+                if(a.Length > 2 && a[1] == "milkglint") Limber.Gpu.EffectRenderer.VolMilkGlint = float.Parse(a[2], inv);
                 if(a.Length > 2 && a[1] == "albedo") Limber.Gpu.EffectRenderer.VolAlbedo = int.Parse(a[2]);
                 if(a.Length > 2 && a[1] == "vdebug") Limber.Gpu.EffectRenderer.VolDebug = int.Parse(a[2]);
                 if(a.Length > 2 && a[1] == "lit") Limber.Gpu.EffectRenderer.LiquidLit = float.Parse(a[2], inv);
