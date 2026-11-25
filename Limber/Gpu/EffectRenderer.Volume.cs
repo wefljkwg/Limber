@@ -19,11 +19,11 @@ public static unsafe partial class EffectRenderer
     public static bool LiquidVolumeOn = true;
     /// <summary>Tunables (research console): the surface's level, how far the landed balls sit in the skin (of their
     /// size), sizes of landed / airborne balls, which of the game's layers is the colour of things (-1: none).</summary>
-    public static float VolIso = 0.3f, VolSink = 0.35f, VolCoat = 1f, VolAir = 1.7f, VolGamma = 1f, VolShade = 1f, VolRatioMax = 3f, VolChroma = 0.35f;
+    public static float VolIso = 0.3f, VolSink = 0.55f, VolCoat = 1f, VolAir = 1.7f, VolGamma = 1f, VolShade = 1f, VolRatioMax = 3f, VolSmooth = 1.4f, VolChroma = 0.35f;
     public static int VolAlbedo = 2, VolDebug;
     public static string VolInfo => $"body: {_volBlobs} balls (typical {_volMeanR * 1000f:0.0} mm), drawn {_volDrawn} time(s) last frame, layers {_volGSeen}; {LiquidError}";
 
-    private const float VolCell = 0.016f;
+    private const float VolCell = 0.02f;
     private static nint _volVs, _volPs, _volCb, _volRaster, _volDepthLess, _volDepthGreater, _volBg, _volBgSrv;
     private static uint _volBgW, _volBgH, _volBgF;
     private static nint _volRtv, _volDsv;
@@ -83,7 +83,7 @@ uint HashOf(int3 c)
     return (((uint)(c.x * 73856093)) ^ ((uint)(c.y * 19349663)) ^ ((uint)(c.z * 83492791))) % (uint)View.w;
 }
 
-float Field(float3 p, out float3 g)
+float FieldW(float3 p, out float3 g, float wide)
 {
     int3 c0 = (int3)floor(p / View.z - 0.5);
     float s = 0; g = 0;
@@ -95,12 +95,15 @@ float Field(float3 p, out float3 g)
         {
             float4 d = Drops[start + j];
             float3 v = p - d.xyz;
-            float q = 1 - dot(v, v) / (d.w * d.w);
-            if (q > 0) { s += q * q * q; g += v * (-6 * q * q / (d.w * d.w)); }
+            float R2 = d.w * d.w * wide;
+            float q = 1 - dot(v, v) / R2;
+            if (q > 0) { s += q * q * q; g += v * (-6 * q * q / R2); }
         }
     }
     return s;
 }
+
+float Field(float3 p, out float3 g) { return FieldW(p, g, 1); }
 
 float3 Layer(int2 px)
 {
@@ -147,7 +150,7 @@ POut PsBlob(VOut i)
         if (Field(ro + rd * tm, g) >= iso) tb = tm; else ta = tm;
     }
     float3 p = ro + rd * tb;
-    float f = Field(p, g);
+    float f = FieldW(p, g, Par.y);
     float3 n = normalize(-g + rd * -1e-6);
     float3 V = -rd;
     if (dot(n, V) < 0) n = normalize(n - 2 * dot(n, V) * V * 0.5);
@@ -161,6 +164,8 @@ POut PsBlob(VOut i)
     static const int2 taps[5] = { int2(0, 0), int2(7, 3), int2(-7, -3), int2(3, -7), int2(-3, 7) };
     [unroll] for (int a = 0; a < 5; a++) E += LightAt(clamp(px + taps[a], int2(0, 0), hi));
     E /= 5;
+    // (never much brighter than the picture is around there: a lamp behind a drop in the air isn't light on the drop)
+    { float3 wide = Bg.Load(int3(px >> 6, 6)).rgb; float wl = max(wide.r, max(wide.g, wide.b)) * 3.2 + 0.02; float el0 = max(E.r, max(E.g, E.b)); E *= min(1, wl / max(el0, 1e-4)); }
     { float el = dot(E, float3(0.3, 0.5, 0.2)); E = lerp(float3(el, el, el), E, Up.w); }
     float bright = max(E.r, max(E.g, E.b));
     float3 L = normalize(LightDir.xyz), H = normalize(L + V);
@@ -297,7 +302,7 @@ POut PsBlob(VOut i)
             return;
         if(n >= _volBalls.Length)
             Array.Resize(ref _volBalls, _volBalls.Length * 2);
-        _volBalls[n++] = new Vector4(p, MathF.Min(r, VolCell * 0.5f));
+        _volBalls[n++] = new Vector4(p, MathF.Min(r, VolCell * 0.5f / 1.45f));
     }
 
     private static int VolBuild(ClimaxLook look)
@@ -327,7 +332,7 @@ POut PsBlob(VOut i)
             {
                 // laid on a surface: a ball sunk a little into it
                 float r = MathF.Abs(pc.A.W) * spread;
-                VolAdd(ref n, a - new Vector3(pc.U.X, pc.U.Y, pc.U.Z) * (MathF.Min(r, VolCell * 0.5f) * VolSink), r);
+                VolAdd(ref n, a - new Vector3(pc.U.X, pc.U.Y, pc.U.Z) * (MathF.Min(r, VolCell * 0.5f / 1.45f) * VolSink), r);
             }
             else
             {
@@ -409,7 +414,7 @@ POut PsBlob(VOut i)
                 Release(_volBgSrv);
                 Release(_volBg);
                 _volBg = _volBgSrv = 0;
-                var nd = new Texture2DDesc { Width = td.Width, Height = td.Height, MipLevels = 1, ArraySize = 1, Format = td.Format, SampleCount = 1, BindFlags = 8 };
+                var nd = new Texture2DDesc { Width = td.Width, Height = td.Height, MipLevels = 7, ArraySize = 1, Format = td.Format, SampleCount = 1, BindFlags = 8 | 32, MiscFlags = 1 };
                 nint o = 0;
                 _volBg = Check(((delegate* unmanaged[Stdcall]<nint, Texture2DDesc*, void*, nint*, int>)V(device, 5))(device, &nd, null, &o), o, "liquid body picture copy");
                 o = 0;
@@ -418,7 +423,8 @@ POut PsBlob(VOut i)
             }
             if(td.SampleCount > 1)
                 return;
-            ((delegate* unmanaged[Stdcall]<nint, nint, nint, void>)V(c, 47))(c, _volBg, tex);
+            ((delegate* unmanaged[Stdcall]<nint, nint, uint, uint, uint, uint, nint, uint, void*, void>)V(c, 46))(c, _volBg, 0, 0, 0, 0, tex, 0, null);
+            ((delegate* unmanaged[Stdcall]<nint, nint, void>)V(c, 54))(c, _volBgSrv);
 
             var control = FFXIVClientStructs.FFXIV.Client.Game.Control.Control.Instance();
             if(control == null)
@@ -448,7 +454,7 @@ POut PsBlob(VOut i)
                 ViewProj = vpm,
                 Cam = new Vector4(cam, 0),
                 View = new Vector4(1f / td.Width, 1f / td.Height, VolCell, LqTable),
-                Par = new Vector4(VolIso, VolSink, VolDebug, VolAlbedo),
+                Par = new Vector4(VolIso, VolSmooth * VolSmooth, VolDebug, VolAlbedo),
                 Tint = new Vector4(look.Color, Math.Clamp(look.Finish, 0, 2)),
                 Shine = new Vector4(LiquidGlint, 90f, LiquidSheen, VolGamma),
                 LightDir = new Vector4(Vector3.Normalize(-fwd * 0.6f - rightV * 0.45f + upV * 0.75f), VolShade),
