@@ -560,18 +560,31 @@ float4 PsComposite(FullOut i) : SV_Target0
     float diffuse = pow(saturate(ndl * 0.5 + 0.5), Shade4.y);
     float fres = pow(1 - ndv, 4);
     float2 nScreen = float2(dot(n, Right.xyz), -dot(n, Up.xyz));
-    float3 behind = Picture.SampleLevel(SampLinear, uv + nScreen * Shade3.z * 0.02, 0).rgb;
+    // What shows through it is what it lies on: the picture right there. Bent a little for a wet look, but only while
+    // the bent place is still the same surface (about as far away): near the body's edge the bend reached past her,
+    // and the liquid showed the room behind her instead of her skin.
+    float sHere = SceneUv.w > 0.5 ? SceneDistance(uv) : 1e9;
+    float2 bentUv = uv + nScreen * Shade3.z * 0.006;
+    float sBent = SceneUv.w > 0.5 ? SceneDistance(bentUv) : 1e9;
+    float3 behind = Picture.SampleLevel(SampLinear, abs(sBent - sHere) < 0.01 ? bentUv : uv, 0).rgb;
     float3 around = Picture.SampleLevel(SampLinear, uv - nScreen * 0.08, 0).rgb;
     // How brightly it's lit: from the picture around it (what's under and beside it, over a little area). White liquid
     // is as bright as the light on it, not as what it lies on: on lit skin nearly white, on a dark floor in a dim room
     // dim (drawn at one brightness everywhere it glowed on dark ground).
     float3 near = 0;
+    float nearW = 0;
     [unroll] for (int ly = -1; ly <= 1; ly++)
         [unroll] for (int lx = -1; lx <= 1; lx++)
-            near += Picture.SampleLevel(SampLinear, uv + float2(lx, ly) * 0.02, 0).rgb;
-    near /= 9;
+        {
+            // (only from the surface it's on, not from what's behind it past an edge)
+            float2 nu = uv + float2(lx, ly) * 0.008;
+            float sN2 = SceneUv.w > 0.5 ? SceneDistance(nu) : 1e9;
+            float wN = (lx == 0 && ly == 0) || abs(sN2 - sHere) < 0.03 ? 1 : 0;
+            near += Picture.SampleLevel(SampLinear, nu, 0).rgb * wN; nearW += wN;
+        }
+    near /= max(nearW, 1);
     float bright = max(near.r, max(near.g, near.b));
-    float illum = clamp(bright * 1.25 + 0.12, 0.45, 1.05);
+    float illum = clamp(bright * 1.25 + 0.2, 0.72, 1.08);
     float3 tintL = bright > 1e-3 ? lerp(float3(1, 1, 1), near / bright, 0.25) : float3(1, 1, 1);
     // (liquid in the air has nothing under it to go by: the light is taken from the whole picture instead, its
     // brighter half; landed, from where it lies)
@@ -623,7 +636,7 @@ float4 PsComposite(FullOut i) : SV_Target0
     cover = cover + (0 - cover) * Extra.x;
     float3 col = lit;
     // (a soft shadow just outside it, on what it lies on)
-    float aSh = smoothstep(0.03, 0.3, deep) * (1 - smoothstep(0.3, 1.2, deep)) * 0.10;
+    float aSh = 0;
     float3 shade = behind * 0.55;
     col = (col * cover + shade * aSh * (1 - cover)) / max(cover + aSh * (1 - cover), 1e-4);
     float alpha = saturate(cover + aSh * (1 - cover)) * Color.a;
