@@ -30,6 +30,10 @@ public sealed class ClimaxSurface
         public required int[] SrcFile, SrcMesh, SrcVertex, SrcAt;
         public required byte[] SrcType;
         public Dictionary<(int File, int Mesh, int Vertex), int>? Lookup;
+        // Per model: how the game refits it to this character's body (a model made for another race's: most bodies and
+        // gear are the Midlander's, reshaped bone by bone), null when it's made for this one.
+        public Dictionary<string, Matrix4x4>?[] Fit = [];
+        public string FitNote = "";
     }
 
     /// <summary>One character's skin this frame (world space), and a grid to find the points near a place.</summary>
@@ -56,6 +60,8 @@ public sealed class ClimaxSurface
         public SkeletonInfo? RestInfo;
         public int[] Real = [];             // per slot: the body bone (or the head for a face bone), -1 none
         public Matrix4x4[] RestInverse = [];
+        public Matrix4x4[][] FitOf = [];    // per model, per slot: its refit (identity: none)
+        public bool AnyFit;
         public long NextLook;
         public Frame Frame = new();
         // The points as the live rig draws them (a body shape, a sculpt, the soft body's wobble and dents): Pos is Rest's
@@ -93,11 +99,12 @@ public sealed class ClimaxSurface
             {
                 var files = Limber.Gpu.LiveMesh.ModelFiles((nint)obj->DrawObject).Select(f => f.File)
                     .Where(f => f.EndsWith(".mdl", StringComparison.OrdinalIgnoreCase)).Distinct().OrderBy(f => f, StringComparer.Ordinal).ToList();
-                string key = string.Join(";", files);
+                ushort body = Animations.BodyOf(address, obj->ObjectIndex);
+                string key = body + ";" + string.Join(";", files);
                 if(key != person.Key && files.Count > 0)
                 {
                     person.Key = key;
-                    person.Making = Task.Run(() => Read(files, key));
+                    person.Making = Task.Run(() => Read(files, key, body));
                 }
             }
         }
@@ -123,6 +130,7 @@ public sealed class ClimaxSurface
             Bind(person, rest, sk);
         Live(person, rest, address);
         Skin(person, rest, sk);
+        FitNote = rest.FitNote;
         return person.Frame;
     }
 
@@ -243,7 +251,7 @@ public sealed class ClimaxSurface
 
     // ---- Reading the models (background)
 
-    private static Rest? Read(List<string> files, string key)
+    private static Rest? Read(List<string> files, string key, ushort body)
     {
         var names = new List<string>();
         var slotOf = new Dictionary<string, int>(StringComparer.Ordinal);
@@ -365,8 +373,31 @@ public sealed class ClimaxSurface
         }
         if(pos.Count == 0)
             return null;
+        // each model's refit to this body
+        var fit = new Dictionary<string, Matrix4x4>?[files.Count];
+        string fitNote = "";
+        try
+        {
+            byte[]? pbd = null;
+            for(int f = 0; f < files.Count; f++)
+            {
+                ushort made = Deformers.BodyOf(files[f]);
+                if(made == 0 || body == 0 || made == body)
+                    continue;
+                pbd ??= RigBuilder.ReadActive(Deformers.GamePath, out _);
+                if(pbd == null)
+                    break;
+                fit[f] = Deformers.Fitting(pbd, made, body, FitVariant);
+                fitNote += $"{shortNames[f]} c{made:D4}->c{body:D4} {(fit[f] is { } ff ? ff.Count + " bones" : "no refit")}; ";
+            }
+        }
+        catch(Exception e)
+        {
+            fitNote += "refit failed: " + e.Message;
+        }
         return new Rest
         {
+            Fit = fit, FitNote = fitNote,
             Pos = pos.ToArray(), Nrm = nrm.ToArray(), Bone = bones.ToArray(), Weight = weights.ToArray(), Names = names.ToArray(), Key = key,
             Files = shortNames, SrcFile = srcFile.ToArray(), SrcMesh = srcMesh.ToArray(), SrcVertex = srcVertex.ToArray(), SrcAt = srcAt.ToArray(), SrcType = srcType.ToArray(),
         };
@@ -427,6 +458,37 @@ public sealed class ClimaxSurface
         person.Real = real;
         person.RestInverse = inv;
         person.RestInfo = info;
+        // Each model's refit per bone: the bone's own, or the nearest one above it that has one.
+        var fitOf = new Matrix4x4[rest.Fit.Length][];
+        bool any = false;
+        for(int f = 0; f < fitOf.Length; f++)
+        {
+            if(rest.Fit[f] is not { Count: > 0 } table || FitVariant < 0)
+                continue;
+            var row = new Matrix4x4[real.Length];
+            for(int s = 0; s < real.Length; s++)
+            {
+                row[s] = Matrix4x4.Identity;
+                string? name = rest.Names[s];
+                int bone = info.IndexOf(name);
+                if(bone < 0)
+                    bone = real[s];
+                for(int guard = 0; name != null && guard < 64; guard++)
+                {
+                    if(table.TryGetValue(name, out var m))
+                    {
+                        row[s] = m;
+                        break;
+                    }
+                    bone = bone >= 0 ? info.ParentOf(bone) : -1;
+                    name = bone >= 0 ? info.Names[bone] : null;
+                }
+            }
+            fitOf[f] = row;
+            any = true;
+        }
+        person.FitOf = fitOf;
+        person.AnyFit = any;
     }
 
     // ---- Each frame: every point where the body has it now
@@ -460,6 +522,10 @@ public sealed class ClimaxSurface
         person.DrawnInfo = sk.Info;
         person.DrawnAt = Environment.TickCount64;
     }
+
+    /// <summary>Which way the refit file's numbers are read (as Oral's: 0 is what the game does); -1: no refit.</summary>
+    public static int FitVariant;
+    public string FitNote { get; private set; } = "";
 
     /// <summary>Use the bones as last drawn (see Capture); off: as the bone update has them.</summary>
     public static bool UseDrawn = true;
@@ -499,6 +565,7 @@ public sealed class ClimaxSurface
             frame.CellIdx = new int[n];
             frame.Hash = new int[n];
         }
+        var fitOf = person.AnyFit ? person.FitOf : null;
         frame.Count = n;
         frame.File = rest.SrcFile;
         frame.Mesh = rest.SrcMesh;
@@ -514,8 +581,16 @@ public sealed class ClimaxSurface
                 if(s < 0 || !ok[s])
                     continue;
                 float w = rest.Weight[i * 4 + q];
-                p += Vector3.Transform(from[i], mats[s]) * w;
-                nn += Vector3.TransformNormal(rest.Nrm[i], mats[s]) * w;
+                var at = from[i];
+                var facing = rest.Nrm[i];
+                // (refitted to this body first, as the game does it: by this bone's refit)
+                if(fitOf != null && fitOf[rest.SrcFile[i]] is { } row)
+                {
+                    at = Vector3.Transform(at, row[s]);
+                    facing = Vector3.TransformNormal(facing, row[s]);
+                }
+                p += Vector3.Transform(at, mats[s]) * w;
+                nn += Vector3.TransformNormal(facing, mats[s]) * w;
                 used += w;
             }
             if(used < 0.5f)

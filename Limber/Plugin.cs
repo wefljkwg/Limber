@@ -1882,6 +1882,9 @@ public sealed class Plugin : IDalamudPlugin
             case "drawnbones":
                 Limber.Rig.ClimaxSurface.UseDrawn = a.Length < 2 || a[1] != "off";
                 return $"  bones as drawn: {Limber.Rig.ClimaxSurface.UseDrawn}";
+            case "fit":
+                Limber.Rig.ClimaxSurface.FitVariant = int.Parse(a[1]);
+                return $"  refit variant {Limber.Rig.ClimaxSurface.FitVariant} (takes a change of outfit or a reload of the skin to show)";
             case "view":
                 Limber.Gpu.FluidRenderer.DebugView = a.Length > 1 ? int.Parse(a[1]) : 0;
                 return $"  view {Limber.Gpu.FluidRenderer.DebugView}";
