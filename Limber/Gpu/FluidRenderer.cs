@@ -1060,7 +1060,7 @@ float4 PsComposite(FullOut i) : SV_Target0
 
     private static float _typical, _coatDepth;
     /// <summary>For the research console: the picture's size, how the depth reads, the frame's distances.</summary>
-    public static string Info => $"{_infoW}x{_infoH}, depth mode found {FoundDepth}, typical distance {_typical:0.00} m, coat depth {_coatDepth * 1000f:0.00} mm; {Problem}";
+    public static string Info => $"{_infoW}x{_infoH}, depth mode found {FoundDepth}, typical distance {_typical:0.00} m, coat depth {_coatDepth * 1000f:0.00} mm; {Error}";
     private static uint _infoW, _infoH;
     /// <summary>A view for working on it (0 none): 1 thickness, 2 how far in front of the scene, 3 the surface's facing.</summary>
     public static int DebugView;
