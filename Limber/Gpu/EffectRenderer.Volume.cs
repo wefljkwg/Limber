@@ -19,7 +19,7 @@ public static unsafe partial class EffectRenderer
     public static bool LiquidVolumeOn = true;
     /// <summary>Tunables (research console): the surface's level, how far the landed balls sit in the skin (of their
     /// size), sizes of landed / airborne balls, which of the game's layers is the colour of things (-1: none).</summary>
-    public static float VolIso = 0.7f, VolSink = 0.36f, VolSinkHeap = 0.12f, VolCoat = 1.15f, VolAir = 2.4f, VolGamma = 1f, VolShade = 1f, VolRatioMax = 3f, VolSmooth = 1.4f, VolGain = 1.28f, VolGlint = 0.9f, VolLink = 2.2f, VolFilm = 0.001f, VolFlat = 0.42f, VolFlatHeap = 0.8f, VolHeapAt = 7f, VolGrow = 0.04f, VolMerge = 0.0035f, VolString = 1.15f, VolChroma = 0.25f;
+    public static float VolIso = 0.7f, VolSink = 0.36f, VolSinkHeap = 0.2f, VolCoat = 1.15f, VolAir = 2.4f, VolGamma = 1f, VolShade = 1f, VolRatioMax = 3f, VolSmooth = 1.4f, VolGain = 1.28f, VolGlint = 0.9f, VolLink = 2.2f, VolFilm = 0.001f, VolFlat = 0.42f, VolFlatHeap = 0.62f, VolHeapAt = 9f, VolGrow = 0.04f, VolMerge = 0.0035f, VolString = 1.15f, VolChroma = 0.25f;
     public static int VolAlbedo = 2, VolDebug;
     public static bool VolSoft = true;
     public static string VolInfo => $"body: {_volBlobs} balls (typical {_volMeanR * 1000f:0.0} mm), drawn {_volDrawn} time(s) last frame, landed {VolLandedIn} made {VolLandedOut}, layers {_volGSeen}, a frame takes {_lqFrameMs:0.0} ms, its build {_volBuildMs:0.00} ms; targets {LiquidTargets.Count}, watched meshes {_map.Count}, hooks {(_drawIndexed?.IsEnabled ?? false)}/{(_drawIndexedInstanced?.IsEnabled ?? false)}, waiting since frame {_volPendingFrame} of {_lqFrame}, failed {_lqFailed}, effects error '{_error}'; {LiquidError}";
@@ -531,7 +531,10 @@ POut PsBlob(VOut i)
             VolAdd(ref n, new Vector3(pc.A.X, pc.A.Y, pc.A.Z), r);
         }
         if(VolMerge > 0f && n > 1)
+        {
             n = VolCluster(n);
+            VolEvenOut(n);
+        }
         // sunk into what they lie on: a lone drop most (a thin coat), less where more has gathered (it stands higher)
         for(int i = 0; i < n; i++)
         {
@@ -590,6 +593,50 @@ POut PsBlob(VOut i)
     }
 
     private static int[] _vjHead = new int[16384], _vjNext = new int[1024];
+    private static float[] _veAvg = new float[1024];
+
+    // How much has gathered at each landed ball, evened out over the balls around it (a centimetre or so): where
+    // one stood higher than its neighbours for holding a few more drops, the liquid was a heap of lumps.
+    private static void VolEvenOut(int landed)
+    {
+        const float cell = 0.011f;
+        if(_vjNext.Length < landed)
+            _vjNext = new int[Math.Max(landed, _vjNext.Length * 2)];
+        if(_veAvg.Length < landed)
+            _veAvg = new float[Math.Max(landed, _veAvg.Length * 2)];
+        Array.Fill(_vjHead, -1);
+        static int H(int x, int y, int z) => (int)((((uint)(x * 73856093)) ^ ((uint)(y * 19349663)) ^ ((uint)(z * 83492791))) & 16383);
+        for(int i = 0; i < landed; i++)
+        {
+            var p = _volBalls[i];
+            int h = H((int)MathF.Floor(p.X / cell), (int)MathF.Floor(p.Y / cell), (int)MathF.Floor(p.Z / cell));
+            _vjNext[i] = _vjHead[h];
+            _vjHead[h] = i;
+        }
+        for(int i = 0; i < landed; i++)
+        {
+            var p = _volBalls[i];
+            int cx = (int)MathF.Floor(p.X / cell), cy = (int)MathF.Floor(p.Y / cell), cz = (int)MathF.Floor(p.Z / cell);
+            float sum = 0f, wsum = 0f;
+            for(int dz = -1; dz <= 1; dz++)
+            for(int dy = -1; dy <= 1; dy++)
+            for(int dx = -1; dx <= 1; dx++)
+                for(int j = _vjHead[H(cx + dx, cy + dy, cz + dz)]; j >= 0; j = _vjNext[j])
+                {
+                    var q = _volBalls[j];
+                    float ddx = q.X - p.X, ddy = q.Y - p.Y, ddz = q.Z - p.Z;
+                    float d2 = ddx * ddx + ddy * ddy + ddz * ddz;
+                    if(d2 > cell * cell * 2.25f)
+                        continue;
+                    float w = 1f - d2 / (cell * cell * 2.25f);
+                    sum += _volNrm[j].W * w;
+                    wsum += w;
+                }
+            _veAvg[i] = wsum > 0f ? sum / wsum : _volNrm[i].W;
+        }
+        for(int i = 0; i < landed; i++)
+            _volNrm[i].W = _veAvg[i];
+    }
     private static int[] _vcKey = new int[3072];
     private static Vector4[] _vcSum = new Vector4[1024], _volNrm = new Vector4[4096], _vcNrm = new Vector4[1024];
     private static float[] _vcMax = new float[1024];
