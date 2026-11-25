@@ -19,7 +19,7 @@ public static unsafe partial class EffectRenderer
     public static bool LiquidVolumeOn = true;
     /// <summary>Tunables (research console): the surface's level, how far the landed balls sit in the skin (of their
     /// size), sizes of landed / airborne balls, which of the game's layers is the colour of things (-1: none).</summary>
-    public static float VolIso = 0.5f, VolSink = 0.2f, VolCoat = 1f, VolAir = 1.7f, VolGamma = 1f, VolShade = 1f, VolRatioMax = 3f, VolSmooth = 1.4f, VolChroma = 0.35f;
+    public static float VolIso = 0.7f, VolSink = 0.2f, VolCoat = 1f, VolAir = 1.7f, VolGamma = 1f, VolShade = 1f, VolRatioMax = 3f, VolSmooth = 1.4f, VolGain = 1.7f, VolChroma = 0.35f;
     public static int VolAlbedo = 2, VolDebug;
     public static string VolInfo => $"body: {_volBlobs} balls (typical {_volMeanR * 1000f:0.0} mm), drawn {_volDrawn} time(s) last frame, layers {_volGSeen}; {LiquidError}";
 
@@ -174,7 +174,7 @@ POut PsBlob(VOut i)
     E /= 5;
     // (never much brighter than the picture is around there: a lamp behind a drop in the air isn't light on the drop)
     { float3 wide = Bg.Load(int3(px >> 6, 6)).rgb; float wl = max(wide.r, max(wide.g, wide.b)) * 3.2 + 0.02; float el0 = max(E.r, max(E.g, E.b)); E *= min(1, wl / max(el0, 1e-4)); }
-    { float el = dot(E, float3(0.3, 0.5, 0.2)); E = lerp(float3(el, el, el), E, Up.w); }
+    { float el = dot(E, float3(0.3, 0.5, 0.2)); E = lerp(float3(el, el, el), E, Up.w) * Cam.w; }
     float bright = max(E.r, max(E.g, E.b));
     float3 L = normalize(LightDir.xyz), H = normalize(L + V);
     float ndv = saturate(dot(n, V)), ndh = saturate(dot(n, H));
@@ -460,7 +460,7 @@ POut PsBlob(VOut i)
             var k0 = new VolConstants
             {
                 ViewProj = vpm,
-                Cam = new Vector4(cam, 0),
+                Cam = new Vector4(cam, VolGain),
                 View = new Vector4(1f / td.Width, 1f / td.Height, VolCell, LqTable),
                 Par = new Vector4(VolIso, VolSmooth * VolSmooth, VolDebug, VolAlbedo),
                 Tint = new Vector4(look.Color, Math.Clamp(look.Finish, 0, 2)),

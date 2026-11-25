@@ -1918,6 +1918,7 @@ public sealed class Plugin : IDalamudPlugin
                 if(a.Length > 2 && a[1] == "ratio") Limber.Gpu.EffectRenderer.VolRatioMax = float.Parse(a[2], inv);
                 if(a.Length > 2 && a[1] == "chroma") Limber.Gpu.EffectRenderer.VolChroma = float.Parse(a[2], inv);
                 if(a.Length > 2 && a[1] == "smooth") Limber.Gpu.EffectRenderer.VolSmooth = float.Parse(a[2], inv);
+                if(a.Length > 2 && a[1] == "gain") Limber.Gpu.EffectRenderer.VolGain = float.Parse(a[2], inv);
                 if(a.Length > 2 && a[1] == "albedo") Limber.Gpu.EffectRenderer.VolAlbedo = int.Parse(a[2]);
                 if(a.Length > 2 && a[1] == "vdebug") Limber.Gpu.EffectRenderer.VolDebug = int.Parse(a[2]);
                 if(a.Length > 2 && a[1] == "lit") Limber.Gpu.EffectRenderer.LiquidLit = float.Parse(a[2], inv);
