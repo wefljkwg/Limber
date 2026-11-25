@@ -84,7 +84,7 @@ VOut VsBlob(uint id : SV_VertexID)
     float3 u = cross(toCam, r);
     VOut o;
     float dr = abs(d.w);
-    o.wp = d.xyz + toCam * dr + (r * c.x + u * c.y) * dr * 1.2;
+    o.wp = d.xyz + toCam * dr + (r * c.x + u * c.y) * (dr * 1.2 + (d.w < 0 ? 0.005 : 0));
     o.pos = mul(float4(o.wp, 1), VP);
     o.sph = d;
     return o;
@@ -165,7 +165,8 @@ struct POut { float4 col : SV_Target0; float depth : SV_Depth; };
 POut PsBlob(VOut i)
 {
     float3 ro = Cam.xyz, rd = normalize(i.wp - ro);
-    float R = abs(i.sph.w);
+    // (a landed one's reach a little wider: its film goes on past it; cut off at the ball, a soft rim had square corners)
+    float R = abs(i.sph.w) + (i.sph.w < 0 ? 0.004 : 0);
     bool landed = i.sph.w < 0;
     float3 oc = ro - i.sph.xyz;
     float b = dot(oc, rd), h = b * b - (dot(oc, oc) - R * R);
@@ -289,7 +290,7 @@ POut PsBlob(VOut i)
     if (!film)
     {
         float est = max(max(Field(p + rd * 0.0007, g2), 0) * 2.5, max(Field(p + rd * 0.002, g2), 0) * 2) + 0.0006;
-        thick = min(gap, est) + (landed ? margin : 0.001);
+        thick = min(gap, est) + (landed ? margin + 0.5 * Par.x * gRbar / (1 + gSbar) : 0.001);
     }
     float alpha = Tint.w < 0.5 ? More2.x * (1 - exp(-thick / More2.y)) : (Tint.w < 1.5 ? smoothstep(0, 0.0022, thick) : smoothstep(0, 0.0007, thick));
     if (film) glint *= alpha;
