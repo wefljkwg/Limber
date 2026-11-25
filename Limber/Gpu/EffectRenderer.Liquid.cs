@@ -211,6 +211,8 @@ Out PsLiquid(float4 pos : SV_Position)
     {
         _lqFrame++;
         _lqDraws = _lqDrawsNow;
+        _volDrawn = _volDrawnNow;
+        _volDrawnNow = 0;
         _lqDrawsNow = 0;
         if((_lqFrame & 63) == 0)
         {
@@ -377,25 +379,14 @@ Out PsLiquid(float4 pos : SV_Position)
                 string key = $"{targets} target(s) format {format}";
                 _lqPassCount[key] = _lqPassCount.GetValueOrDefault(key) + 1;
             }
+            if(targets == 5 && LiquidVolumeOn)
+                VolLayers(rtvs);
             if(targets != 1 || (LiquidFormat >= 0 && format != LiquidFormat))
                 return;
-            // (once a frame, here in the game's own picture: the liquid that's in the air)
-            if(_lqAir != _lqFrame && LiquidSource is { } airSource && LiquidLook() is { } airLook)
+            if(LiquidVolumeOn)
             {
-                _lqAir = _lqFrame;
-                nint tex = 0;
-                ((delegate* unmanaged[Stdcall]<nint, nint*, void>)V(rtvs[0], 7))(rtvs[0], &tex);
-                if(tex != 0)
-                {
-                    try
-                    {
-                        FluidRenderer.Draw(airSource, airLook, tex);
-                    }
-                    finally
-                    {
-                        Release(tex);
-                    }
-                }
+                VolRemember(rtvs[0], dsv);
+                return;
             }
             if(!LiquidPrepare(c))
                 return;

@@ -1,0 +1,536 @@
+﻿using System;
+using System.Collections.Generic;
+using System.Numerics;
+using System.Runtime.InteropServices;
+using Limber.Rig;
+
+namespace Limber.Gpu;
+
+/// <summary>
+/// The liquid as a body of its own in the game's world: every drop (landed, hanging, in the air) is a soft ball, the
+/// balls run together into one surface, and that surface is found for each pixel by walking along its line of sight.
+/// It's drawn into the game's own picture when the game has finished its solid things, with the game's own depth
+/// (so it's hidden by what's in front of it and hides what's behind), and lit by what the game's light does to
+/// whatever is under it.
+/// </summary>
+public static unsafe partial class EffectRenderer
+{
+    /// <summary>The liquid as a body with thickness (else: painted in the skin's own surface).</summary>
+    public static bool LiquidVolumeOn = true;
+    /// <summary>Tunables (research console): the surface's level, how far the landed balls sit in the skin (of their
+    /// size), sizes of landed / airborne balls, which of the game's layers is the colour of things (-1: none).</summary>
+    public static float VolIso = 0.3f, VolSink = 0.35f, VolCoat = 1f, VolAir = 1.7f, VolGamma = 1f, VolShade = 1f, VolRatioMax = 3f;
+    public static int VolAlbedo = -1, VolDebug;
+    public static string VolInfo => $"body: {_volBlobs} balls (typical {_volMeanR * 1000f:0.0} mm), drawn {_volDrawn} time(s) last frame, layers {_volGSeen}; {LiquidError}";
+
+    private const float VolCell = 0.016f;
+    private static nint _volVs, _volPs, _volCb, _volRaster, _volDepthLess, _volDepthGreater, _volBg, _volBgSrv;
+    private static uint _volBgW, _volBgH, _volBgF;
+    private static nint _volRtv, _volDsv;
+    private static readonly nint[] _volG = new nint[5], _volGSrv = new nint[5];
+    private static int _volPendingFrame = -2, _volDoneFrame = -2, _volBlobs, _volDrawn, _volDrawnNow, _volGSeen;
+    private static float _volMeanR;
+    private static Vector4[] _volBalls = new Vector4[4096];
+
+    [StructLayout(LayoutKind.Sequential)]
+    private struct VolConstants
+    {
+        public Matrix4x4 ViewProj;
+        public Vector4 Cam;      // the camera's place
+        public Vector4 View;     // 1/w, 1/h, cell size, table size
+        public Vector4 Par;      // surface level, sink (unused in the shader), research view, which layer is colour
+        public Vector4 Tint;     // the liquid's colour, finish
+        public Vector4 Shine;    // glint, its sharpness, sheen, colour layer's gamma
+        public Vector4 LightDir; // a light for its own shine, strength of its own shading
+        public Vector4 Right;    // the camera's right, most the light under it may be multiplied
+        public Vector4 Up;       // the camera's up
+    }
+
+    private const string VolHlsl = @"
+cbuffer L : register(b5)
+{
+    row_major float4x4 VP;
+    float4 Cam; float4 View; float4 Par; float4 Tint; float4 Shine; float4 LightDir; float4 Right; float4 Up;
+};
+StructuredBuffer<float4> Drops : register(t20);
+StructuredBuffer<uint> Cells : register(t21);
+Texture2D<float4> Bg : register(t22);
+Texture2D<float4> G0 : register(t23);
+Texture2D<float4> G1 : register(t24);
+Texture2D<float4> G2 : register(t25);
+Texture2D<float4> G3 : register(t26);
+Texture2D<float4> G4 : register(t27);
+
+struct VOut { float4 pos : SV_Position; float3 wp : TEXCOORD0; nointerpolation float4 sph : TEXCOORD1; };
+
+VOut VsBlob(uint id : SV_VertexID)
+{
+    static const float2 cs[6] = { float2(-1, -1), float2(1, -1), float2(-1, 1), float2(-1, 1), float2(1, -1), float2(1, 1) };
+    float4 d = Drops[id / 6];
+    float2 c = cs[id % 6];
+    float3 toCam = normalize(Cam.xyz - d.xyz);
+    float3 r = normalize(cross(float3(0, 1, 0), toCam));
+    float3 u = cross(toCam, r);
+    VOut o;
+    o.wp = d.xyz + toCam * d.w + (r * c.x + u * c.y) * d.w * 1.5;
+    o.pos = mul(float4(o.wp, 1), VP);
+    o.sph = d;
+    return o;
+}
+
+uint HashOf(int3 c)
+{
+    return (((uint)(c.x * 73856093)) ^ ((uint)(c.y * 19349663)) ^ ((uint)(c.z * 83492791))) % (uint)View.w;
+}
+
+float Field(float3 p, out float3 g)
+{
+    int3 c0 = (int3)floor(p / View.z - 0.5);
+    float s = 0; g = 0;
+    [loop] for (int k = 0; k < 8; k++)
+    {
+        uint e = Cells[HashOf(c0 + int3(k & 1, (k >> 1) & 1, (k >> 2) & 1))];
+        uint start = e >> 8, n = min(e & 255, 40);
+        [loop] for (uint j = 0; j < n; j++)
+        {
+            float4 d = Drops[start + j];
+            float3 v = p - d.xyz;
+            float q = 1 - dot(v, v) / (d.w * d.w);
+            if (q > 0) { s += q * q * q; g += v * (-6 * q * q / (d.w * d.w)); }
+        }
+    }
+    return s;
+}
+
+float3 Layer(int2 px)
+{
+    int k = (int)Par.w;
+    float4 a = k == 0 ? G0.Load(int3(px, 0)) : k == 1 ? G1.Load(int3(px, 0)) : k == 2 ? G2.Load(int3(px, 0)) : k == 3 ? G3.Load(int3(px, 0)) : G4.Load(int3(px, 0));
+    return a.rgb;
+}
+
+// what light falls here, from what the game made of the thing under it
+float3 LightAt(int2 px)
+{
+    float3 b = Bg.Load(int3(px, 0)).rgb;
+    if (Par.w < -0.5) return b / float3(0.62, 0.42, 0.33);
+    float3 a = pow(max(Layer(px), 0.0001), Shine.w);
+    return min(b / max(a, 0.12), b * Right.w + 0.02);
+}
+
+struct POut { float4 col : SV_Target0; float depth : SV_Depth; };
+
+POut PsBlob(VOut i)
+{
+    float3 ro = Cam.xyz, rd = normalize(i.wp - ro);
+    float R = i.sph.w;
+    float3 oc = ro - i.sph.xyz;
+    float b = dot(oc, rd), h = b * b - (dot(oc, oc) - R * R);
+    if (h <= 0) discard;
+    h = sqrt(h);
+    float t0 = max(-b - h, 0), t1 = -b + h;
+    float3 g;
+    float iso = Par.x;
+    // (already inside the liquid where the line of sight enters this ball: its surface is nearer, another ball's to find)
+    if (Field(ro + rd * t0, g) >= iso) discard;
+    float ta = t0, tb = t1; bool hit = false;
+    [loop] for (int k = 1; k <= 8; k++)
+    {
+        float t = lerp(t0, t1, k / 8.0);
+        if (Field(ro + rd * t, g) >= iso) { tb = t; hit = true; break; }
+        ta = t;
+    }
+    if (!hit) discard;
+    [loop] for (int m = 0; m < 5; m++)
+    {
+        float tm = (ta + tb) * 0.5;
+        if (Field(ro + rd * tm, g) >= iso) tb = tm; else ta = tm;
+    }
+    float3 p = ro + rd * tb;
+    float f = Field(p, g);
+    float3 n = normalize(-g + rd * -1e-6);
+    float3 V = -rd;
+    if (dot(n, V) < 0) n = normalize(n - 2 * dot(n, V) * V * 0.5);
+    float4 clip = mul(float4(p, 1), VP);
+    POut o;
+    o.depth = clip.z / clip.w;
+    int2 px = int2(i.pos.xy);
+    int2 hi = int2(1.0 / View.xy) - 1;
+    // the light here: from around the pixel (not the one spot: the skin's own little highlights aren't the liquid's)
+    float3 E = 0;
+    static const int2 taps[5] = { int2(0, 0), int2(7, 3), int2(-7, -3), int2(3, -7), int2(-3, 7) };
+    [unroll] for (int a = 0; a < 5; a++) E += LightAt(clamp(px + taps[a], int2(0, 0), hi));
+    E /= 5;
+    float bright = max(E.r, max(E.g, E.b));
+    float3 L = normalize(LightDir.xyz), H = normalize(L + V);
+    float ndv = saturate(dot(n, V)), ndh = saturate(dot(n, H));
+    float shade = lerp(1, lerp(0.72, 1.0, pow(ndv, 0.7)) * lerp(0.86, 1.06, n.y * 0.5 + 0.5), LightDir.w);
+    float glint = pow(ndh, Shine.y) * Shine.x + pow(1 - ndv, 4) * Shine.z;
+    float3 lit = Tint.rgb * E * shade + float3(1, 0.98, 0.95) * glint * (0.15 + bright);
+    // how much liquid is behind this spot of its surface
+    float3 g2;
+    float deep = Field(p + rd * 0.0025, g2);
+    float body = smoothstep(iso, iso * 3.5, deep);
+    float alpha = Tint.w < 0.5 ? lerp(0.5, 0.94, body) : (Tint.w < 1.5 ? lerp(0.86, 1, body) : 1);
+    float2 bend = float2(dot(n, Right.xyz), -dot(n, Up.xyz)) * 14;
+    float3 through = Bg.Load(int3(clamp(px + int2(bend), int2(0, 0), hi), 0)).rgb * float3(0.93, 0.93, 0.9);
+    o.col = float4(lerp(through, lit, alpha), 1);
+    if (Par.z > 0.5 && Par.z < 1.5) o.col = float4(n * 0.5 + 0.5, 1) * bright;
+    if (Par.z > 1.5 && Par.z < 2.5) o.col = float4(E, 1);
+    if (Par.z > 9.5) { int k = (int)Par.z - 10; float4 a = k == 0 ? G0.Load(int3(px, 0)) : k == 1 ? G1.Load(int3(px, 0)) : k == 2 ? G2.Load(int3(px, 0)) : k == 3 ? G3.Load(int3(px, 0)) : G4.Load(int3(px, 0)); o.col = float4(a.rgb * max(bright, 0.3), 1); }
+    return o;
+}
+";
+
+    private static void VolSetup()
+    {
+        var device = Device();
+        _volVs = Compile("VsBlob", "vs_5_0", VolHlsl);
+        _volPs = Compile("PsBlob", "ps_5_0", VolHlsl);
+        nint o = 0;
+        var cb = new BufferDesc { ByteWidth = (uint)((sizeof(VolConstants) + 15) / 16 * 16), Usage = 2, BindFlags = 4, CpuAccessFlags = 0x10000 };
+        _volCb = Check(((delegate* unmanaged[Stdcall]<nint, BufferDesc*, void*, nint*, int>)V(device, 3))(device, &cb, null, &o), o, "liquid body constants");
+        uint* rd = stackalloc uint[10];
+        for(int i = 0; i < 10; i++)
+            rd[i] = 0;
+        rd[0] = 3; rd[1] = 1; rd[6] = 1;
+        o = 0;
+        _volRaster = Check(((delegate* unmanaged[Stdcall]<nint, uint*, nint*, int>)V(device, 22))(device, rd, &o), o, "liquid body raster");
+        uint* dd = stackalloc uint[13];
+        for(int pass = 0; pass < 2; pass++)
+        {
+            dd[0] = 1; dd[1] = 1; dd[2] = pass == 0 ? 2u : 5u; dd[3] = 0; dd[4] = 0;
+            dd[5] = 1; dd[6] = 1; dd[7] = 1; dd[8] = 8;
+            dd[9] = 1; dd[10] = 1; dd[11] = 1; dd[12] = 8;
+            o = 0;
+            var made = Check(((delegate* unmanaged[Stdcall]<nint, uint*, nint*, int>)V(device, 21))(device, dd, &o), o, "liquid body depth");
+            if(pass == 0) _volDepthLess = made; else _volDepthGreater = made;
+        }
+        if(_lqCells == 0)
+        {
+            var cd = new BufferDesc { ByteWidth = LqTable * 4, Usage = 2, BindFlags = 8, CpuAccessFlags = 0x10000, MiscFlags = 0x40, StructureByteStride = 4 };
+            o = 0;
+            _lqCells = Check(((delegate* unmanaged[Stdcall]<nint, BufferDesc*, void*, nint*, int>)V(device, 3))(device, &cd, null, &o), o, "liquid cells");
+            var sv = new BufferSrvDesc { Format = 0, ViewDimension = 1, FirstElement = 0, NumElements = LqTable };
+            o = 0;
+            _lqCellsSrv = Check(((delegate* unmanaged[Stdcall]<nint, nint, BufferSrvDesc*, nint*, int>)V(device, 7))(device, _lqCells, &sv, &o), o, "liquid cells view");
+        }
+    }
+
+    // The game's draw of one of her meshes, into its picture: where the liquid will be drawn (kept for the pass's end).
+    private static void VolRemember(nint rtv, nint dsv)
+    {
+        if(rtv != _volRtv)
+        {
+            Release(_volRtv);
+            _volRtv = rtv;
+            ((delegate* unmanaged[Stdcall]<nint, uint>)V(rtv, 1))(rtv);
+        }
+        if(dsv != _volDsv)
+        {
+            Release(_volDsv);
+            _volDsv = dsv;
+            ((delegate* unmanaged[Stdcall]<nint, uint>)V(dsv, 1))(dsv);
+        }
+        _volPendingFrame = _lqFrame;
+    }
+
+    // The game's draw of one of her meshes into its layers (colour, shape and so on, before any light): which they are.
+    private static void VolLayers(nint* rtvs)
+    {
+        var device = Device();
+        for(int i = 0; i < 5; i++)
+        {
+            nint res = 0;
+            if(rtvs[i] != 0)
+                ((delegate* unmanaged[Stdcall]<nint, nint*, void>)V(rtvs[i], 7))(rtvs[i], &res);
+            if(res == _volG[i])
+            {
+                Release(res);
+                continue;
+            }
+            Release(_volGSrv[i]);
+            Release(_volG[i]);
+            _volG[i] = res;
+            _volGSrv[i] = 0;
+            if(res != 0)
+            {
+                nint o = 0;
+                ((delegate* unmanaged[Stdcall]<nint, nint, void*, nint*, int>)V(device, 7))(device, res, null, &o);
+                _volGSrv[i] = o;
+            }
+        }
+        _volGSeen = 0;
+        for(int i = 0; i < 5; i++)
+            if(_volGSrv[i] != 0)
+                _volGSeen++;
+    }
+
+    /// <summary>Before every draw of the game's while the liquid waits: has the game left the picture she was drawn in?</summary>
+    private static void VolCheckEnd(nint c)
+    {
+        if(_volPendingFrame != _lqFrame || _volDoneFrame == _lqFrame || _volRtv == 0)
+            return;
+        nint now = 0;
+        ((delegate* unmanaged[Stdcall]<nint, uint, nint*, nint*, void>)V(c, 89))(c, 1, &now, null);
+        Release(now);
+        if(now == _volRtv)
+            return;
+        _volDoneFrame = _lqFrame;
+        if(_lqFailed)
+            return;
+        try
+        {
+            VolDraw(c);
+        }
+        catch(Exception e)
+        {
+            _lqFailed = true;
+            LiquidError = e.Message;
+        }
+    }
+
+    private static void VolAdd(ref int n, Vector3 p, float r)
+    {
+        if(n >= 120000)
+            return;
+        if(n >= _volBalls.Length)
+            Array.Resize(ref _volBalls, _volBalls.Length * 2);
+        _volBalls[n++] = new Vector4(p, MathF.Min(r, VolCell * 0.5f));
+    }
+
+    private static int VolBuild(ClimaxLook look)
+    {
+        int count = LiquidSource!.Take(ref _lqTake);
+        int n = 0;
+        float spread = MathF.Max(look.CoatSpread, 0.2f) * 0.72f * VolCoat;
+        for(int i = 0; i < count; i++)
+        {
+            ref var pc = ref _lqTake[i];
+            var a = new Vector3(pc.A.X, pc.A.Y, pc.A.Z);
+            if(pc.U.W > 0.5f)
+            {
+                // a stretched drop: balls along its longest axis
+                var ax1 = new Vector3(pc.U.X, pc.U.Y, pc.U.Z);
+                var ax2 = new Vector3(pc.V.X, pc.V.Y, pc.V.Z);
+                var ax3 = new Vector3(pc.B.X, pc.B.Y, pc.B.Z);
+                float l1 = ax1.Length(), l2 = ax2.Length(), l3 = ax3.Length();
+                var longest = l1 >= l2 && l1 >= l3 ? ax1 : (l2 >= l3 ? ax2 : ax3);
+                float len = longest.Length();
+                float thin = MathF.Max((l1 + l2 + l3 - len) * 0.5f, 0.0004f);
+                int steps = Math.Clamp((int)MathF.Ceiling(len / (thin * 0.8f)), 1, 12);
+                for(int k = -steps; k <= steps; k++)
+                    VolAdd(ref n, a + longest * (steps == 0 ? 0 : (float)k / steps * (1f - thin / MathF.Max(len, thin) * 0.5f)), thin * VolAir);
+            }
+            else if(pc.B.W < 0f)
+            {
+                // laid on a surface: a ball sunk a little into it
+                float r = MathF.Abs(pc.A.W) * spread;
+                VolAdd(ref n, a - new Vector3(pc.U.X, pc.U.Y, pc.U.Z) * (MathF.Min(r, VolCell * 0.5f) * VolSink), r);
+            }
+            else
+            {
+                var b = new Vector3(pc.B.X, pc.B.Y, pc.B.Z);
+                float ra = pc.A.W, rb = pc.B.W;
+                float len = (b - a).Length();
+                int steps = Math.Clamp((int)MathF.Ceiling(len / (MathF.Max(MathF.Min(ra, rb), 0.0004f) * 0.8f)), 1, 24);
+                for(int k = 0; k <= steps; k++)
+                {
+                    float t = (float)k / steps;
+                    VolAdd(ref n, Vector3.Lerp(a, b, t), (ra + (rb - ra) * t) * VolAir);
+                }
+            }
+        }
+        return n;
+    }
+
+    private static void VolDraw(nint c)
+    {
+        var look = LiquidLook();
+        if(LiquidSource == null || look == null)
+            return;
+        if(_volVs == 0)
+            VolSetup();
+        int n = VolBuild(look);
+        _volBlobs = n;
+        if(n == 0)
+            return;
+        // sorted into the grid
+        if(_lqSorted.Length < n)
+            _lqSorted = new Vector4[Math.Max(n, _lqSorted.Length * 2)];
+        var cellOf = new uint[n];
+        var counts = new int[LqTable];
+        float sumR = 0;
+        for(int i = 0; i < n; i++)
+        {
+            var p = _volBalls[i];
+            uint h = LqHash((int)MathF.Floor(p.X / VolCell), (int)MathF.Floor(p.Y / VolCell), (int)MathF.Floor(p.Z / VolCell));
+            cellOf[i] = h;
+            counts[h]++;
+            sumR += p.W;
+        }
+        _volMeanR = sumR / n;
+        var start = new int[LqTable];
+        int at = 0;
+        for(int h = 0; h < LqTable; h++)
+        {
+            start[h] = at;
+            _lqTable[h] = (uint)(at << 8) | (uint)Math.Min(counts[h], 255);
+            at += counts[h];
+        }
+        for(int i = 0; i < n; i++)
+            _lqSorted[start[cellOf[i]]++] = _volBalls[i];
+        LiquidEnsureDrops(n);
+        Mapped m;
+        if(((delegate* unmanaged[Stdcall]<nint, nint, uint, uint, uint, Mapped*, int>)V(c, 14))(c, _lqDrops_, 0, 4, 0, &m) < 0)
+            return;
+        fixed(Vector4* src = _lqSorted)
+            Buffer.MemoryCopy(src, m.Data, (long)_lqDropCap * 16, (long)n * 16);
+        ((delegate* unmanaged[Stdcall]<nint, nint, uint, void>)V(c, 15))(c, _lqDrops_, 0);
+        if(((delegate* unmanaged[Stdcall]<nint, nint, uint, uint, uint, Mapped*, int>)V(c, 14))(c, _lqCells, 0, 4, 0, &m) < 0)
+            return;
+        fixed(uint* src = _lqTable)
+            Buffer.MemoryCopy(src, m.Data, LqTable * 4, LqTable * 4);
+        ((delegate* unmanaged[Stdcall]<nint, nint, uint, void>)V(c, 15))(c, _lqCells, 0);
+
+        // the picture so far: a copy to read
+        nint tex = 0;
+        ((delegate* unmanaged[Stdcall]<nint, nint*, void>)V(_volRtv, 7))(_volRtv, &tex);
+        if(tex == 0)
+            return;
+        try
+        {
+            Texture2DDesc td;
+            ((delegate* unmanaged[Stdcall]<nint, Texture2DDesc*, void>)V(tex, 10))(tex, &td);
+            var device = Device();
+            if(_volBg == 0 || td.Width != _volBgW || td.Height != _volBgH || td.Format != _volBgF)
+            {
+                Release(_volBgSrv);
+                Release(_volBg);
+                _volBg = _volBgSrv = 0;
+                var nd = new Texture2DDesc { Width = td.Width, Height = td.Height, MipLevels = 1, ArraySize = 1, Format = td.Format, SampleCount = 1, BindFlags = 8 };
+                nint o = 0;
+                _volBg = Check(((delegate* unmanaged[Stdcall]<nint, Texture2DDesc*, void*, nint*, int>)V(device, 5))(device, &nd, null, &o), o, "liquid body picture copy");
+                o = 0;
+                _volBgSrv = Check(((delegate* unmanaged[Stdcall]<nint, nint, void*, nint*, int>)V(device, 7))(device, _volBg, null, &o), o, "liquid body picture view");
+                _volBgW = td.Width; _volBgH = td.Height; _volBgF = td.Format;
+            }
+            if(td.SampleCount > 1)
+                return;
+            ((delegate* unmanaged[Stdcall]<nint, nint, nint, void>)V(c, 47))(c, _volBg, tex);
+
+            var control = FFXIVClientStructs.FFXIV.Client.Game.Control.Control.Instance();
+            if(control == null)
+                return;
+            var vpm = control->ViewProjectionMatrix;
+            if(!Matrix4x4.Invert(vpm, out var ivp))
+                return;
+            Vector3 Un(float x, float y, float z)
+            {
+                var v4 = Vector4.Transform(new Vector4(x, y, z, 1), ivp);
+                return new Vector3(v4.X, v4.Y, v4.Z) / v4.W;
+            }
+            var cam4 = control->CameraManager.GetActiveCamera()->CameraBase.SceneCamera.Object.Position;
+            var cam = new Vector3(cam4.X, cam4.Y, cam4.Z);
+            var mid = Un(0, 0, 0.5f);
+            var fwd = Vector3.Normalize(mid - cam);
+            var rightV = Vector3.Normalize(Un(1, 0, 0.5f) - Un(-1, 0, 0.5f));
+            var upV = Vector3.Normalize(Un(0, 1, 0.5f) - Un(0, -1, 0.5f));
+            float Z(Vector3 p)
+            {
+                var v4 = Vector4.Transform(new Vector4(p, 1), vpm);
+                return v4.Z / v4.W;
+            }
+            bool reversed = Z(cam + fwd * 2f) > Z(cam + fwd * 40f);
+            var k0 = new VolConstants
+            {
+                ViewProj = vpm,
+                Cam = new Vector4(cam, 0),
+                View = new Vector4(1f / td.Width, 1f / td.Height, VolCell, LqTable),
+                Par = new Vector4(VolIso, VolSink, VolDebug, VolAlbedo),
+                Tint = new Vector4(look.Color, Math.Clamp(look.Finish, 0, 2)),
+                Shine = new Vector4(LiquidGlint, 90f, LiquidSheen, VolGamma),
+                LightDir = new Vector4(Vector3.Normalize(-fwd * 0.6f - rightV * 0.45f + upV * 0.75f), VolShade),
+                Right = new Vector4(rightV, VolRatioMax),
+                Up = new Vector4(upV, 0),
+            };
+            if(((delegate* unmanaged[Stdcall]<nint, nint, uint, uint, uint, Mapped*, int>)V(c, 14))(c, _volCb, 0, 4, 0, &m) < 0)
+                return;
+            *(VolConstants*)m.Data = k0;
+            ((delegate* unmanaged[Stdcall]<nint, nint, uint, void>)V(c, 15))(c, _volCb, 0);
+
+            // ---- the game's settings kept, ours, the draw, the game's back
+            nint* oRtv = stackalloc nint[8];
+            nint oDsv = 0, oBlend = 0, oDepth = 0, oRaster = 0, oVs = 0, oPs = 0, oLayout = 0, oVsCb = 0, oPsCb = 0;
+            float* oFactor = stackalloc float[4];
+            uint oMask = 0, oRef = 0, oTopo = 0, oVps = 1, oVsN = 0, oPsN = 0;
+            Viewport oVp;
+            nint* oPsSrv = stackalloc nint[8];
+            nint* oVsSrv = stackalloc nint[2];
+            ((delegate* unmanaged[Stdcall]<nint, uint, nint*, nint*, void>)V(c, 89))(c, 8, oRtv, &oDsv);
+            ((delegate* unmanaged[Stdcall]<nint, nint*, float*, uint*, void>)V(c, 91))(c, &oBlend, oFactor, &oMask);
+            ((delegate* unmanaged[Stdcall]<nint, nint*, uint*, void>)V(c, 92))(c, &oDepth, &oRef);
+            ((delegate* unmanaged[Stdcall]<nint, nint*, void>)V(c, 94))(c, &oRaster);
+            ((delegate* unmanaged[Stdcall]<nint, uint*, Viewport*, void>)V(c, 95))(c, &oVps, &oVp);
+            ((delegate* unmanaged[Stdcall]<nint, nint*, nint*, uint*, void>)V(c, 76))(c, &oVs, null, &oVsN);
+            ((delegate* unmanaged[Stdcall]<nint, nint*, nint*, uint*, void>)V(c, 74))(c, &oPs, null, &oPsN);
+            ((delegate* unmanaged[Stdcall]<nint, nint*, void>)V(c, 78))(c, &oLayout);
+            ((delegate* unmanaged[Stdcall]<nint, uint*, void>)V(c, 83))(c, &oTopo);
+            ((delegate* unmanaged[Stdcall]<nint, uint, uint, nint*, void>)V(c, 72))(c, 5, 1, &oVsCb);
+            ((delegate* unmanaged[Stdcall]<nint, uint, uint, nint*, void>)V(c, 77))(c, 5, 1, &oPsCb);
+            ((delegate* unmanaged[Stdcall]<nint, uint, uint, nint*, void>)V(c, 73))(c, 20, 8, oPsSrv);
+            ((delegate* unmanaged[Stdcall]<nint, uint, uint, nint*, void>)V(c, 84))(c, 20, 2, oVsSrv);
+            try
+            {
+                nint rtv = _volRtv;
+                ((delegate* unmanaged[Stdcall]<nint, uint, nint*, nint, void>)V(c, 33))(c, 1, &rtv, _volDsv);
+                var vp = new Viewport { X = 0, Y = 0, Width = td.Width, Height = td.Height, MinDepth = 0, MaxDepth = 1 };
+                ((delegate* unmanaged[Stdcall]<nint, uint, Viewport*, void>)V(c, 44))(c, 1, &vp);
+                float* none = stackalloc float[4];
+                ((delegate* unmanaged[Stdcall]<nint, nint, float*, uint, void>)V(c, 35))(c, 0, none, 0xFFFFFFFF);
+                ((delegate* unmanaged[Stdcall]<nint, nint, uint, void>)V(c, 36))(c, reversed ? _volDepthGreater : _volDepthLess, oRef);
+                ((delegate* unmanaged[Stdcall]<nint, nint, void>)V(c, 43))(c, _volRaster);
+                ((delegate* unmanaged[Stdcall]<nint, nint, void>)V(c, 17))(c, 0);
+                ((delegate* unmanaged[Stdcall]<nint, uint, void>)V(c, 24))(c, 4);
+                ((delegate* unmanaged[Stdcall]<nint, nint, nint*, uint, void>)V(c, 11))(c, _volVs, null, 0);
+                ((delegate* unmanaged[Stdcall]<nint, nint, nint*, uint, void>)V(c, 9))(c, _volPs, null, 0);
+                nint cb = _volCb;
+                ((delegate* unmanaged[Stdcall]<nint, uint, uint, nint*, void>)V(c, 7))(c, 5, 1, &cb);
+                ((delegate* unmanaged[Stdcall]<nint, uint, uint, nint*, void>)V(c, 16))(c, 5, 1, &cb);
+                nint* mine = stackalloc nint[8] { _lqDropsSrv, _lqCellsSrv, _volBgSrv, _volGSrv[0], _volGSrv[1], _volGSrv[2], _volGSrv[3], _volGSrv[4] };
+                ((delegate* unmanaged[Stdcall]<nint, uint, uint, nint*, void>)V(c, 8))(c, 20, 8, mine);
+                ((delegate* unmanaged[Stdcall]<nint, uint, uint, nint*, void>)V(c, 25))(c, 20, 2, mine);
+                ((delegate* unmanaged[Stdcall]<nint, uint, uint, void>)V(c, 13))(c, (uint)n * 6, 0);
+                _volDrawnNow++;
+            }
+            finally
+            {
+                ((delegate* unmanaged[Stdcall]<nint, uint, nint*, nint, void>)V(c, 33))(c, 8, oRtv, oDsv);
+                ((delegate* unmanaged[Stdcall]<nint, nint, float*, uint, void>)V(c, 35))(c, oBlend, oFactor, oMask);
+                ((delegate* unmanaged[Stdcall]<nint, nint, uint, void>)V(c, 36))(c, oDepth, oRef);
+                ((delegate* unmanaged[Stdcall]<nint, nint, void>)V(c, 43))(c, oRaster);
+                if(oVps > 0)
+                    ((delegate* unmanaged[Stdcall]<nint, uint, Viewport*, void>)V(c, 44))(c, 1, &oVp);
+                ((delegate* unmanaged[Stdcall]<nint, nint, nint*, uint, void>)V(c, 11))(c, oVs, null, 0);
+                ((delegate* unmanaged[Stdcall]<nint, nint, nint*, uint, void>)V(c, 9))(c, oPs, null, 0);
+                ((delegate* unmanaged[Stdcall]<nint, nint, void>)V(c, 17))(c, oLayout);
+                ((delegate* unmanaged[Stdcall]<nint, uint, void>)V(c, 24))(c, oTopo);
+                ((delegate* unmanaged[Stdcall]<nint, uint, uint, nint*, void>)V(c, 7))(c, 5, 1, &oVsCb);
+                ((delegate* unmanaged[Stdcall]<nint, uint, uint, nint*, void>)V(c, 16))(c, 5, 1, &oPsCb);
+                ((delegate* unmanaged[Stdcall]<nint, uint, uint, nint*, void>)V(c, 8))(c, 20, 8, oPsSrv);
+                ((delegate* unmanaged[Stdcall]<nint, uint, uint, nint*, void>)V(c, 25))(c, 20, 2, oVsSrv);
+                for(int i = 0; i < 8; i++)
+                {
+                    Release(oRtv[i]);
+                    Release(oPsSrv[i]);
+                }
+                Release(oVsSrv[0]); Release(oVsSrv[1]);
+                Release(oDsv); Release(oBlend); Release(oDepth); Release(oRaster); Release(oVs); Release(oPs); Release(oLayout); Release(oVsCb); Release(oPsCb);
+            }
+        }
+        finally
+        {
+            Release(tex);
+        }
+    }
+}

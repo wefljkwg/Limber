@@ -1908,6 +1908,16 @@ public sealed class Plugin : IDalamudPlugin
                 if(a.Length > 2 && a[1] == "relief") Limber.Gpu.EffectRenderer.LiquidRelief = float.Parse(a[2], inv);
                 if(a.Length > 2 && a[1] == "glint") Limber.Gpu.EffectRenderer.LiquidGlint = float.Parse(a[2], inv);
                 if(a.Length > 2 && a[1] == "sheen") Limber.Gpu.EffectRenderer.LiquidSheen = float.Parse(a[2], inv);
+                if(a.Length > 2 && a[1] == "body") Limber.Gpu.EffectRenderer.LiquidVolumeOn = a[2] == "on";
+                if(a.Length > 2 && a[1] == "iso") Limber.Gpu.EffectRenderer.VolIso = float.Parse(a[2], inv);
+                if(a.Length > 2 && a[1] == "sink") Limber.Gpu.EffectRenderer.VolSink = float.Parse(a[2], inv);
+                if(a.Length > 2 && a[1] == "coat") Limber.Gpu.EffectRenderer.VolCoat = float.Parse(a[2], inv);
+                if(a.Length > 2 && a[1] == "air") Limber.Gpu.EffectRenderer.VolAir = float.Parse(a[2], inv);
+                if(a.Length > 2 && a[1] == "gamma") Limber.Gpu.EffectRenderer.VolGamma = float.Parse(a[2], inv);
+                if(a.Length > 2 && a[1] == "shade") Limber.Gpu.EffectRenderer.VolShade = float.Parse(a[2], inv);
+                if(a.Length > 2 && a[1] == "ratio") Limber.Gpu.EffectRenderer.VolRatioMax = float.Parse(a[2], inv);
+                if(a.Length > 2 && a[1] == "albedo") Limber.Gpu.EffectRenderer.VolAlbedo = int.Parse(a[2]);
+                if(a.Length > 2 && a[1] == "vdebug") Limber.Gpu.EffectRenderer.VolDebug = int.Parse(a[2]);
                 if(a.Length > 2 && a[1] == "lit") Limber.Gpu.EffectRenderer.LiquidLit = float.Parse(a[2], inv);
                 if(a.Length > 2 && a[1] == "keepshine") Limber.Gpu.EffectRenderer.LiquidKeepShine = float.Parse(a[2], inv);
                 if(a.Length > 1 && a[1] == "probe") { lock(Limber.Gpu.EffectRenderer.LiquidProbeSeen) Limber.Gpu.EffectRenderer.LiquidProbeSeen.Clear(); Limber.Gpu.EffectRenderer.LiquidProbeLeft = 200; }
@@ -1915,7 +1925,7 @@ public sealed class Plugin : IDalamudPlugin
                 if(a.Length > 2 && a[1] == "exposure") Limber.Gpu.FluidRenderer.AirExposure = float.Parse(a[2], inv);
                 if(a.Length > 2 && a[1] == "exposurefixed") Limber.Gpu.FluidRenderer.AirExposureFixed = float.Parse(a[2], inv);
                 if(a.Length > 1 && a[1] == "retry") Limber.Gpu.EffectRenderer.LiquidRetry();
-                return "  " + Limber.Gpu.EffectRenderer.LiquidInfo;
+                return "  " + Limber.Gpu.EffectRenderer.LiquidInfo + "\n  " + Limber.Gpu.EffectRenderer.VolInfo;
             case "view":
                 Limber.Gpu.FluidRenderer.DebugView = a.Length > 1 ? int.Parse(a[1]) : 0;
                 return $"  view {Limber.Gpu.FluidRenderer.DebugView}";
