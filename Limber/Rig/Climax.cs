@@ -566,6 +566,7 @@ public sealed class ClimaxService
     public static float HangLife = 7f;
     /// <summary>How much thicker a hanging strand is where it leaves (a tongue of liquid tapering to a thread).</summary>
     public static float HangRoot = 2.4f, HangFatMost = 2.6f;
+    public static bool DripOffParts;
 
     private void Add(Vector3 a, float ra, Vector3 b, float rb, float kind = 0f)
     {
@@ -1457,7 +1458,9 @@ public sealed class ClimaxService
                 }
                 _x[i] = at;
                 _wn[i] = nrm;
-                if(nrm.Y < -0.3f && _landedAge[i] > 0.5f && !_dripped[i] && Rand() < e.DripChance * -nrm.Y * dt)
+                // (no strands from liquid that isn't on the real skin: hung from the rough shape round her hair, a strand
+                // stood in the air beside her head)
+                if(DripOffParts && nrm.Y < -0.3f && _landedAge[i] > 0.5f && !_dripped[i] && Rand() < e.DripChance * -nrm.Y * dt)
                 {
                     if(e.DripStrings)
                         Drip(i, e, at, nrm);
