@@ -509,17 +509,17 @@ float4 PsComposite(FullOut i) : SV_Target0
         if (Thickness.Load(int3(px, 0)) < Blur3.y * 0.04 || SceneUv.w < 0.5) discard;
         t = SceneDistance(uv) - 0.0005;
         if (t > 1e8) discard;
-        // (only on the same surface as the liquid beside it: past the body's edge the smoothed thickness reaches over
-        // whatever is behind, far away, and must not be drawn there)
-        float nearT = 0; float step = max(Blur3.x * Blur.w / max(t, 0.05) * 0.5, 2);
-        [unroll] for (int k = 0; k < 8; k++)
+        // (only on the same surface as the liquid beside it: toward where the liquid is, what's drawn must be at
+        // about this distance. Past the body's edge the smoothed thickness reaches over whatever is behind.)
+        float2 gT = float2(Thickness.Load(int3(px + int2(3, 0), 0)) - Thickness.Load(int3(px - int2(3, 0), 0)),
+                           Thickness.Load(int3(px + int2(0, 3), 0)) - Thickness.Load(int3(px - int2(0, 3), 0)));
+        float gl = length(gT);
+        if (gl > 1e-9)
         {
-            float a = k * 0.7853982;
-            float tn = LiquidDepth.Load(int3(px + int2(cos(a) * step, sin(a) * step), 0));
-            if (tn > 0 && (nearT <= 0 || abs(tn - t) < abs(nearT - t))) nearT = tn;
+            float reach = clamp(Blur3.x * Blur.w / max(t, 0.05), 2, Blur2.y);
+            float sN = SceneDistance(uv + gT / gl * reach * Screen.zw);
+            if (abs(sN - t) > 0.03) discard;
         }
-        if (nearT <= 0 || abs(nearT - t) > 0.02) discard;
-    }
     float3 rd = RayOf(uv);
     float3 p = Cam.xyz + rd * t;
     float tl = LiquidDepth.Load(int3(px - int2(1, 0), 0)), tr = LiquidDepth.Load(int3(px + int2(1, 0), 0));
@@ -611,8 +611,14 @@ float4 PsComposite(FullOut i) : SV_Target0
     // The finish: how quickly it goes from a faint milky film (the skin plain through it) to white, with how much of
     // it there is. Its edge is never a line: it thins away to nothing. Translucent: a film over most of it, white only
     // in its ropes and where it has gathered. Opaque: white but for its thin edges. Solid: white to a firm edge.
-    float k = Finish.x < 0.5 ? 0.28 : (Finish.x < 1.5 ? 0.75 : 3.0);
-    float cover = 1 - exp(-max(deep - 0.12, 0) * k);
+    float k = Finish.x < 0.5 ? 0.5 : (Finish.x < 1.5 ? 1.1 : 3.0);
+    float cover = 1 - exp(-max(deep - 0.25, 0) * k);
+    // (in the air it's a rope seen whole: white, only its rim soft)
+    {
+        float sT3 = SceneUv.w > 0.5 ? SceneDistance(uv) : 1e9;
+        float air = saturate((sT3 - t - 0.01) / 0.03);
+        cover = lerp(cover, saturate(deep * 0.6) * (Finish.x < 0.5 ? 0.9 : 1), air);
+    }
     cover = cover + (0 - cover) * Extra.x;
     float3 col = lit;
     // (a soft shadow just outside it, on what it lies on)
@@ -1232,7 +1238,7 @@ float4 PsComposite(FullOut i) : SV_Target0
             // (the widest smoothing, in pixels: big enough at this resolution to melt the drops into one surface)
             Blur2 = new Vector4(MathF.Max(look.MergeDepth, 0.001f), cap, MathF.Max(look.CoatSpread, 0.2f), MathF.Max(look.CoatHeight, 0.01f)),
             Mode = new Vector4(Math.Clamp(look.Finish, 0, 2), 0, 0, 0),
-            Blur3 = new Vector4(MathF.Max(look.EdgeSmoothing, 0f) * 0.55f, _coatDepth, _typical, DebugView),
+            Blur3 = new Vector4(MathF.Max(look.EdgeSmoothing, 0f) * 0.32f, _coatDepth, _typical, DebugView),
             // (the yellow hue: less blue, a little less green)
             Color = new Vector4(look.Color.X, look.Color.Y * (1f - 0.1f * look.Yellow), look.Color.Z * (1f - 0.38f * look.Yellow), Math.Clamp(look.Opacity, 0f, 1f)),
             Extra = new Vector4(Math.Clamp(look.Transparency, 0f, 1f), camNear, camFar, MathF.Max(look.Subsurface, 0f)),
