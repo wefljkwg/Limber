@@ -468,17 +468,19 @@ POut PsBlob(VOut i)
         return n;
     }
 
-    private static int[] _vjHead = new int[4096], _vjNext = new int[1024];
+    private static int[] _vjHead = new int[16384], _vjNext = new int[1024];
+    private static uint[] _volCellOf = new uint[1024];
+    private static readonly int[] _volCounts = new int[LqTable], _volStart = new int[LqTable];
 
     // Landed drops near each other but not touching: a ball between each and its nearest two, so a row of them is a
     // trail, not a string of pearls.
     private static int VolJoin(int n, int landed)
     {
-        const float cell = 0.014f;
+        const float cell = 0.016f;
         if(_vjNext.Length < landed)
             _vjNext = new int[Math.Max(landed, _vjNext.Length * 2)];
         Array.Fill(_vjHead, -1);
-        static int H(int x, int y, int z) => (int)((((uint)(x * 73856093)) ^ ((uint)(y * 19349663)) ^ ((uint)(z * 83492791))) & 4095);
+        static int H(int x, int y, int z) => (int)((((uint)(x * 73856093)) ^ ((uint)(y * 19349663)) ^ ((uint)(z * 83492791))) & 16383);
         for(int i = 0; i < landed; i++)
         {
             var p = _volBalls[i];
@@ -490,20 +492,22 @@ POut PsBlob(VOut i)
         {
             var p = _volBalls[i];
             var pi = new Vector3(p.X, p.Y, p.Z);
-            int cx = (int)MathF.Floor(p.X / cell), cy = (int)MathF.Floor(p.Y / cell), cz = (int)MathF.Floor(p.Z / cell);
+            int cx = (int)MathF.Floor(p.X / cell - 0.5f), cy = (int)MathF.Floor(p.Y / cell - 0.5f), cz = (int)MathF.Floor(p.Z / cell - 0.5f);
             int b1 = -1, b2 = -1; float d1 = float.MaxValue, d2 = float.MaxValue;
-            float far = p.W * VolLink, near = p.W * 0.45f;
-            for(int dz = -1; dz <= 1; dz++)
-            for(int dy = -1; dy <= 1; dy++)
-            for(int dx = -1; dx <= 1; dx++)
+            float far = MathF.Min(p.W * VolLink, cell * 0.5f), near = p.W * 0.45f;
+            for(int dz = 0; dz <= 1; dz++)
+            for(int dy = 0; dy <= 1; dy++)
+            for(int dx = 0; dx <= 1; dx++)
                 for(int j = _vjHead[H(cx + dx, cy + dy, cz + dz)]; j >= 0; j = _vjNext[j])
                 {
                     if(j == i)
                         continue;
                     var q = _volBalls[j];
-                    float d = Vector3.Distance(pi, new Vector3(q.X, q.Y, q.Z));
-                    if(d < near || d > far)
+                    float ddx = q.X - p.X, ddy = q.Y - p.Y, ddz = q.Z - p.Z;
+                    float d = ddx * ddx + ddy * ddy + ddz * ddz;
+                    if(d < near * near || d > far * far)
                         continue;
+                    d = MathF.Sqrt(d);
                     if(d < d1) { b2 = b1; d2 = d1; b1 = j; d1 = d; }
                     else if(d < d2 && j != b1) { b2 = j; d2 = d; }
                 }
@@ -539,8 +543,11 @@ POut PsBlob(VOut i)
         // sorted into the grid
         if(_lqSorted.Length < n)
             _lqSorted = new Vector4[Math.Max(n, _lqSorted.Length * 2)];
-        var cellOf = new uint[n];
-        var counts = new int[LqTable];
+        if(_volCellOf.Length < n)
+            _volCellOf = new uint[Math.Max(n, _volCellOf.Length * 2)];
+        var cellOf = _volCellOf;
+        var counts = _volCounts;
+        Array.Clear(counts);
         float sumR = 0;
         for(int i = 0; i < n; i++)
         {
@@ -551,7 +558,7 @@ POut PsBlob(VOut i)
             sumR += p.W;
         }
         _volMeanR = sumR / n;
-        var start = new int[LqTable];
+        var start = _volStart;
         int at = 0;
         for(int h = 0; h < LqTable; h++)
         {
