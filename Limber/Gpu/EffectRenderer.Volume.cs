@@ -19,8 +19,8 @@ public static unsafe partial class EffectRenderer
     public static bool LiquidVolumeOn = true;
     /// <summary>Tunables (research console): the surface's level, how far the landed balls sit in the skin (of their
     /// size), sizes of landed / airborne balls, which of the game's layers is the colour of things (-1: none).</summary>
-    public static float VolIso = 0.3f, VolSink = 0.35f, VolCoat = 1f, VolAir = 1.7f, VolGamma = 1f, VolShade = 1f, VolRatioMax = 3f;
-    public static int VolAlbedo = -1, VolDebug;
+    public static float VolIso = 0.3f, VolSink = 0.35f, VolCoat = 1f, VolAir = 1.7f, VolGamma = 1f, VolShade = 1f, VolRatioMax = 3f, VolChroma = 0.35f;
+    public static int VolAlbedo = 2, VolDebug;
     public static string VolInfo => $"body: {_volBlobs} balls (typical {_volMeanR * 1000f:0.0} mm), drawn {_volDrawn} time(s) last frame, layers {_volGSeen}; {LiquidError}";
 
     private const float VolCell = 0.016f;
@@ -161,6 +161,7 @@ POut PsBlob(VOut i)
     static const int2 taps[5] = { int2(0, 0), int2(7, 3), int2(-7, -3), int2(3, -7), int2(-3, 7) };
     [unroll] for (int a = 0; a < 5; a++) E += LightAt(clamp(px + taps[a], int2(0, 0), hi));
     E /= 5;
+    { float el = dot(E, float3(0.3, 0.5, 0.2)); E = lerp(float3(el, el, el), E, Up.w); }
     float bright = max(E.r, max(E.g, E.b));
     float3 L = normalize(LightDir.xyz), H = normalize(L + V);
     float ndv = saturate(dot(n, V)), ndh = saturate(dot(n, H));
@@ -452,7 +453,7 @@ POut PsBlob(VOut i)
                 Shine = new Vector4(LiquidGlint, 90f, LiquidSheen, VolGamma),
                 LightDir = new Vector4(Vector3.Normalize(-fwd * 0.6f - rightV * 0.45f + upV * 0.75f), VolShade),
                 Right = new Vector4(rightV, VolRatioMax),
-                Up = new Vector4(upV, 0),
+                Up = new Vector4(upV, VolChroma),
             };
             if(((delegate* unmanaged[Stdcall]<nint, nint, uint, uint, uint, Mapped*, int>)V(c, 14))(c, _volCb, 0, 4, 0, &m) < 0)
                 return;
