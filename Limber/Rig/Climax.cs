@@ -2145,10 +2145,23 @@ public sealed class ClimaxService
                     // let out, thinnest in its middle.
                     int up = _link[j] >= 0 && _link[j] < _n ? _link[j] : -1;
                     int dn = childOf[i];
-                    var p1 = _x[j];
-                    var p2 = _x[i];
-                    var p0 = up >= 0 && _hang[j] ? _x[up] : p1 + (p1 - p2);
-                    var p3 = dn >= 0 ? _x[dn] : p2 + (p2 - p1);
+                    // (its line bent into slow curls: a wave along it and a twist across it, each strand its own, lively
+                    // while it's coming down and never quite gone. Hanging still under its weight the chain itself is a
+                    // straight line, which is what looked like a rod)
+                    Vector3 Curl(int d)
+                    {
+                        if(d < 0 || !_hang[d])
+                            return Vector3.Zero;
+                        float f = Math.Clamp(_run[d], 0f, 1f), env = MathF.Sin(MathF.PI * f) * (0.35f + 0.65f * MathF.Exp(-_age[d] * 0.4f));
+                        var dir = _local[d];
+                        var across = new Vector3(-dir.Z, 0f, dir.X);
+                        float reach = MathF.Max(e.StringLength, 0.02f) * 0.07f;
+                        return (dir * MathF.Sin(f * 8f - _age[d] * 2.2f) + across * (0.7f * MathF.Cos(f * 5.5f - _age[d] * 1.4f + 1f))) * (env * reach);
+                    }
+                    var p1 = _x[j] + Curl(j);
+                    var p2 = _x[i] + Curl(i);
+                    var p0 = up >= 0 && _hang[j] ? _x[up] + Curl(up) : p1 + (p1 - p2);
+                    var p3 = dn >= 0 ? _x[dn] + Curl(dn) : p2 + (p2 - p1);
                     float len = Vector3.Distance(p1, p2);
                     // (thick where it leaves the skin, drawn out thin toward its middle, swelling again into the bead)
                     float fAt = Math.Clamp(_run[i], 0f, 1f);
