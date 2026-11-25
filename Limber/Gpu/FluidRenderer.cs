@@ -211,7 +211,7 @@ struct ShapeOut { float4 pos : SV_Position; nointerpolation float4 A : TEXCOORD0
 ShapeOut VsShape(uint vid : SV_VertexID, uint iid : SV_InstanceID)
 {
     Piece p = Pieces[iid];
-    float3 a = p.A.xyz, b = p.B.xyz; float r = max(abs(p.A.w), abs(p.B.w)) * (p.B.w < 0 ? Blur2.z * 1.35 : 1) * 1.05;
+    float3 a = p.A.xyz, b = p.B.xyz; float r = max(abs(p.A.w), abs(p.B.w)) * (p.B.w < 0 ? Blur2.z * 0.7 : 1) * 1.05;
     float3 ax = b - a; float len = length(ax);
     float3 X = len > 1e-6 ? ax / len : float3(0, 1, 0);
     float3 hint = abs(X.y) < 0.9 ? float3(0, 1, 0) : float3(1, 0, 0);
@@ -355,11 +355,11 @@ float Coat(float3 ro, float3 rd, float4 A, float4 B, float sceneT, out float h)
     // (each drop a soft mound, wider than the drop and falling smoothly to nothing: added up over the drops around
     // (the thickness), close ones flow into one sheet with a rounded outline, the way wet drops join; hard-edged
     // domes left a lace of holes between them)
-    float R = abs(A.w) * Blur2.z * 1.35; float along; float d2 = RaySeg(ro, rd, A.xyz, B.xyz, along);
+    float R = abs(A.w) * Blur2.z * 0.7; float along; float d2 = RaySeg(ro, rd, A.xyz, B.xyz, along);
     h = 0;
     if (d2 >= R * R) return -1;
     float k = 1 - d2 / (R * R);
-    h = abs(A.w) * Blur2.z * Blur2.w * k * k;
+    h = Blur3.y * k * k;
     float tol = max(R * 2.5, 0.05);
     if (sceneT > 1e8 || abs(sceneT - along) > tol) return along - h;
     return sceneT - h;
@@ -499,46 +499,48 @@ float4 PsComposite(FullOut i) : SV_Target0
     if (dot(n, -rd) < 0) n = -n;
 
     float thick = Thickness.Load(int3(px, 0));
+    // The surface's relief from how much liquid there is too (not only from the nearest drop): a film swells where
+    // more of it has gathered, so its shine runs over one soft surface instead of a pebbling of drops.
+    {
+        float cap = Blur3.y * 8;
+        float h0 = min(thick, cap), hr = min(Thickness.Load(int3(px + int2(1, 0), 0)), cap), hl = min(Thickness.Load(int3(px - int2(1, 0), 0)), cap);
+        float hd = min(Thickness.Load(int3(px + int2(0, 1), 0)), cap), hu = min(Thickness.Load(int3(px - int2(0, 1), 0)), cap);
+        float mpp = t / max(Blur.w, 1);   // metres a pixel here
+        float3 rn = normalize(Right.xyz), un = normalize(Up.xyz);
+        float2 g = float2(hr - hl, hu - hd) * 0.5 / max(mpp, 1e-6);
+        n = normalize(n - (rn * g.x + un * g.y) * 0.7);
+        if (dot(n, -rd) < 0.05) n = normalize(n + (-rd) * (0.05 - dot(n, -rd)));
+    }
     float3 v = -rd;
     float3 l = normalize(Shade2.xyz);
     float3 h = normalize(l + v);
     float ndl = dot(n, l), ndh = saturate(dot(n, h)), ndv = saturate(dot(n, v));
     float diffuse = pow(saturate(ndl * 0.5 + 0.5), Shade4.y);
-    float spec = pow(ndh, max(Shade1.x, 1)) * Shade1.y + pow(ndh, max(Shade4.z, 1)) * Shade4.w;
     float fres = pow(1 - ndv, 4);
     float2 nScreen = float2(dot(n, Right.xyz), -dot(n, Up.xyz));
-    float3 behind = Picture.SampleLevel(SampLinear, uv + nScreen * Shade3.z * 0.03, 0).rgb;
+    float3 behind = Picture.SampleLevel(SampLinear, uv + nScreen * Shade3.z * 0.02, 0).rgb;
     float3 around = Picture.SampleLevel(SampLinear, uv - nScreen * 0.08, 0).rgb;
-    float3 lit = Color.rgb * (Shade1.w + diffuse * Shade2.w + Extra.w) + spec * Shade2.w + around * fres * Shade4.x + fres * Shade1.z * 0.35;
-    // Lit like the scene: from the game's own light buffer (the light falling on each spot this frame), taken
-    // relative to the frame's light overall (so it doesn't matter how bright the game keeps it), and over a little
-    // area (so the details of what's under it don't show through): its shadows, bright spots and lamp colours.
-    if (SceneLight.z > 1.5 && SceneLight.w > 0)
-    {
-        float2 suv = uv * SceneLight.xy;
-        float avg = 0;
-        [unroll] for (int gy = 0; gy < 4; gy++)
-            [unroll] for (int gx = 0; gx < 4; gx++)
-                avg += dot(max(LightDiffuse.SampleLevel(SampLinear, (float2(gx, gy) + 0.5) * 0.25 * SceneLight.xy, 0).rgb, 0), float3(0.3, 0.59, 0.11));
-        avg /= 16;
-        float3 local = 0;
-        [unroll] for (int ly = -1; ly <= 1; ly++)
-            [unroll] for (int lx = -1; lx <= 1; lx++)
-                local += max(LightDiffuse.SampleLevel(SampLinear, suv + float2(lx, ly) * 0.012 * SceneLight.xy, 0).rgb, 0);
-        local /= 9;
-        float3 rel = local / max(avg, 1e-4);
-        float lum = dot(rel, float3(0.3, 0.59, 0.11));
-        float3 tint = lum > 1e-4 ? saturate(rel / lum) : float3(1, 1, 1);
-        float3 light = clamp(lum, 0.45, 1.4) * lerp(float3(1, 1, 1), tint, 0.3);
-        float relief = lerp(1, 0.55 + diffuse * 0.6, 0.6);
-        float3 sceneLit = Color.rgb * light * relief * (0.85 + Extra.w) + spec * saturate(0.25 + clamp(lum, 0, 1.4)) * Shade2.w + around * fres * Shade4.x * 0.5;
-        lit = lerp(lit, sceneLit, saturate(SceneLight.w));
-    }
+    // How brightly it's lit: from the picture around it (what's under and beside it, over a little area). White liquid
+    // is as bright as the light on it, not as what it lies on: on lit skin nearly white, on a dark floor in a dim room
+    // dim (drawn at one brightness everywhere it glowed on dark ground).
+    float3 near = 0;
+    [unroll] for (int ly = -1; ly <= 1; ly++)
+        [unroll] for (int lx = -1; lx <= 1; lx++)
+            near += Picture.SampleLevel(SampLinear, uv + float2(lx, ly) * 0.02, 0).rgb;
+    near /= 9;
+    float bright = max(near.r, max(near.g, near.b));
+    float illum = clamp(bright * 1.25 + 0.12, 0.2, 1.05);
+    float3 tintL = bright > 1e-3 ? lerp(float3(1, 1, 1), near / bright, 0.25) : float3(1, 1, 1);
+    float spec = pow(ndh, max(Shade1.x, 1)) * Shade1.y + pow(ndh, max(Shade4.z, 1)) * Shade4.w;
+    float3 body = Color.rgb * tintL * illum * (Shade1.w + (1 - Shade1.w) * diffuse) * (1 + Extra.w);
+    float3 lit = body + spec * Shade2.w * (0.35 + 0.65 * illum) + around * fres * Shade4.x + fres * Shade1.z * 0.35 * illum;
+    // thin liquid shows what's under it (bent a little, and milky)
     float through = saturate(exp(-thick * Shade3.y) * Shade3.x);
     through = through + (1 - through) * Extra.x;
-    float3 col = lerp(lit, behind * lerp(float3(1, 1, 1), Color.rgb, 0.5) + spec * Shade2.w, through);
+    float3 under = behind * lerp(float3(1, 1, 1), Color.rgb, 0.35) + Color.rgb * illum * 0.12;
+    float3 col = lerp(lit, under + spec * Shade2.w * (0.35 + 0.65 * illum), through);
     // (there where enough liquid adds up: Blur3.y is a lone landed drop's depth)
-    float alpha = smoothstep(Blur3.y * 0.35, Blur3.y * 0.7, thick) * Color.a;
+    float alpha = smoothstep(Blur3.y * 0.3, Blur3.y * 0.62, thick) * Color.a;
     if (Blur3.w > 0.5)
     {
         float sT = SceneUv.w > 0.5 ? SceneDistance(uv) : 1e9;
@@ -1109,9 +1111,8 @@ float4 PsComposite(FullOut i) : SV_Target0
                 coatR += MathF.Abs(_take[i].A.W);
                 coats++;
             }
-        coatR = coats > 0 ? coatR / coats : 0.0035f;
-        float coatDepth = MathF.Max(coatR * MathF.Max(look.CoatSpread, 0.2f) * MathF.Max(look.CoatHeight, 0.01f), 1e-5f);
-        _coatDepth = _coatDepth <= 0f ? coatDepth : _coatDepth + (coatDepth - _coatDepth) * 0.05f;
+        // (a landed drop's depth at its middle: thin, they add up where they gather)
+        _coatDepth = MathF.Max(look.CoatHeight, 0.01f) * 0.0015f;
         float cap = Math.Clamp(48f * h / 1080f, 24f, 96f);
 
         // the light: from the camera's view, turned right and up
