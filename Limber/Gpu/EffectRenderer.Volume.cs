@@ -19,7 +19,7 @@ public static unsafe partial class EffectRenderer
     public static bool LiquidVolumeOn = true;
     /// <summary>Tunables (research console): the surface's level, how far the landed balls sit in the skin (of their
     /// size), sizes of landed / airborne balls, which of the game's layers is the colour of things (-1: none).</summary>
-    public static float VolIso = 0.44f, VolSink = 0.16f, VolSinkHeap = 0.05f, VolCoat = 1.6f, VolAir = 3.8f, VolGamma = 1f, VolShade = 1f, VolRatioMax = 3f, VolSmooth = 1.4f, VolGain = 1.28f, VolGlint = 0.9f, VolLink = 2.2f, VolFilm = 0.001f, VolMilkMax = 0.88f, VolMilkAt = 0.0028f, VolFlat = 0.42f, VolFlatHeap = 0.62f, VolHeapAt = 9f, VolGrow = 0.04f, VolMerge = 0.0035f, VolString = 1.6f, VolChroma = 0.25f;
+    public static float VolIso = 0.44f, VolSink = 0.16f, VolSinkHeap = 0.05f, VolCoat = 1.6f, VolAir = 3.8f, VolGamma = 1f, VolShade = 1f, VolRatioMax = 3f, VolSmooth = 1.4f, VolGain = 1.28f, VolGlint = 0.9f, VolLink = 2.2f, VolFilm = 0.001f, VolMilkMax = 0.88f, VolMilkAt = 0.0028f, VolFlat = 0.42f, VolFlatHeap = 0.62f, VolHeapAt = 9f, VolGrow = 0.04f, VolMerge = 0.005f, VolString = 1.6f, VolChroma = 0.25f;
     public static int VolAlbedo = 2, VolDebug;
     public static bool VolSoft = true;
     public static string VolInfo => $"body: {_volBlobs} balls (typical {_volMeanR * 1000f:0.0} mm), drawn {_volDrawn} time(s) last frame, landed {VolLandedIn} made {VolLandedOut}, layers {_volGSeen}, a frame takes {_lqFrameMs:0.0} ms, its build {_volBuildMs:0.00} ms; targets {LiquidTargets.Count}, watched meshes {_map.Count}, hooks {(_drawIndexed?.IsEnabled ?? false)}/{(_drawIndexedInstanced?.IsEnabled ?? false)}, waiting since frame {_volPendingFrame} of {_lqFrame}, failed {_lqFailed}, effects error '{_error}'; {LiquidError}";
@@ -84,7 +84,7 @@ VOut VsBlob(uint id : SV_VertexID)
     float3 u = cross(toCam, r);
     VOut o;
     float dr = abs(d.w);
-    o.wp = d.xyz + toCam * dr + (r * c.x + u * c.y) * dr * 1.5;
+    o.wp = d.xyz + toCam * dr + (r * c.x + u * c.y) * dr * 1.2;
     o.pos = mul(float4(o.wp, 1), VP);
     o.sph = d;
     return o;
