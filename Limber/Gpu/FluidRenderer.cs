@@ -350,19 +350,36 @@ float RaySeg(float3 ro, float3 rd, float3 a, float3 b, out float along)
 // Liquid lying on a surface (a negative radius): a low dome laid on whatever the game drew there, so it takes the
 // body's real shape (not the rough shapes it was stuck to); where nothing near was drawn, a dome at its own place.
 // The distance along the ray, -1 if missed; h = how deep the liquid is there.
-float Coat(float3 ro, float3 rd, float4 A, float4 B, float sceneT, out float h)
+float Coat(float3 ro, float3 rd, float4 A, float4 B, float3 nrm, float sceneT, out float h)
 {
     // (each drop a soft mound, wider than the drop and falling smoothly to nothing: added up over the drops around
     // (the thickness), close ones flow into one sheet with a rounded outline, the way wet drops join; hard-edged
     // domes left a lace of holes between them)
-    float R = abs(A.w) * Blur2.z * 0.75; float along; float d2 = RaySeg(ro, rd, A.xyz, B.xyz, along);
+    float R = abs(A.w) * Blur2.z * 0.75;
     h = 0;
+    // The mound lies in the skin's own plane there (the drop's normal), and only on what's drawn at that place: as a
+    // disc facing the camera it hung out past the edge of a breast or an arm, over whatever was behind, and the liquid
+    // looked as if it floated beside the body.
+    if (dot(nrm, nrm) > 0.25)
+    {
+        float dn = dot(rd, nrm);
+        if (dn > -0.02) return -1;
+        float tp = dot(A.xyz - ro, nrm) / dn;
+        if (tp <= 0) return -1;
+        float3 q = ro + rd * tp - A.xyz;
+        float d2p = dot(q, q);
+        if (d2p >= R * R) return -1;
+        if (sceneT < 1e8 && abs(sceneT - tp) > max(R * 1.5, 0.012)) return -1;
+        float kp = 1 - d2p / (R * R);
+        h = Blur3.y * kp * kp * kp;
+        return (sceneT < 1e8 ? min(sceneT, tp) : tp) - h;
+    }
+    float along; float d2 = RaySeg(ro, rd, A.xyz, B.xyz, along);
     if (d2 >= R * R) return -1;
     float k = 1 - d2 / (R * R);
     h = Blur3.y * k * k * k;
-    float tol = max(R * 2.5, 0.05);
-    if (sceneT > 1e8 || abs(sceneT - along) > tol) return along - h;
-    return sceneT - h;
+    if (sceneT < 1e8 && abs(sceneT - along) > max(R * 1.5, 0.012)) return -1;
+    return (sceneT < 1e8 ? sceneT : along) - h;
 }
 
 // A ray through an ellipsoid (centre c, axes a1 a2 a3, each as long as that radius): the distance in (-1 if missed),
@@ -387,7 +404,7 @@ DepthOut PsDepth(ShapeOut i)
     float sceneT = SceneUv.w > 0.5 ? SceneDistance(uv) : 1e9;
     float t, h;
     if (i.U.w > 0.5) t = Ell(ro, rd, i.A.xyz, i.U.xyz, i.V.xyz, i.B.xyz, h);
-    else if (i.B.w < 0) { if (dot(i.U.xyz, i.U.xyz) > 0.25 && dot(i.U.xyz, rd) > 0.3) discard; t = Coat(ro, rd, i.A, i.B, sceneT, h); }
+    else if (i.B.w < 0) { if (dot(i.U.xyz, i.U.xyz) > 0.25 && dot(i.U.xyz, rd) > 0.3) discard; t = Coat(ro, rd, i.A, i.B, i.U.xyz, sceneT, h); }
     else t = Hit(ro, rd, i.A.xyz, i.B.xyz, min(i.A.w, i.B.w));
     if (t <= 0) discard;
     if (t > sceneT + 0.004) discard;
@@ -408,7 +425,7 @@ float PsThick(ShapeOut i) : SV_Target0
     if (i.B.w < 0)
     {
         if (dot(i.U.xyz, i.U.xyz) > 0.25 && dot(i.U.xyz, rd) > 0.3) discard;
-        float h; float tc = Coat(ro, rd, i.A, i.B, sceneT, h);
+        float h; float tc = Coat(ro, rd, i.A, i.B, i.U.xyz, sceneT, h);
         if (tc <= 0 || tc > sceneT + 0.004) discard;
         return h;
     }
@@ -490,6 +507,16 @@ float4 PsComposite(FullOut i) : SV_Target0
         if (Thickness.Load(int3(px, 0)) < Blur3.y * 0.45 || SceneUv.w < 0.5) discard;
         t = SceneDistance(uv) - 0.0005;
         if (t > 1e8) discard;
+        // (only on the same surface as the liquid beside it: past the body's edge the smoothed thickness reaches over
+        // whatever is behind, far away, and must not be drawn there)
+        float nearT = 0; float step = max(Blur3.x * Blur.w / max(t, 0.05) * 0.5, 2);
+        [unroll] for (int k = 0; k < 8; k++)
+        {
+            float a = k * 0.7853982;
+            float tn = LiquidDepth.Load(int3(px + int2(cos(a) * step, sin(a) * step), 0));
+            if (tn > 0 && (nearT <= 0 || abs(tn - t) < abs(nearT - t))) nearT = tn;
+        }
+        if (nearT <= 0 || abs(nearT - t) > 0.02) discard;
     }
     float3 rd = RayOf(uv);
     float3 p = Cam.xyz + rd * t;

@@ -694,6 +694,8 @@ public sealed class ClimaxService
         private int[] _bone = [], _link = [], _remap = [], _point = [];
         private float[] _pointOff = [];
         private Vector3[] _dp = [];
+        /// <summary>Flying drops' and strings' drawn size, as a share of landed liquid's.</summary>
+        public static float AirSize = 0.5f;
         // each flying drop's drawn shape (from the drops around it): its centre, and axes for a radius of 1
         private Vector3[] _shapeC = [], _ax1 = [], _ax2 = [], _ax3 = [];
         private bool[] _shaped = [];
@@ -1834,7 +1836,8 @@ public sealed class ClimaxService
                     s.AddCoat(_x[i], r, _wn[i]);
                     continue;
                 }
-                r *= thinOf[i];
+                // (in the air drawn nearer its real size: at the landed size a rope was as thick as a finger)
+                r *= thinOf[i] * AirSize;
                 if(_shaped[i])
                     s.AddEllipsoid(_shapeC[i], _ax1[i] * r, _ax2[i] * r, _ax3[i] * r);
                 else
@@ -1850,8 +1853,8 @@ public sealed class ClimaxService
                 var b = _shaped[j] ? _shapeC[j] : _x[j];
                 float l = Vector3.Distance(a, b);
                 float thin = Math.Clamp(MathF.Sqrt(MathF.Max(_rest[i], 1e-6f) / MathF.Max(l, 1e-6f)), 0.3f, 1f);
-                if(l > size * 0.5f)
-                    s.Add(a, size * thin, b, size * thin);
+                if(l > size * AirSize * 0.5f)
+                    s.Add(a, size * AirSize * thin, b, size * AirSize * thin);
             }
         }
     }
