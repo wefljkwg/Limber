@@ -205,7 +205,7 @@ POut PsBlob(VOut i)
         int2 wh = hi >> 6;
         float3 around = (wide + WideAt(wp + float2(2.5, 0), wh) + WideAt(wp - float2(2.5, 0), wh) + WideAt(wp + float2(0, 2.5), wh) + WideAt(wp - float2(0, 2.5), wh)) / 5;
         float al = dot(around, float3(0.3, 0.5, 0.2));
-        float3 Ea = lerp(float3(al, al, al), around, Up.w) / 0.4 * Cam.w;
+        float3 Ea = lerp(float3(al, al, al), around, Up.w * 0.3) / 0.4 * Cam.w;
         E = lerp(E, Ea, smoothstep(0.006, 0.04, gap));
     }
     float bright = max(E.r, max(E.g, E.b));
