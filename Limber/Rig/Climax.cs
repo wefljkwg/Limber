@@ -2047,7 +2047,7 @@ public sealed class ClimaxService
                 float l = Vector3.Distance(a, b);
                 float thin = Math.Clamp(MathF.Sqrt(MathF.Max(_rest[i], 1e-6f) / MathF.Max(l, 1e-6f)), 0.3f, 1f);
                 if(l > size * AirSize * 0.5f)
-                    s.Add(a, size * AirSize * thin, b, size * AirSize * thin);
+                    s.Add(a, size * AirSize * 0.6f * thin, b, size * AirSize * 0.6f * thin);
             }
         }
     }
