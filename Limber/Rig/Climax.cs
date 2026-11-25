@@ -2031,6 +2031,19 @@ public sealed class ClimaxService
             }
         }
 
+        // A piece of a hanging strand has touched down: it lets go of the strand above, and the piece below lets go of
+        // it (held, the rest stayed stretched from there as a stiff rod).
+        private void LetGo(int i)
+        {
+            _link[i] = -1;
+            for(int o = 0; o < _n; o++)
+                if(_link[o] == i && _hang[o])
+                {
+                    _link[o] = -1;
+                    _hang[o] = false;
+                }
+        }
+
         // Set on the real skin: on one of its points (moving with it from now on), a little way out.
         private void StickToSkin(int i, Body b, int point, float off)
         {
@@ -2038,7 +2051,7 @@ public sealed class ClimaxService
             // (a hanging strand that touches down lets go of the strand above it: it lay there as a taut cord from
             // chin to chest otherwise; the rest of the strand comes down after it and lies along the skin)
             if(_hang[i])
-                _link[i] = -1;
+                LetGo(i);
             _state[i] = Stuck;
             _hang[i] = false;
             _run[i] = 0f;
@@ -2072,7 +2085,7 @@ public sealed class ClimaxService
             var f = BoneFrame(b, bone);
             var inv = Quaternion.Inverse(f.Rotation);
             if(_hang[i])
-                _link[i] = -1;
+                LetGo(i);
             _state[i] = Stuck;
             _hang[i] = false;
             _run[i] = 0f;

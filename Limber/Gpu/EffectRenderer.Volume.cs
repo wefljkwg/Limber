@@ -236,6 +236,7 @@ POut PsBlob(VOut i)
     }
     float3 p = ro + rd * tb;
     if (!film) FieldW(p, g, Par.y);
+    float rb0 = gRbar, sb0 = gSbar;
     float3 n = normalize(-g + rd * -1e-6);
     float3 V = -rd;
     if (dot(n, V) < 0) n = normalize(n - 2 * dot(n, V) * V * 0.5);
@@ -289,8 +290,14 @@ POut PsBlob(VOut i)
     float thick = filmT;
     if (!film)
     {
-        float est = max(max(Field(p + rd * 0.0007, g2), 0) * 2.5, max(Field(p + rd * 0.002, g2), 0) * 2) + 0.0006;
-        thick = min(gap, est) + (landed ? margin + 0.5 * Par.x * gRbar / (1 + gSbar) : 0.001);
+        if (landed)
+            // (from how far it is to the thing it lies on, which is smooth; measured through the balls it showed their grid)
+            thick = min(gap, 1.5 * Par.x * rb0) + margin + 0.5 * Par.x * rb0 / (1 + sb0);
+        else
+        {
+            float est = max(max(Field(p + rd * 0.0007, g2), 0) * 2.5, max(Field(p + rd * 0.002, g2), 0) * 2) + 0.0006;
+            thick = min(gap, est) + 0.001;
+        }
     }
     float alpha = Tint.w < 0.5 ? More2.x * (1 - exp(-thick / More2.y)) : (Tint.w < 1.5 ? smoothstep(0, 0.0022, thick) : smoothstep(0, 0.0007, thick));
     if (film) glint *= alpha;
