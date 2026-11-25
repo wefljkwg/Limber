@@ -381,6 +381,8 @@ Out PsLiquid(float4 pos : SV_Position)
             ((delegate* unmanaged[Stdcall]<nint, uint, uint, nint*, void>)V(c, 77))(c, 5, 1, &psCb);
             ((delegate* unmanaged[Stdcall]<nint, uint, uint, nint*, void>)V(c, 73))(c, 20, 2, srv);
             saved = true;
+            if(LiquidProbeLeft > 0)
+                LiquidProbeDraw(c, ps);
             try
             {
                 nint cb = _lqCb;
@@ -422,6 +424,46 @@ Out PsLiquid(float4 pos : SV_Position)
                 Release(srv[0]);
                 Release(srv[1]);
             }
+        }
+    }
+
+    /// <summary>Research: what the game's own shader reads when it draws her (one line for each shader seen).</summary>
+    public static int LiquidProbeLeft;
+    public static readonly Dictionary<nint, string> LiquidProbeSeen = new();
+
+    private static void LiquidProbeDraw(nint c, nint ps)
+    {
+        LiquidProbeLeft--;
+        lock(LiquidProbeSeen)
+        {
+            if(LiquidProbeSeen.ContainsKey(ps))
+                return;
+            var sb = new System.Text.StringBuilder();
+            nint* views = stackalloc nint[20];
+            ((delegate* unmanaged[Stdcall]<nint, uint, uint, nint*, void>)V(c, 73))(c, 0, 20, views);
+            for(int i = 0; i < 20; i++)
+            {
+                if(views[i] == 0)
+                    continue;
+                nint res = 0;
+                ((delegate* unmanaged[Stdcall]<nint, nint*, void>)V(views[i], 7))(views[i], &res);
+                if(res != 0)
+                {
+                    int dim = 0;
+                    ((delegate* unmanaged[Stdcall]<nint, int*, void>)V(res, 7))(res, &dim);
+                    if(dim == 3)
+                    {
+                        Texture2DDesc td;
+                        ((delegate* unmanaged[Stdcall]<nint, Texture2DDesc*, void>)V(res, 10))(res, &td);
+                        sb.Append($" t{i}:{td.Width}x{td.Height} f{td.Format}{(td.ArraySize > 1 ? " x" + td.ArraySize : "")};");
+                    }
+                    else
+                        sb.Append($" t{i}:dim{dim};");
+                    Release(res);
+                }
+                Release(views[i]);
+            }
+            LiquidProbeSeen[ps] = sb.ToString();
         }
     }
 
