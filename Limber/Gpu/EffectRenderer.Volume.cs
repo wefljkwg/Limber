@@ -274,6 +274,7 @@ POut PsBlob(VOut i)
     o.col = float4(lerp(through, lit, alpha), 1);
     if (Par.z > 0.5 && Par.z < 1.5) o.col = float4(n * 0.5 + 0.5, 1) * bright;
     if (Par.z > 1.5 && Par.z < 2.5) o.col = float4(E, 1);
+    if (Par.z > 2.5 && Par.z < 3.5) o.col = film ? float4(alpha, 0, 0, 1) : float4(0, alpha, landed ? 0 : 1, 1);
     if (Par.z > 9.5) { int k = (int)Par.z - 10; float4 a = k == 0 ? G0.Load(int3(px, 0)) : k == 1 ? G1.Load(int3(px, 0)) : k == 2 ? G2.Load(int3(px, 0)) : k == 3 ? G3.Load(int3(px, 0)) : G4.Load(int3(px, 0)); o.col = float4(a.rgb * max(bright, 0.3), 1); }
     return o;
 }
