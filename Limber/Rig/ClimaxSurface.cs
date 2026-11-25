@@ -38,6 +38,9 @@ public sealed class ClimaxSurface
         public Vector3[] Pos = [], Nrm = [];
         public bool[] Valid = [];
         public int Count;
+        /// <summary>Each point's model (a slot in Files) and mesh, for the research console.</summary>
+        public int[] File = [], Mesh = [];
+        public string[] Files = [];
         internal int[] CellStart = new int[TableSize + 1], CellIdx = [], Hash = [], Fill = new int[TableSize];
     }
 
@@ -497,6 +500,9 @@ public sealed class ClimaxSurface
             frame.Hash = new int[n];
         }
         frame.Count = n;
+        frame.File = rest.SrcFile;
+        frame.Mesh = rest.SrcMesh;
+        frame.Files = rest.Files;
         Parallel.For(0, n, i =>
         {
             var p = Vector3.Zero;

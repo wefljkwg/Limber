@@ -300,6 +300,8 @@ public sealed class ClimaxService
     /// <summary>Research: the collision skin within this far (m) of a place drawn as dots (0: not).</summary>
     public static float ShowSkin;
     public static Vector3 ShowSkinAt;
+    public static int ShowSkinFile = -1, ShowSkinMesh = -1;
+    public string SkinFiles { get; private set; } = "";
 
     public ClimaxService(IObjectTable objects, RigSettings config)
     {
@@ -466,9 +468,14 @@ public sealed class ClimaxService
             // (research: the skin the liquid collides with, as dots, to see it against the body that's drawn)
             if(ShowSkin > 0f)
                 foreach(var b in bodies.Values)
+                    if(b.Skin is { } dbg0)
+                        SkinFiles = string.Join("; ", dbg0.Files.Select((f, fi) => $"{fi} {f}: " + string.Join(",", Enumerable.Range(0, dbg0.Count).Where(i => dbg0.File[i] == fi).GroupBy(i => dbg0.Mesh[i]).Select(g => $"m{g.Key}={g.Count()}"))));
+            if(ShowSkin > 0f)
+                foreach(var b in bodies.Values)
                     if(b.Skin is { } dbg)
                         for(int i = 0; i < dbg.Count; i += 1)
-                            if(dbg.Valid[i] && Vector3.DistanceSquared(dbg.Pos[i], ShowSkinAt) < ShowSkin * ShowSkin)
+                            if(dbg.Valid[i] && Vector3.DistanceSquared(dbg.Pos[i], ShowSkinAt) < ShowSkin * ShowSkin
+                               && (ShowSkinFile < 0 || (i < dbg.File.Length && dbg.File[i] == ShowSkinFile && (ShowSkinMesh < 0 || dbg.Mesh[i] == ShowSkinMesh))))
                                 Add(dbg.Pos[i], 0.0015f, dbg.Pos[i], 0.0015f);
             Status = "";
         }

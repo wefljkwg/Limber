@@ -1876,7 +1876,9 @@ public sealed class Plugin : IDalamudPlugin
                 Limber.Rig.ClimaxService.ShowSkin = a.Length > 1 ? float.Parse(a[1], inv) : 0f;
                 if(a.Length > 4)
                     Limber.Rig.ClimaxService.ShowSkinAt = new(float.Parse(a[2], inv), float.Parse(a[3], inv), float.Parse(a[4], inv));
-                return $"  skin dots within {Limber.Rig.ClimaxService.ShowSkin} m";
+                Limber.Rig.ClimaxService.ShowSkinFile = a.Length > 5 ? int.Parse(a[5]) : -1;
+                Limber.Rig.ClimaxService.ShowSkinMesh = a.Length > 6 ? int.Parse(a[6]) : -1;
+                return $"  skin dots within {Limber.Rig.ClimaxService.ShowSkin} m; files: {_climax.SkinFiles}";
             case "drawnbones":
                 Limber.Rig.ClimaxSurface.UseDrawn = a.Length < 2 || a[1] != "off";
                 return $"  bones as drawn: {Limber.Rig.ClimaxSurface.UseDrawn}";
