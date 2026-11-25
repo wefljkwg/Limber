@@ -26,7 +26,7 @@ public static unsafe partial class EffectRenderer
     public static string LiquidInfo => $"skin layer: {_lqDraws} draws last frame, {_lqDrops} drops, passes seen: {_lqPasses}; {LiquidError}";
     /// <summary>Research: which of the game's passes it draws in (-1: any with one target; else only a target of this format).</summary>
     public static int LiquidFormat = -1;
-    public static float LiquidWhiten = 1f, LiquidKernel = 1f, LiquidRelief = 0.004f, LiquidGlint = 0.5f, LiquidSheen = 0.05f;
+    public static float LiquidWhiten = 1f, LiquidKernel = 1f, LiquidRelief = 0.0022f, LiquidGlint = 0.5f, LiquidSheen = 0.05f;
     public static int LiquidDebug;
 
     [ThreadStatic] private static bool _liquidHit;
