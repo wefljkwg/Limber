@@ -1,4 +1,4 @@
-using System;
+﻿using System;
 using System.Collections.Generic;
 using System.Numerics;
 using System.Runtime.InteropServices;
@@ -253,7 +253,7 @@ Out PsLiquid(float4 pos : SV_Position)
         if(vps == 0 || vp.Width < 1f || vp.Height < 1f)
             return false;
         // (the lit skin made white: what it's multiplied by; a skin's own colour is about this, so its inverse)
-        var tone = new Vector3(0.80f, 0.60f, 0.50f);
+        var tone = new Vector3(0.62f, 0.42f, 0.33f);
         var white = new Vector3(look.Color.X / tone.X, look.Color.Y / tone.Y, look.Color.Z / tone.Z) * (0.92f * LiquidWhiten);
         var k0 = new LqConstants
         {
