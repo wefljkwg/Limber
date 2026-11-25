@@ -1192,6 +1192,8 @@ float4 PsOutline(float4 pos : SV_Position) : SV_Target0
         public string File = "";
         /// <summary>A character the monitors draw live (LiveCharacters): its draws are run again from the camera prop.</summary>
         public bool Live;
+        /// <summary>A character with Climax liquid on it (see EffectRenderer.Liquid).</summary>
+        public bool Liquid;
     }
 
     // Draws of a chosen character that matched none of the model's meshes (for the log: which file, where its indices start).
@@ -1521,6 +1523,41 @@ float4 PsOutline(float4 pos : SV_Position) : SV_Target0
                 }
             }
         }
+        // the characters with liquid on them: their bone tables' views marked too
+        foreach(var (address, index) in LiquidTargets)
+        {
+            var go = ActorSkeleton.GetObject(index);
+            if(go == null || (nint)go != address || go->DrawObject == null)
+                continue;
+            var qcb = (FFXIVClientStructs.FFXIV.Client.Graphics.Scene.CharacterBase*)go->DrawObject;
+            int qslots = SafeMemory.Read<int>((nint)(&qcb->SlotCount), 0);
+            nint qmodels = SafeMemory.ReadPointer((nint)(&qcb->Models));
+            if(qslots <= 0 || qslots > 64 || qmodels == 0)
+                continue;
+            foreach(var (slot, file) in LiveMesh.ModelFiles((nint)qcb))
+            {
+                if(slot >= qslots || !file.EndsWith(".mdl", StringComparison.OrdinalIgnoreCase))
+                    continue;
+                nint model = SafeMemory.ReadPointer(qmodels + slot * 8);
+                if(!SafeMemory.Plausible(model))
+                    continue;
+                nint list = SafeMemory.ReadPointer(model + 0x58);
+                int tables = SafeMemory.Read<int>(model + 0x60, 0);
+                if(!SafeMemory.Plausible(list) || tables <= 0 || tables > 16)
+                    continue;
+                for(int t = 0; t < tables; t++)
+                {
+                    Entry? fresh = null;
+                    foreach(var view in TableViews(list + t * 0xE0))
+                    {
+                        if(map.TryGetValue(view, out var have))
+                            have.Liquid = true;
+                        else
+                            map[view] = fresh ??= new Entry { Fallback = -1, File = file, Liquid = true };
+                    }
+                }
+            }
+        }
         foreach(var view in shared)
             map.Remove(view);
         BuildProps();
@@ -1782,6 +1819,8 @@ float4 PsOutline(float4 pos : SV_Position) : SV_Target0
             return;
         }
         _drawIndexed!.Original(ctx, count, start, baseVertex);
+        if(_liquidHit)
+            LiquidOnDraw(ctx, () => _drawIndexed!.Original(ctx, count, start, baseVertex));
         if(live)
             try
             {
@@ -1832,6 +1871,8 @@ float4 PsOutline(float4 pos : SV_Position) : SV_Target0
         {
         }
         _drawIndexedInstanced!.Original(ctx, count, instances, start, baseVertex, startInstance);
+        if(_liquidHit)
+            LiquidOnDraw(ctx, () => _drawIndexedInstanced!.Original(ctx, count, instances, start, baseVertex, startInstance));
         if(live)
             try
             {
@@ -1941,6 +1982,7 @@ float4 PsOutline(float4 pos : SV_Position) : SV_Target0
         look = -1;
         seeThrough = false;
         live = false;
+        _liquidHit = false;
         var map = _map;
         if((map.Count == 0 && _vbMap.Count == 0) || _maskARtv == 0)
             return false;
@@ -1974,6 +2016,7 @@ float4 PsOutline(float4 pos : SV_Position) : SV_Target0
             return look >= 0;
         }
         live = entry.Live;
+        _liquidHit = entry.Liquid;
         look = entry.Fallback;
         bool matched = false;
         foreach(var (s, c, l) in entry.Ranges)
@@ -2148,7 +2191,7 @@ float4 PsOutline(float4 pos : SV_Position) : SV_Target0
             }
             return;
         }
-        if(targets.Count == 0 && LiveCharacters.Targets.Count == 0 && PropTargets.Count == 0)
+        if(targets.Count == 0 && LiveCharacters.Targets.Count == 0 && PropTargets.Count == 0 && LiquidTargets.Count == 0)
         {
             if(_map.Count > 0)
             {

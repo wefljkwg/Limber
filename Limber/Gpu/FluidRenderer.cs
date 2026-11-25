@@ -942,6 +942,15 @@ float4 PsComposite(FullOut i) : SV_Target0
         if(_failed)
             return;
         int count = climax.Take(ref _take);
+        // (liquid landed on a character is drawn on its skin by the game's own drawing: only the rest here)
+        if(look.Drawer == 2)
+        {
+            int kept = 0;
+            for(int i = 0; i < count; i++)
+                if(_take[i].B.W >= 0f || _take[i].U.Y > 0.9f)
+                    _take[kept++] = _take[i];
+            count = kept;
+        }
         if(count == 0)
             return;
         var c = Context();

@@ -441,6 +441,17 @@ public sealed class ClimaxService
         }
     }
 
+    /// <summary>The adult characters around, when there's liquid landed (for the liquid drawn on their skin).</summary>
+    public List<(nint Address, ushort Index)> Bodies()
+    {
+        var list = new List<(nint, ushort)>();
+        if(Landed > 0)
+            foreach(var h in _here)
+                if(h.Adult)
+                    list.Add((h.Address, h.Index));
+        return list;
+    }
+
     /// <summary>When the picture is finished: everyone's bones as they were drawn (see ClimaxSurface.Capture).</summary>
     public void CaptureDrawn()
     {

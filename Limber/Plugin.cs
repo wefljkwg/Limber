@@ -1159,6 +1159,9 @@ public sealed class Plugin : IDalamudPlugin
             var look = _config.Ik.ClimaxLook ??= new();
             bool liquid = here && _config.PluginEnabled && _climax.Centre != null;
             Limber.Gpu.GameLiquid.Tick(_housing, liquid || (_config.Ik.ClimaxEmitters?.Count ?? 0) > 0);
+            Limber.Gpu.EffectRenderer.LiquidSource = _climax;
+            Limber.Gpu.EffectRenderer.LiquidLook = () => _config.Ik.ClimaxLook;
+            Limber.Gpu.EffectRenderer.LiquidTargets = here && _config.PluginEnabled && look.Drawer == 2 ? _climax.Bodies() : new();
             // (the carriers: the ones picked, else the biggest found, remembered; picked again when the way they're picked changes)
             if(look.GameCarriersPicked != Limber.Gpu.GameLiquid.PickVersion)
             {
@@ -1448,6 +1451,7 @@ public sealed class Plugin : IDalamudPlugin
                 var liquidLook = _config.Ik.ClimaxLook ??= new();
                 Limber.Gpu.GameLiquid.SetLook(liquidLook);
                 _climax.CaptureDrawn();
+                Limber.Gpu.EffectRenderer.LiquidFrame();
                 if(liquidLook.Drawer == 0)
                     Limber.Gpu.GameLiquid.Render(_climax);
                 else
@@ -1895,6 +1899,14 @@ public sealed class Plugin : IDalamudPlugin
                 ce.SetConsistency(int.Parse(a[2]));
                 return $"  {ce.Name}: {Limber.Rig.ClimaxEmitter.Consistencies[ce.Consistency]}";
             }
+            case "layer":
+                // climax layer [format N | whiten X | kernel X | debug N | retry]
+                if(a.Length > 2 && a[1] == "format") Limber.Gpu.EffectRenderer.LiquidFormat = int.Parse(a[2]);
+                if(a.Length > 2 && a[1] == "whiten") Limber.Gpu.EffectRenderer.LiquidWhiten = float.Parse(a[2], inv);
+                if(a.Length > 2 && a[1] == "kernel") Limber.Gpu.EffectRenderer.LiquidKernel = float.Parse(a[2], inv);
+                if(a.Length > 2 && a[1] == "debug") Limber.Gpu.EffectRenderer.LiquidDebug = int.Parse(a[2]);
+                if(a.Length > 1 && a[1] == "retry") Limber.Gpu.EffectRenderer.LiquidRetry();
+                return "  " + Limber.Gpu.EffectRenderer.LiquidInfo;
             case "view":
                 Limber.Gpu.FluidRenderer.DebugView = a.Length > 1 ? int.Parse(a[1]) : 0;
                 return $"  view {Limber.Gpu.FluidRenderer.DebugView}";
@@ -1913,6 +1925,7 @@ public sealed class Plugin : IDalamudPlugin
         return $"  {list.Count} emitter(s): " + string.Join("; ", list.Select(e => $"{e.Name.Replace(' ', '_')} on {(e.Character.Length > 0 ? e.Character + "/" + e.Bone : "the world")} {e.Aim}{(e.Shooting ? " SHOOTING" : "")}"))
             + $"\n  flying {_climax.Flying}, landed {_climax.Landed}; {_climax.Status}\n  {_climax.Debug}"
             + $"\n  drawn: {Limber.Gpu.FluidRenderer.Info}"
+            + $"\n  {Limber.Gpu.EffectRenderer.LiquidInfo}"
             + $"\n  floor: {Limber.Rig.WorldCollision.Problem} casts {Limber.Rig.WorldCollision.CastsLastFrame} last frame"
             + $"\n  game: {Limber.Gpu.GameLiquid.Status} {Limber.Gpu.GameLiquid.LookStatus}"
             + "\n  climax add NAME CHARACTER BONE [TARGET TARGETBONE] | world NAME X Y Z YAW PITCH | set NAME FIELD VALUE | get NAME | look [FIELD VALUE] | fire [NAME] | stop | clear | remove NAME";

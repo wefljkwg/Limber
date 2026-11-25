@@ -1,0 +1,380 @@
+using System;
+using System.Collections.Generic;
+using System.Numerics;
+using System.Runtime.InteropServices;
+using Limber.Rig;
+
+namespace Limber.Gpu;
+
+/// <summary>
+/// The Climax liquid that has landed on a character, drawn as part of the character itself, by the game's own drawing:
+/// right after the game draws one of the character's meshes into its picture (the lit, coloured pass, before fog, depth
+/// of field, bloom, tone mapping and anti-aliasing), the same draw is made once more with a pixel shader of Limber's that
+/// finds, for each pixel of the mesh, where on the body it is (from the pixel's own depth) and how much liquid lies
+/// there (the landed drops, looked up through a grid), and whitens what the game just drew there. So the liquid is on
+/// the real surface, pixel for pixel, lit and shadowed by the game's own light (it multiplies the lit skin), hidden by
+/// whatever hides the skin, and goes through everything the game does to its picture afterwards.
+/// </summary>
+public static unsafe partial class EffectRenderer
+{
+    /// <summary>The characters with liquid on them (framework thread writes).</summary>
+    public static volatile List<(nint Address, ushort Index)> LiquidTargets = new();
+    public static ClimaxService? LiquidSource;
+    public static Func<ClimaxLook?> LiquidLook = () => null;
+    public static string LiquidError = "";
+    /// <summary>For the research console.</summary>
+    public static string LiquidInfo => $"skin layer: {_lqDraws} draws last frame, {_lqDrops} drops, passes seen: {_lqPasses}; {LiquidError}";
+    /// <summary>Research: which of the game's passes it draws in (-1: any with one target; else only a target of this format).</summary>
+    public static int LiquidFormat = -1;
+    public static float LiquidWhiten = 1f, LiquidKernel = 1f;
+    public static int LiquidDebug;
+
+    [ThreadStatic] private static bool _liquidHit;
+    private static nint _lqPs, _lqCb, _lqBlend, _lqDepth, _lqDrops_, _lqDropsSrv, _lqCells, _lqCellsSrv;
+    private static int _lqDropCap;
+    private static bool _lqFailed;
+    private static int _lqFrame = -1, _lqDraws, _lqDrawsNow, _lqDrops;
+    private static string _lqPasses = "";
+    private static readonly Dictionary<string, int> _lqPassCount = new();
+    private static ClimaxService.Piece[] _lqTake = new ClimaxService.Piece[1024];
+    private static Vector4[] _lqSorted = new Vector4[1024];
+    private static uint[] _lqTable = new uint[LqTable];
+    private const int LqTable = 16384;
+    private const float LqCell = 0.012f;
+
+    [StructLayout(LayoutKind.Sequential)]
+    private struct LqConstants
+    {
+        public Matrix4x4 InvViewProj;
+        public Vector4 View;     // viewport x, y, 1/w, 1/h
+        public Vector4 Grid;     // cell size, table size, kernel scale, debug
+        public Vector4 Whiten;   // what the lit skin is multiplied by where the liquid is full (rgb), 0
+        public Vector4 Look;     // finish (0 translucent, 1 opaque, 2 solid), a lone drop's weight, 0, 0
+    }
+
+    private const string LqHlsl = @"
+cbuffer L : register(b5)
+{
+    row_major float4x4 IVP;
+    float4 View; float4 Grid; float4 Whiten; float4 Look;
+};
+StructuredBuffer<float4> Drops : register(t20);
+StructuredBuffer<uint> Cells : register(t21);
+
+uint HashOf(int3 c)
+{
+    return (((uint)(c.x * 73856093)) ^ ((uint)(c.y * 19349663)) ^ ((uint)(c.z * 83492791))) % (uint)Grid.y;
+}
+
+struct Out { float4 add : SV_Target0; float4 mul : SV_Target1; };
+
+Out PsLiquid(float4 pos : SV_Position)
+{
+    float2 uv = (pos.xy - View.xy) * View.zw;
+    float4 w = mul(float4(uv.x * 2 - 1, 1 - uv.y * 2, pos.z, 1), IVP);
+    float3 p = w.xyz / w.w;
+    int3 c0 = (int3)floor(p / Grid.x);
+    float sum = 0;
+    [loop] for (int dz = -1; dz <= 1; dz++)
+    [loop] for (int dy = -1; dy <= 1; dy++)
+    [loop] for (int dx = -1; dx <= 1; dx++)
+    {
+        uint e = Cells[HashOf(c0 + int3(dx, dy, dz))];
+        uint start = e >> 8, n = min(e & 255, 24);
+        [loop] for (uint k = 0; k < n; k++)
+        {
+            float4 d = Drops[start + k];
+            float3 v = p - d.xyz; float R = min(d.w * Grid.z, Grid.x);
+            float q = 1 - dot(v, v) / (R * R);
+            if (q > 0) sum += q * q * q;
+        }
+    }
+    if (sum < 0.02) discard;
+    // (as the picture-drawn look: white where it has gathered, a milky film where it's thin)
+    float lo = Look.x < 0.5 ? 0.9 : (Look.x < 1.5 ? 0.5 : 0.25), hi = Look.x < 0.5 ? 2.6 : (Look.x < 1.5 ? 1.5 : 0.45);
+    float film = (Look.x < 0.5 ? 0.3 : (Look.x < 1.5 ? 0.5 : 0)) * smoothstep(0.1, 0.6, sum);
+    float cover = max(smoothstep(lo, hi, sum), film);
+    Out o;
+    o.add = float4(0, 0, 0, 0);
+    o.mul = float4(lerp(float3(1, 1, 1), Whiten.rgb, cover), 1);
+    if (Grid.w > 0.5) { o.add = float4(cover, 0, cover, 0); o.mul = float4(0, 0, 0, 1); }
+    return o;
+}
+";
+
+    private static void LiquidSetup()
+    {
+        var device = Device();
+        _lqPs = Compile("PsLiquid", "ps_5_0", LqHlsl);
+        nint o = 0;
+        var cb = new BufferDesc { ByteWidth = (uint)((sizeof(LqConstants) + 15) / 16 * 16), Usage = 2, BindFlags = 4, CpuAccessFlags = 0x10000 };
+        _lqCb = Check(((delegate* unmanaged[Stdcall]<nint, BufferDesc*, void*, nint*, int>)V(device, 3))(device, &cb, null, &o), o, "liquid constants");
+        // result = add + what's there * mul (two colours out of the shader)
+        uint* bd = stackalloc uint[66];
+        for(int i = 0; i < 66; i++)
+            bd[i] = 0;
+        for(int rt = 0; rt < 8; rt++)
+        {
+            uint* t = bd + 2 + rt * 8;
+            t[0] = rt == 0 ? 1u : 0u; // blend on
+            t[1] = 2;  // src: one
+            t[2] = 16; // dest: second colour
+            t[3] = 1;  // add
+            t[4] = 1;  // alpha src: zero
+            t[5] = 2;  // alpha dest: one
+            t[6] = 1;
+            t[7] = 0x0F;
+        }
+        o = 0;
+        _lqBlend = Check(((delegate* unmanaged[Stdcall]<nint, uint*, nint*, int>)V(device, 20))(device, bd, &o), o, "liquid blend");
+        // only where this very mesh is what's drawn (the same depth), nothing written
+        uint* dd = stackalloc uint[13];
+        dd[0] = 1; dd[1] = 0; dd[2] = 3; dd[3] = 0; dd[4] = 0;
+        dd[5] = 1; dd[6] = 1; dd[7] = 1; dd[8] = 8;
+        dd[9] = 1; dd[10] = 1; dd[11] = 1; dd[12] = 8;
+        o = 0;
+        _lqDepth = Check(((delegate* unmanaged[Stdcall]<nint, uint*, nint*, int>)V(device, 21))(device, dd, &o), o, "liquid depth");
+        var cd = new BufferDesc { ByteWidth = LqTable * 4, Usage = 2, BindFlags = 8, CpuAccessFlags = 0x10000, MiscFlags = 0x40, StructureByteStride = 4 };
+        o = 0;
+        _lqCells = Check(((delegate* unmanaged[Stdcall]<nint, BufferDesc*, void*, nint*, int>)V(device, 3))(device, &cd, null, &o), o, "liquid cells");
+        var sv = new BufferSrvDesc { Format = 0, ViewDimension = 1, FirstElement = 0, NumElements = LqTable };
+        o = 0;
+        _lqCellsSrv = Check(((delegate* unmanaged[Stdcall]<nint, nint, BufferSrvDesc*, nint*, int>)V(device, 7))(device, _lqCells, &sv, &o), o, "liquid cells view");
+    }
+
+    private static void LiquidEnsureDrops(int count)
+    {
+        if(count <= _lqDropCap)
+            return;
+        Release(_lqDropsSrv);
+        Release(_lqDrops_);
+        _lqDrops_ = _lqDropsSrv = 0;
+        int cap = Math.Max(1024, (int)BitOperations.RoundUpToPowerOf2((uint)count));
+        var device = Device();
+        var d = new BufferDesc { ByteWidth = (uint)(cap * 16), Usage = 2, BindFlags = 8, CpuAccessFlags = 0x10000, MiscFlags = 0x40, StructureByteStride = 16 };
+        nint o = 0;
+        _lqDrops_ = Check(((delegate* unmanaged[Stdcall]<nint, BufferDesc*, void*, nint*, int>)V(device, 3))(device, &d, null, &o), o, "liquid drops");
+        var sv = new BufferSrvDesc { Format = 0, ViewDimension = 1, FirstElement = 0, NumElements = (uint)cap };
+        o = 0;
+        _lqDropsSrv = Check(((delegate* unmanaged[Stdcall]<nint, nint, BufferSrvDesc*, nint*, int>)V(device, 7))(device, _lqDrops_, &sv, &o), o, "liquid drops view");
+        _lqDropCap = cap;
+    }
+
+    private static uint LqHash(int x, int y, int z) => (((uint)(x * 73856093)) ^ ((uint)(y * 19349663)) ^ ((uint)(z * 83492791))) % LqTable;
+
+    /// <summary>When the picture is finished: the next frame starts.</summary>
+    public static void LiquidFrame()
+    {
+        _lqFrame++;
+        _lqDraws = _lqDrawsNow;
+        _lqDrawsNow = 0;
+        if((_lqFrame & 63) == 0)
+        {
+            lock(_lqPassCount)
+            {
+                _lqPasses = string.Join(", ", System.Linq.Enumerable.Select(_lqPassCount, kv => $"{kv.Key} x{kv.Value}"));
+                _lqPassCount.Clear();
+            }
+        }
+    }
+
+    private static int _lqPrepared = -2;
+    private static bool _lqReady;
+
+    // Once a frame, at the first of its draws: the landed drops sorted into the grid and sent to the graphics card.
+    private static bool LiquidPrepare(nint c)
+    {
+        if(_lqPrepared == _lqFrame)
+            return _lqReady;
+        _lqPrepared = _lqFrame;
+        _lqReady = false;
+        var source = LiquidSource;
+        var look = LiquidLook();
+        if(source == null || look == null)
+            return false;
+        if(_lqPs == 0)
+            LiquidSetup();
+        int count = source.Take(ref _lqTake);
+        // the landed ones
+        int n = 0;
+        if(_lqSorted.Length < count)
+            _lqSorted = new Vector4[Math.Max(count, _lqSorted.Length * 2)];
+        var cellOf = new uint[count];
+        var counts = new int[LqTable];
+        var where = new int[count];
+        float spread = MathF.Max(look.CoatSpread, 0.2f) * 0.62f;
+        for(int i = 0; i < count; i++)
+        {
+            ref var pc = ref _lqTake[i];
+            if(pc.B.W >= 0f)
+                continue;
+            var p = new Vector3(pc.A.X, pc.A.Y, pc.A.Z);
+            uint h = LqHash((int)MathF.Floor(p.X / LqCell), (int)MathF.Floor(p.Y / LqCell), (int)MathF.Floor(p.Z / LqCell));
+            where[n] = i;
+            cellOf[n] = h;
+            counts[h]++;
+            n++;
+        }
+        _lqDrops = n;
+        if(n == 0)
+            return false;
+        var start = new int[LqTable];
+        int at = 0;
+        for(int h = 0; h < LqTable; h++)
+        {
+            start[h] = at;
+            _lqTable[h] = (uint)(at << 8) | (uint)Math.Min(counts[h], 255);
+            at += counts[h];
+        }
+        for(int k = 0; k < n; k++)
+        {
+            ref var pc = ref _lqTake[where[k]];
+            _lqSorted[start[cellOf[k]]++] = new Vector4(pc.A.X, pc.A.Y, pc.A.Z, MathF.Abs(pc.A.W) * spread);
+        }
+        LiquidEnsureDrops(n);
+        Mapped m;
+        if(((delegate* unmanaged[Stdcall]<nint, nint, uint, uint, uint, Mapped*, int>)V(c, 14))(c, _lqDrops_, 0, 4, 0, &m) < 0)
+            return false;
+        fixed(Vector4* src = _lqSorted)
+            Buffer.MemoryCopy(src, m.Data, (long)_lqDropCap * 16, (long)n * 16);
+        ((delegate* unmanaged[Stdcall]<nint, nint, uint, void>)V(c, 15))(c, _lqDrops_, 0);
+        if(((delegate* unmanaged[Stdcall]<nint, nint, uint, uint, uint, Mapped*, int>)V(c, 14))(c, _lqCells, 0, 4, 0, &m) < 0)
+            return false;
+        fixed(uint* src = _lqTable)
+            Buffer.MemoryCopy(src, m.Data, LqTable * 4, LqTable * 4);
+        ((delegate* unmanaged[Stdcall]<nint, nint, uint, void>)V(c, 15))(c, _lqCells, 0);
+
+        var control = FFXIVClientStructs.FFXIV.Client.Game.Control.Control.Instance();
+        if(control == null || !Matrix4x4.Invert(control->ViewProjectionMatrix, out var ivp))
+            return false;
+        Viewport vp;
+        uint vps = 1;
+        ((delegate* unmanaged[Stdcall]<nint, uint*, Viewport*, void>)V(c, 95))(c, &vps, &vp);
+        if(vps == 0 || vp.Width < 1f || vp.Height < 1f)
+            return false;
+        // (the lit skin made white: what it's multiplied by; a skin's own colour is about this, so its inverse)
+        var tone = new Vector3(0.80f, 0.60f, 0.50f);
+        var white = new Vector3(look.Color.X / tone.X, look.Color.Y / tone.Y, look.Color.Z / tone.Z) * (0.92f * LiquidWhiten);
+        var k0 = new LqConstants
+        {
+            InvViewProj = ivp,
+            View = new Vector4(vp.X, vp.Y, 1f / vp.Width, 1f / vp.Height),
+            Grid = new Vector4(LqCell, LqTable, LiquidKernel, LiquidDebug),
+            Whiten = new Vector4(white, 0),
+            Look = new Vector4(Math.Clamp(look.Finish, 0, 2), 0, 0, 0),
+        };
+        if(((delegate* unmanaged[Stdcall]<nint, nint, uint, uint, uint, Mapped*, int>)V(c, 14))(c, _lqCb, 0, 4, 0, &m) < 0)
+            return false;
+        *(LqConstants*)m.Data = k0;
+        ((delegate* unmanaged[Stdcall]<nint, nint, uint, void>)V(c, 15))(c, _lqCb, 0);
+        _lqReady = true;
+        return true;
+    }
+
+    // After the game's own draw of one of the character's meshes: once more, with the liquid.
+    private static void LiquidOnDraw(nint c, Action draw)
+    {
+        if(_lqFailed || _mainDepth == 0)
+            return;
+        nint* rtvs = stackalloc nint[8];
+        nint dsv = 0;
+        ((delegate* unmanaged[Stdcall]<nint, uint, nint*, nint*, void>)V(c, 89))(c, 8, rtvs, &dsv);
+        nint blend = 0, depth = 0, ps = 0, psCb = 0;
+        nint* srv = stackalloc nint[2];
+        srv[0] = srv[1] = 0;
+        bool saved = false;
+        try
+        {
+            bool main = false;
+            if(dsv != 0)
+            {
+                nint res = 0;
+                ((delegate* unmanaged[Stdcall]<nint, nint*, void>)V(dsv, 7))(dsv, &res);
+                main = res != 0 && res == _mainDepth;
+                Release(res);
+            }
+            int targets = 0;
+            for(int i = 0; i < 8; i++)
+                if(rtvs[i] != 0)
+                    targets++;
+            if(!main || targets == 0)
+                return;
+            uint format = 0;
+            {
+                nint res = 0;
+                ((delegate* unmanaged[Stdcall]<nint, nint*, void>)V(rtvs[0], 7))(rtvs[0], &res);
+                if(res != 0)
+                {
+                    Texture2DDesc td;
+                    ((delegate* unmanaged[Stdcall]<nint, Texture2DDesc*, void>)V(res, 10))(res, &td);
+                    format = td.Format;
+                    Release(res);
+                }
+            }
+            lock(_lqPassCount)
+            {
+                string key = $"{targets} target(s) format {format}";
+                _lqPassCount[key] = _lqPassCount.GetValueOrDefault(key) + 1;
+            }
+            if(targets != 1 || (LiquidFormat >= 0 && format != LiquidFormat))
+                return;
+            if(!LiquidPrepare(c))
+                return;
+            float* factor = stackalloc float[4];
+            uint sampleMask = 0, stencilRef = 0, classes = 0;
+            ((delegate* unmanaged[Stdcall]<nint, nint*, float*, uint*, void>)V(c, 91))(c, &blend, factor, &sampleMask);
+            ((delegate* unmanaged[Stdcall]<nint, nint*, uint*, void>)V(c, 92))(c, &depth, &stencilRef);
+            ((delegate* unmanaged[Stdcall]<nint, nint*, nint*, uint*, void>)V(c, 74))(c, &ps, null, &classes);
+            ((delegate* unmanaged[Stdcall]<nint, uint, uint, nint*, void>)V(c, 77))(c, 5, 1, &psCb);
+            ((delegate* unmanaged[Stdcall]<nint, uint, uint, nint*, void>)V(c, 73))(c, 20, 2, srv);
+            saved = true;
+            try
+            {
+                nint cb = _lqCb;
+                ((delegate* unmanaged[Stdcall]<nint, uint, uint, nint*, void>)V(c, 16))(c, 5, 1, &cb);
+                nint* mine = stackalloc nint[2] { _lqDropsSrv, _lqCellsSrv };
+                ((delegate* unmanaged[Stdcall]<nint, uint, uint, nint*, void>)V(c, 8))(c, 20, 2, mine);
+                float* none = stackalloc float[4];
+                ((delegate* unmanaged[Stdcall]<nint, nint, float*, uint, void>)V(c, 35))(c, _lqBlend, none, 0xFFFFFFFF);
+                ((delegate* unmanaged[Stdcall]<nint, nint, uint, void>)V(c, 36))(c, _lqDepth, stencilRef);
+                ((delegate* unmanaged[Stdcall]<nint, nint, nint*, uint, void>)V(c, 9))(c, _lqPs, null, 0);
+                draw();
+                _lqDrawsNow++;
+            }
+            finally
+            {
+                ((delegate* unmanaged[Stdcall]<nint, nint, float*, uint, void>)V(c, 35))(c, blend, factor, sampleMask);
+                ((delegate* unmanaged[Stdcall]<nint, nint, uint, void>)V(c, 36))(c, depth, stencilRef);
+                ((delegate* unmanaged[Stdcall]<nint, nint, nint*, uint, void>)V(c, 9))(c, ps, null, 0);
+                ((delegate* unmanaged[Stdcall]<nint, uint, uint, nint*, void>)V(c, 16))(c, 5, 1, &psCb);
+                ((delegate* unmanaged[Stdcall]<nint, uint, uint, nint*, void>)V(c, 8))(c, 20, 2, srv);
+            }
+        }
+        catch(Exception e)
+        {
+            _lqFailed = true;
+            LiquidError = e.Message;
+        }
+        finally
+        {
+            for(int i = 0; i < 8; i++)
+                Release(rtvs[i]);
+            Release(dsv);
+            if(saved)
+            {
+                Release(blend);
+                Release(depth);
+                Release(ps);
+                Release(psCb);
+                Release(srv[0]);
+                Release(srv[1]);
+            }
+        }
+    }
+
+    public static void LiquidRetry()
+    {
+        _lqFailed = false;
+        LiquidError = "";
+    }
+}
