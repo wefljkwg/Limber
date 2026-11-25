@@ -29,7 +29,7 @@ public static unsafe partial class EffectRenderer
     public static float LiquidWhiten = 1f, LiquidKernel = 1f, LiquidRelief = 0.0022f, LiquidGlint = 0.5f, LiquidSheen = 0.05f;
     public static int LiquidDebug;
     /// <summary>The game's own light on the liquid's own colour (its strength; 0: the old way, the lit skin made white).</summary>
-    public static float LiquidLit = 1f, LiquidKeepShine = 0.5f;
+    public static float LiquidLit = 0f, LiquidKeepShine = 0.5f;
 
     [ThreadStatic] private static bool _liquidHit;
     private static nint _lqPs, _lqCb, _lqBlend, _lqDepth, _lqDrops_, _lqDropsSrv, _lqCells, _lqCellsSrv;
