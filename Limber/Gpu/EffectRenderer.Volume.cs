@@ -240,7 +240,7 @@ POut PsBlob(VOut i)
     if (dot(n, V) < 0) n = normalize(n - 2 * dot(n, V) * V * 0.5);
     if (film) { float3 nl = n - nS * dot(n, nS); n = normalize(nS + nl * 0.6); }
     // (translucent, lying on something: a smooth sheet, most of its little humps levelled in the shading)
-    else if (landed && Tint.w < 0.5 && sd < 1e8) n = normalize(lerp(n, nS, More2.w > 0.99 ? 0 : 0.55));
+    else if (landed && Tint.w < 0.5 && sd < 1e8) n = normalize(lerp(n, nS, More2.w > 0.99 ? 0 : 0.8));
     float4 clip = mul(float4(p, 1), VP);
     POut o;
     o.depth = film ? zs : clip.z / clip.w;
@@ -282,7 +282,7 @@ POut PsBlob(VOut i)
     float shade = lerp(1, lerp(0.78, 1.0, pow(ndv, 0.7)) * lerp(0.84, 1.04, wrap), LightDir.w);
     // (translucent: a soft sheen, not a hard wet glint)
     float soft = Tint.w < 0.5 ? More2.w : 1;
-    float glint = pow(ndh, Shine.y * lerp(0.3, 1, soft)) * Shine.x * soft + pow(ndh, 14) * More.w + pow(1 - ndv, 4) * Shine.z;
+    float glint = pow(ndh, Shine.y * lerp(0.3, 1, soft)) * Shine.x * soft + pow(ndh, 14) * More.w + pow(1 - ndv, 4) * Shine.z * (landed && Tint.w < 0.5 ? 0 : 1);
     // how much liquid is behind this spot of its surface: down to the thing it lies on, or through itself
     float3 g2;
     float thick = filmT;
