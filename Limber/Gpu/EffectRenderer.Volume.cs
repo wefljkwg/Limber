@@ -276,6 +276,9 @@ POut PsBlob(VOut i)
             _volDsv = dsv;
             ((delegate* unmanaged[Stdcall]<nint, uint>)V(dsv, 1))(dsv);
         }
+        if(_volPendingFrame != _lqFrame)
+            _volHits = 0;
+        _volHits++;
         _volPendingFrame = _lqFrame;
     }
 
@@ -311,6 +314,56 @@ POut PsBlob(VOut i)
     }
 
     [ThreadStatic] private static bool _volInside;
+    /// <summary>Which of the game's turnings-away from her picture the liquid is drawn at (research).</summary>
+    public static int VolLeaveAt;
+    public static int VolProbe;
+    public static string VolLeaves = "";
+    private static int _volLeaveFrame = -2, _volLeaveCount, _volHits;
+    private static bool _volOn;
+    private static System.Text.StringBuilder? _volLog;
+
+    // The game sets what it draws into. While the liquid's picture is the one it has: note each time it turns away.
+    private static void VolTargets(nint c, nint next)
+    {
+        if(_volLeaveFrame != _lqFrame)
+        {
+            _volLeaveFrame = _lqFrame;
+            _volLeaveCount = 0;
+            _volOn = true; // (it was the one bound when she was drawn)
+            if(VolProbe > 0)
+            {
+                if(_volLog != null)
+                    VolLeaves = _volLog.ToString();
+                VolProbe--;
+                _volLog = VolProbe > 0 ? new System.Text.StringBuilder() : null;
+            }
+        }
+        bool ours = next == _volRtv;
+        if(_volOn && !ours)
+        {
+            if(_volLog != null)
+            {
+                uint f = 0, w = 0;
+                if(next != 0)
+                {
+                    nint res = 0;
+                    ((delegate* unmanaged[Stdcall]<nint, nint*, void>)V(next, 7))(next, &res);
+                    if(res != 0)
+                    {
+                        Texture2DDesc td;
+                        ((delegate* unmanaged[Stdcall]<nint, Texture2DDesc*, void>)V(res, 10))(res, &td);
+                        f = td.Format; w = td.Width;
+                        Release(res);
+                    }
+                }
+                _volLog.Append($" leave {_volLeaveCount} after {_volHits} of her draws -> format {f} width {w};");
+            }
+            if(_volLeaveCount == VolLeaveAt && _volDoneFrame != _lqFrame)
+                VolLeaving(c);
+            _volLeaveCount++;
+        }
+        _volOn = ours;
+    }
 
     private static void VolLeaving(nint c)
     {

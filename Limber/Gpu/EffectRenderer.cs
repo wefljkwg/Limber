@@ -1756,8 +1756,8 @@ float4 PsOutline(float4 pos : SV_Position) : SV_Target0
         System.Threading.Interlocked.Increment(ref _inDetour);
         try
         {
-            if(_volPendingFrame == _lqFrame && _volDoneFrame != _lqFrame && !_volInside && (count == 0 || rtvs == null || rtvs[0] != _volRtv))
-                VolLeaving(ctx);
+            if(_volPendingFrame == _lqFrame && !_volInside)
+                VolTargets(ctx, count == 0 || rtvs == null ? 0 : rtvs[0]);
             _setTargets!.Original(ctx, count, rtvs, dsv);
         }
         finally
@@ -1772,8 +1772,8 @@ float4 PsOutline(float4 pos : SV_Position) : SV_Target0
         try
         {
             // (count 0xFFFFFFFF: the targets are kept as they are)
-            if(_volPendingFrame == _lqFrame && _volDoneFrame != _lqFrame && !_volInside && count != 0xFFFFFFFF && (count == 0 || rtvs == null || rtvs[0] != _volRtv))
-                VolLeaving(ctx);
+            if(_volPendingFrame == _lqFrame && !_volInside && count != 0xFFFFFFFF)
+                VolTargets(ctx, count == 0 || rtvs == null ? 0 : rtvs[0]);
             _setTargetsUav!.Original(ctx, count, rtvs, dsv, uavStart, uavCount, uavs, counts);
         }
         finally
