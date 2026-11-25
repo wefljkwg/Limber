@@ -1499,14 +1499,14 @@ public sealed class ClimaxService
                     _x[i] = _p[i];
                     if(!touching)
                     {
-                        if(e.Floor && _hasGround && _x[i].Y < _ground + r * 1.5f)
+                        if(e.Floor && FloorAt(_x[i], e.FloorOffset, out float floorY, out var floorN) && _x[i].Y < floorY + r * 1.5f)
                         {
-                            _x[i] = new Vector3(_x[i].X, _ground + r * 0.5f, _x[i].Z);
+                            _x[i] = new Vector3(_x[i].X, floorY + r * 0.5f, _x[i].Z);
                             // (the floor holds whatever lands on it gently)
                             if(_v[i].Length() < 3f)
                             {
                                 _state[i] = Puddle;
-                                _wn[i] = Vector3.UnitY;
+                                _wn[i] = floorN;
                                 _landedAge[i] = 0f;
                                 _v[i] = Vector3.Zero;
                             }
@@ -1544,7 +1544,7 @@ public sealed class ClimaxService
                 _age[i] += dt;
                 if(_state[i] == Air)
                 {
-                    if(_age[i] > 20f || (_hasGround && _x[i].Y < _ground - 3f) || (_hasAt && Vector3.DistanceSquared(_x[i], _at) > 900f))
+                    if(_age[i] > 20f || (_hasGround && _x[i].Y < _ground - 30f) || (_hasAt && Vector3.DistanceSquared(_x[i], _at) > 900f))
                         _state[i] = Free;
                     else
                         FlyingCount++;
@@ -1754,6 +1754,50 @@ public sealed class ClimaxService
                 _clearOfSelf[i] = true;
             _p[i] = q;
             return hit != null;
+        }
+
+        // The floor under a place: the game's own (its world collision: the ground, stairs, floors above and below, beds,
+        // tables and other furniture), looked up once per small square and kept a while; where that can't be had (not
+        // found yet, no checks left this frame), the height the character stands at, as before. That alone was the
+        // floor everywhere: liquid stopped in mid air beside a bed or over a step down, and sank into anything higher.
+        private readonly Dictionary<(int, int, int), (float Y, Vector3 N, bool Found, long At)> _floor = new();
+        public static bool WorldFloor = true;
+        public static int FloorCasts, FloorHits;
+
+        private bool FloorAt(Vector3 p, float offset, out float y, out Vector3 n)
+        {
+            n = Vector3.UnitY;
+            y = _ground;
+            if(WorldFloor && MathUtil.IsFinite(p))
+            {
+                const float Cell = 0.06f, Band = 0.4f, Lift = 0.3f;
+                var key = ((int)MathF.Floor(p.X / Cell), (int)MathF.Floor(p.Z / Cell), (int)MathF.Floor(p.Y / Band));
+                long now = Environment.TickCount64;
+                bool known = _floor.TryGetValue(key, out var f) && now - f.At < 4000;
+                if(!known && WorldCollision.Ready() && WorldCollision.CastsLeft > 4)
+                {
+                    // (from the middle of the square, a little above the drop, down a long way)
+                    var from = new Vector3((key.Item1 + 0.5f) * Cell, p.Y + Lift, (key.Item2 + 0.5f) * Cell);
+                    bool found = WorldCollision.Ray(from, -Vector3.UnitY, 6f, out var hit) && hit.Distance > 1e-4f;
+                    FloorCasts++;
+                    if(found)
+                        FloorHits++;
+                    f = (from.Y - hit.Distance, found && hit.Normal.Y > 0.2f ? hit.Normal : Vector3.UnitY, found, now);
+                    if(_floor.Count > 20000)
+                        _floor.Clear();
+                    _floor[key] = f;
+                    known = true;
+                }
+                if(known)
+                {
+                    if(!f.Found)
+                        return false; // (nothing under it: it falls on)
+                    y = f.Y + offset;
+                    n = f.N;
+                    return true;
+                }
+            }
+            return _hasGround;
         }
 
         // A goopy drip: a new drop hanging from this one on a string, stretching under its own weight until the string snaps
