@@ -520,6 +520,7 @@ float4 PsComposite(FullOut i) : SV_Target0
             float sN = SceneDistance(uv + gT / gl * reach * Screen.zw);
             if (abs(sN - t) > 0.03) discard;
         }
+    }
     float3 rd = RayOf(uv);
     float3 p = Cam.xyz + rd * t;
     float tl = LiquidDepth.Load(int3(px - int2(1, 0), 0)), tr = LiquidDepth.Load(int3(px + int2(1, 0), 0));
