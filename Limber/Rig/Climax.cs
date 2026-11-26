@@ -567,7 +567,7 @@ public sealed class ClimaxService
     /// <summary>How long a hanging strand lasts before it has thinned away, seconds.</summary>
     public static float HangLife = 7f;
     /// <summary>How much thicker a hanging strand is where it leaves (a tongue of liquid tapering to a thread).</summary>
-    public static float HangRoot = 3.2f, HangBead = 1.8f, HangFatMost = 3.2f;
+    public static float HangRoot = 3.2f, SubStep = 0.005f, HangBead = 1.8f, HangFatMost = 3.2f;
     public static bool DripOffParts;
     /// <summary>Liquid gathered on skin flows: from how many drops at a place, fully at how many, how fast (m/s), how much outward.</summary>
     public static float FlowFrom = 3.5f, FlowFull = 9f, FlowSpeed = 0.03f, FlowSpread = 0.5f;
@@ -582,11 +582,11 @@ public sealed class ClimaxService
     /// <summary>Liquid lying on skin (or the floor): which way is out from it in U (zero if not known).</summary>
     /// <param name="key">Which point of whose skin it's set on (0: none): drops on the same point are drawn as one,
     /// and stay the same ones as she moves.</param>
-    private void AddCoat(Vector3 at, float r, Vector3 normal, float key = 0f, float bead = 0f)
+    private void AddCoat(Vector3 at, float r, Vector3 normal, float key = 0f, float bead = 0f, float sub = 0f)
     {
         if(_buildCount >= _build.Length)
             Array.Resize(ref _build, _build.Length * 2);
-        _build[_buildCount++] = new Piece { A = new Vector4(at, r), B = new Vector4(at, -r), U = new Vector4(normal, 0f), V = new Vector4(key, bead, 0f, 0f) };
+        _build[_buildCount++] = new Piece { A = new Vector4(at, r), B = new Vector4(at, -r), U = new Vector4(normal, 0f), V = new Vector4(key, bead, sub, 0f) };
     }
 
     private void AddEllipsoid(Vector3 centre, Vector3 ax1, Vector3 ax2, Vector3 ax3)
@@ -2211,7 +2211,23 @@ public sealed class ClimaxService
                     continue;
                 if(landed)
                 {
-                    s.AddCoat(_x[i], r, _wn[i], _state[i] == Stuck && _point[i] >= 0 ? _point[i] + 1 + (int)((_body[i] >> 4) & 0x3F) * 131072 : 0f, _size[i] > 1.2f ? 1f : 0f);
+                    // (and where beside its point it lies, in steps of a few millimetres: the skin's points are a
+                    // centimetre and more apart, and all a point's drops drawn as one made a rope a row of beads)
+                    float sub = 0f;
+                    if(_state[i] == Stuck && _point[i] >= 0)
+                    {
+                        var sn = _wn[i];
+                        var t1 = Vector3.Cross(sn, MathF.Abs(sn.Y) < 0.9f ? Vector3.UnitY : Vector3.UnitX);
+                        if(t1.LengthSquared() > 1e-8f)
+                        {
+                            t1 = Vector3.Normalize(t1);
+                            var t2 = Vector3.Cross(sn, t1);
+                            int qa = Math.Clamp((int)MathF.Floor(Vector3.Dot(_local[i], t1) / SubStep) + 4, 0, 7);
+                            int qb = Math.Clamp((int)MathF.Floor(Vector3.Dot(_local[i], t2) / SubStep) + 4, 0, 7);
+                            sub = qa * 8 + qb + 1;
+                        }
+                    }
+                    s.AddCoat(_x[i], r, _wn[i], _state[i] == Stuck && _point[i] >= 0 ? _point[i] + 1 + (int)((_body[i] >> 4) & 0x3F) * 131072 : 0f, _size[i] > 1.2f ? 1f : 0f, sub);
                     continue;
                 }
                 // (in the air drawn nearer its real size: at the landed size a rope was as thick as a finger)

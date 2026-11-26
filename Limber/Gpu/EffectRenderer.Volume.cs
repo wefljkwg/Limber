@@ -840,6 +840,9 @@ GOut PsDecal(VOut i)
                 if(n >= _volBead.Length)
                     Array.Resize(ref _volBead, Math.Max(_volBead.Length * 2, n + 1));
                 _volBead[n] = pc.V.Y;
+                if(n >= _volSub.Length)
+                    Array.Resize(ref _volSub, Math.Max(_volSub.Length * 2, n + 1));
+                _volSub[n] = (int)pc.V.Z;
             }
             VolAdd(ref n, new Vector3(pc.A.X, pc.A.Y, pc.A.Z), r);
         }
@@ -1012,7 +1015,7 @@ GOut PsDecal(VOut i)
     private static int[] _vcKey = new int[3072];
     private static Vector4[] _vcSum = new Vector4[1024], _volNrm = new Vector4[4096], _vcNrm = new Vector4[1024];
     private static float[] _vcMax = new float[1024];
-    private static int[] _volKey = new int[4096];
+    private static int[] _volKey = new int[4096], _volSub = new int[4096];
     // (the drop at the head of a run: a bead)
     private static float[] _volBead = new float[4096], _vcBead = new float[1024];
     public static int VolLandedIn, VolLandedOut;
@@ -1045,7 +1048,7 @@ GOut PsDecal(VOut i)
             // (set on a point of someone's skin: gathered by that point, so it's the same ball from frame to frame as she
             // moves. By boxes of the world, drops crossed from box to box with her breathing and the liquid jittered)
             if(_volKey[i] > 0)
-                (x, y, z) = (_volKey[i], int.MinValue, 0);
+                (x, y, z) = (_volKey[i], int.MinValue, _volSub[i]);
             int h = (int)((((uint)(x * 73856093)) ^ ((uint)(y * 19349663)) ^ ((uint)(z * 83492791))) & 16383);
             int at = _vjHead[h];
             while(at >= 0 && (_vcKey[at * 3] != x || _vcKey[at * 3 + 1] != y || _vcKey[at * 3 + 2] != z))
