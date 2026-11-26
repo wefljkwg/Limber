@@ -123,9 +123,13 @@ float FieldW(float3 p, out float3 g, float wide)
             Ball bl = Drops[start + j];
             float4 d = bl.a;
             float3 v = p - d.xyz;
-            v += bl.b.xyz * (dot(v, bl.b.xyz) * bl.b.w);
+            // (a landed ball's way out is as long as the ball is heavy: how much liquid it stands for)
+            float hv = dot(bl.b.xyz, bl.b.xyz);
+            float wgt = hv > 1e-6 ? sqrt(hv) : 1;
+            float3 bn = bl.b.xyz / wgt;
+            v += bn * (dot(v, bn) * bl.b.w);
             float q = 1 - dot(v, v) / (d.w * d.w * wide);
-            if (q > 0) { float w = q * q * q; sgr += v * (-6 * q * q / (d.w * d.w * wide)); sw += w; sx += d.xyz * w; sr += abs(d.w) * w; sn += bl.b.xyz * w; ss += bl.b.w * w; }
+            if (q > 0) { float w = q * q * q * wgt; sgr += v * (-6 * q * q * wgt / (d.w * d.w * wide)); sw += w; sx += d.xyz * w; sr += abs(d.w) * w; sn += bn * w; ss += bl.b.w * w; }
         }
     }
     gOff = 0; gRbar = 0; gNbar = 0; gSbar = 0; gSw = sw; gGradSw = sgr;
@@ -494,6 +498,7 @@ GOut PsDecal(VOut i)
     // where much has gathered (1: a ball), and how much is "much".
     public static float VolRaiseFrom = 0.0016f, VolRaiseFlat = 1f, VolRaiseAt = 3f, VolBeadFlat = 0.9f, VolBeadSize = 1.2f;
     public static int VolLaplaceTimes = 1;
+    public static float VolWeighPow = 0.5f, VolWeighMost = 3f, VolBeadWeight = 4f;
     // (the levels of gathered liquid between which it rises, how high it stands at most (m), how strongly the film shows its slopes)
     public static float VolRaiseA = 5f, VolRaiseB = 30f, VolRaiseHigh = 0.006f, VolRaiseBump = 1.5f;
     private static uint _volDecalMask = 0xFFFFFFFF;
@@ -865,7 +870,9 @@ GOut PsDecal(VOut i)
             }
             float k = b.W * sink * flat / len;
             _volBalls[i] = new Vector4(b.X - nr.X * k, b.Y - nr.Y * k, b.Z - nr.Z * k, b.W);
-            _volAux[i] = new Vector4(nr.X / len, nr.Y / len, nr.Z / len, 1f / flat - 1f);
+            // (how much liquid it stands for: more where more drops were gathered into it, most at the head of a run)
+            float heavy = VolDecal ? Math.Clamp(MathF.Pow(MathF.Max(nr.W, 1f), VolWeighPow), 1f, VolWeighMost) * (_volBead[i] > 0.5f ? VolBeadWeight : 1f) : 1f;
+            _volAux[i] = new Vector4(nr.X / len * heavy, nr.Y / len * heavy, nr.Z / len * heavy, 1f / flat - 1f);
         }
         int landedEnd = n;
         for(int i = 0; i < count; i++)
