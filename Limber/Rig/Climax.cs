@@ -282,7 +282,7 @@ public sealed class ClimaxEmitter
     private static readonly HashSet<string> Kept = new()
     {
         nameof(Id), nameof(Name), nameof(Shooting), nameof(Character), nameof(Bone), nameof(Offset), nameof(WorldPosition),
-        nameof(Aim), nameof(Yaw), nameof(Pitch), nameof(Target), nameof(TargetBone), nameof(TargetOffset), "HitSelf", "HitOnlyTicked", "HitNames",
+        nameof(Aim), nameof(Yaw), nameof(Pitch), nameof(Target), nameof(TargetBone), nameof(TargetOffset), nameof(HighArc), nameof(ShowAim), "HitSelf", "HitOnlyTicked", "HitNames",
     };
 
     /// <summary>Every setting of the liquid and its spurts back as a new emitter has them; where it is and what it aims at kept.</summary>
