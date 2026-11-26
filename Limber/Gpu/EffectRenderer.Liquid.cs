@@ -386,7 +386,11 @@ Out PsLiquid(float4 pos : SV_Position)
                 _lqPassCount[key] = _lqPassCount.GetValueOrDefault(key) + 1;
             }
             if(targets == 5 && LiquidVolumeOn)
+            {
                 VolLayers(rtvs);
+                if(main)
+                    VolRememberG(rtvs, dsv);
+            }
             if(targets != 1 || (LiquidFormat >= 0 && format != LiquidFormat))
                 return;
             if(LiquidVolumeOn)
