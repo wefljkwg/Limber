@@ -574,6 +574,7 @@ public sealed class ClimaxService
     public static double StepMs, StepWorstMs, LastStepMs;
     /// <summary>Research: reading the bodies, the simulation, handing out what's drawn (ms, smoothed; the last emitter's).</summary>
     public static readonly double[] PartMs = new double[3];
+    public static string SlowSteps = "";
 
     private void Publish()
     {
@@ -1168,10 +1169,17 @@ public sealed class ClimaxService
             Schedule(e, dt, out float speed, out float thick);
             if(dt <= 0f)
                 return;
+            long w0 = Stopwatch.GetTimestamp();
             if(located && speed > 0f && thick > 0f)
                 Spawn(e, dt, speed, thick);
+            long w1 = Stopwatch.GetTimestamp();
             Simulate(e, bodies, dt);
+            long w2 = Stopwatch.GetTimestamp();
+            double sp = (w1 - w0) * 1000.0 / Stopwatch.Frequency, si = (w2 - w1) * 1000.0 / Stopwatch.Frequency;
+            if(sp + si > 25 && SlowSteps.Length < 1200)
+                SlowSteps += $" [spawn {sp:0.0}, simulate {si:0.0} ({_simNote}), n {_n}]";
         }
+        private string _simNote = "";
 
         private void Schedule(ClimaxEmitter e, float dt, out float speed, out float thick)
         {
@@ -1383,6 +1391,7 @@ public sealed class ClimaxService
                 near.Add(b);
             }
 
+            long q0 = Stopwatch.GetTimestamp();
             // How much liquid lies at each point of each skin (counted afresh each step): where much has gathered it
             // flows, downhill and outward, until it's a thin film; a thin film stays where it is. (As a real smear
             // does: how easily a layer of liquid moves goes steeply by how thick it is.)
@@ -1556,6 +1565,7 @@ public sealed class ClimaxService
                 }
             }
 
+            long q1 = Stopwatch.GetTimestamp();
             const int steps = 2;
             float hs = dt / steps;
             float keep = MathF.Max(1f - e.AirDrag * hs, 0f);
@@ -1819,6 +1829,8 @@ public sealed class ClimaxService
                 }
             }
 
+            long q2 = Stopwatch.GetTimestamp();
+            _simNote = $"landed {(q1 - q0) * 1000.0 / Stopwatch.Frequency:0.0}, air {(q2 - q1) * 1000.0 / Stopwatch.Frequency:0.0}";
             // age, fade and take away
             float stay = e.Stay, fade = MathF.Max(e.FadeTime, 0.01f);
             FlyingCount = LandedCount = 0;
