@@ -70,6 +70,13 @@ cbuffer L : register(b5)
     row_major float4x4 IVP;
     float4 Cam; float4 View; float4 Par; float4 Tint; float4 Shine; float4 LightDir; float4 Right; float4 Up; float4 More; float4 More2; float4 More2b; float4 Mat; float4 Rim; float4 Rim2; float4 Rim2b; float4 Raise; float4 Extra;
 };
+// The game's own camera for the picture being drawn (a copy of its camera constants, taken at her draw): the one
+// above is the game's camera as it is now, a frame or so ahead of the picture while it moves, and with it the liquid
+// missed the skin it lies on and wasn't drawn at all for a frame here and there (the faster the camera, the more).
+cbuffer GameCam : register(b6) { float4 gc[64]; };
+float4 ToClip(float3 p) { float4 q = float4(p, 1); return Extra.z > 0.5 ? float4(dot(q, gc[6]), dot(q, gc[7]), dot(q, gc[8]), dot(q, gc[9])) : mul(q, VP); }
+float4 FromClip(float4 q) { return Extra.z > 0.5 ? float4(dot(q, gc[10]), dot(q, gc[11]), dot(q, gc[12]), dot(q, gc[13])) : mul(q, IVP); }
+float3 CamAt() { return Extra.z > 0.5 ? float3(gc[3].w, gc[4].w, gc[5].w) : Cam.xyz; }
 struct Ball { float4 a; float4 b; };   // a: place, size (negative: lying on something); b: which way is out of what it lies on, how flat it lies
 StructuredBuffer<Ball> Drops : register(t20);
 StructuredBuffer<uint> Cells : register(t21);
@@ -88,13 +95,13 @@ VOut VsBlob(uint id : SV_VertexID)
     static const float2 cs[6] = { float2(-1, -1), float2(1, -1), float2(-1, 1), float2(-1, 1), float2(1, -1), float2(1, 1) };
     float4 d = Drops[id / 6].a;
     float2 c = cs[id % 6];
-    float3 toCam = normalize(Cam.xyz - d.xyz);
+    float3 toCam = normalize(CamAt() - d.xyz);
     float3 r = normalize(cross(float3(0, 1, 0), toCam));
     float3 u = cross(toCam, r);
     VOut o;
     float dr = abs(d.w);
     o.wp = d.xyz + toCam * dr + (r * c.x + u * c.y) * (dr * 1.2 + (d.w < 0 ? 0.005 : 0));
-    o.pos = mul(float4(o.wp, 1), VP);
+    o.pos = ToClip(o.wp);
     // (into the game's layers goes only what lies on something: liquid in the air is drawn afterwards, once. Its
     // rays were worked out three times over here as well, and a spurt in the air took a tenth of a second a frame)
     if (Extra.y > 0.5 && d.w > 0) o.pos = float4(2, 2, 2, 1);
@@ -187,7 +194,7 @@ bool IsSkin(float4 mat) { return abs(mat.r - 0.647) < 0.04 && abs(mat.b - 0.6) <
 
 POut Core(VOut i)
 {
-    float3 ro = Cam.xyz, rd = normalize(i.wp - ro);
+    float3 ro = CamAt(), rd = normalize(i.wp - ro);
     // (a landed one's reach a little wider: its film goes on past it; cut off at the ball, a soft rim had square corners)
     float R = abs(i.sph.w) + (i.sph.w < 0 ? 0.004 : 0);
     bool landed = i.sph.w < 0;
@@ -204,7 +211,7 @@ POut Core(VOut i)
     if (Shine.w > 0)
     {
         zs = SceneZ.Load(int3(px, 0));
-        float4 sw = mul(float4((i.pos.xy * View.xy) * float2(2, -2) + float2(-1, 1), zs, 1), IVP);
+        float4 sw = FromClip(float4((i.pos.xy * View.xy) * float2(2, -2) + float2(-1, 1), zs, 1));
         S0 = sw.xyz / sw.w;
         sd = dot(S0 - ro, rd);
     }
@@ -319,7 +326,7 @@ POut Core(VOut i)
     else if (raise) { float3 gt = gRaise - nG * dot(gRaise, nG); n = normalize(nG - gt * dRaise); }
     // (translucent, lying on something: a smooth sheet, most of its little humps levelled in the shading)
     else if (landed && Tint.w < 0.5 && sd < 1e8 && !raise) n = normalize(lerp(n, nS, More2.w > 0.99 ? 0 : 0.8));
-    float4 clip = mul(float4(p, 1), VP);
+    float4 clip = ToClip(p);
     POut o;
     o.depth = film ? zs : clip.z / clip.w;
     int2 hi = int2(1.0 / View.xy) - 1;
@@ -331,7 +338,7 @@ POut Core(VOut i)
     int2 lp = px;
     if (landed)
     {
-        float4 lc = mul(float4(p - n * 0.004, 1), VP);
+        float4 lc = ToClip(p - n * 0.004);
         lp = int2((lc.xy / lc.w * float2(0.5, -0.5) + 0.5) / View.xy);
     }
     [unroll] for (int a = 0; a < 5; a++) Es += LightAt(clamp(lp + taps[a], int2(0, 0), hi));
@@ -489,8 +496,8 @@ GOut PsDecal(VOut i)
             Release(_gRtv[i]);
             _gRtv[i] = 0;
         }
-        Release(_gDsv); Release(_volPsDecal); Release(_volDecalBlend); Release(_volMatSrv); Release(_volMat); Release(_volFaceSrv); Release(_volFace);
-        _volMat = _volMatSrv = _volFace = _volFaceSrv = 0;
+        Release(_gDsv); Release(_volPsDecal); Release(_volDecalBlend); Release(_volMatSrv); Release(_volMat); Release(_volFaceSrv); Release(_volFace); Release(_volGameCam);
+        _volMat = _volMatSrv = _volFace = _volFaceSrv = _volGameCam = 0;
         _gDsv = _volPsDecal = _volDecalBlend = 0;
         _gPendingFrame = _gDoneFrame = -2;
     }
@@ -511,6 +518,46 @@ GOut PsDecal(VOut i)
     private static uint _volDecalMask = 0xFFFFFFFF;
     /// <summary>Written into the game's own layers before it lights the picture (else: drawn on the lit picture).</summary>
     public static bool VolDecal = true;
+    /// <summary>The liquid drawn with the game's own camera for the picture (its constants, copied at her draw), not the game's camera as it is now.</summary>
+    public static bool VolGameCam = true;
+    private static nint _volGameCam;
+    private static int _volGameCamFrame = -2;
+
+    /// <summary>At her draw into the game's layers: a copy of the camera constants it's drawn with.</summary>
+    private static void VolKeepCamera(nint c)
+    {
+        if(!VolGameCam)
+            return;
+        nint cb = 0;
+        ((delegate* unmanaged[Stdcall]<nint, uint, uint, nint*, void>)V(c, 72))(c, 0, 1, &cb);
+        if(cb == 0)
+            return;
+        try
+        {
+            BufferDesc d;
+            ((delegate* unmanaged[Stdcall]<nint, BufferDesc*, void>)V(cb, 10))(cb, &d);
+            if(d.ByteWidth != 1024)
+                return;
+            if(_volGameCam == 0)
+            {
+                var device = Device();
+                var nd = new BufferDesc { ByteWidth = 1024, Usage = 0, BindFlags = 4 };
+                nint o = 0;
+                if(((delegate* unmanaged[Stdcall]<nint, BufferDesc*, void*, nint*, int>)V(device, 3))(device, &nd, null, &o) < 0 || o == 0)
+                {
+                    VolGameCam = false;
+                    return;
+                }
+                _volGameCam = o;
+            }
+            ((delegate* unmanaged[Stdcall]<nint, nint, nint, void>)V(c, 47))(c, _volGameCam, cb);
+            _volGameCamFrame = _lqFrame;
+        }
+        finally
+        {
+            Release(cb);
+        }
+    }
     /// <summary>Research: frames with liquid, frames it wasn't put in the game's layers, frames it wasn't drawn after its lighting; the largest shift between the two cameras (pixels).</summary>
     public static int VolFrames, VolMissG, VolMissC;
     public static float VolShift;
@@ -1420,7 +1467,7 @@ GOut PsDecal(VOut i)
                 Rim2 = new Vector4(VolPool, VolAirMilk, VolMetaWide, VolMetaLevel),
                 Rim2b = new Vector4(VolPoolFrom, VolPoolTo, VolOpaqueUp, VolRaiseFrom),
                 Raise = new Vector4(VolRaiseA, VolRaiseB, VolRaiseHigh, VolRaiseBump),
-                Extra = new Vector4(VolAirGain, decal ? 1 : 0, 0, 0),
+                Extra = new Vector4(VolAirGain, decal ? 1 : 0, VolGameCam && _volGameCamFrame == _lqFrame ? 1 : 0, 0),
                 Mat = new Vector4(VolMatR, VolMatG, VolMatB, VolMatA),
                 More2 = new Vector4(VolMilkMax, VolMilkAt, VolMilkRim, VolMilkGlint),
                 More = new Vector4(VolFilm, VolSinkNow * VolFlat, Math.Clamp(look.Opacity, 0f, 1f) * (1f - Math.Clamp(look.Transparency, 0f, 1f)), 0.12f * MathF.Max(look.Shine, 0f) / 0.12f),
@@ -1449,6 +1496,9 @@ GOut PsDecal(VOut i)
             ((delegate* unmanaged[Stdcall]<nint, uint*, void>)V(c, 83))(c, &oTopo);
             ((delegate* unmanaged[Stdcall]<nint, uint, uint, nint*, void>)V(c, 72))(c, 5, 1, &oVsCb);
             ((delegate* unmanaged[Stdcall]<nint, uint, uint, nint*, void>)V(c, 77))(c, 5, 1, &oPsCb);
+            nint oVsCb6 = 0, oPsCb6 = 0;
+            ((delegate* unmanaged[Stdcall]<nint, uint, uint, nint*, void>)V(c, 72))(c, 6, 1, &oVsCb6);
+            ((delegate* unmanaged[Stdcall]<nint, uint, uint, nint*, void>)V(c, 77))(c, 6, 1, &oPsCb6);
             ((delegate* unmanaged[Stdcall]<nint, uint, uint, nint*, void>)V(c, 73))(c, 20, 9, oPsSrv);
             ((delegate* unmanaged[Stdcall]<nint, uint, uint, nint*, void>)V(c, 84))(c, 20, 2, oVsSrv);
             try
@@ -1479,6 +1529,12 @@ GOut PsDecal(VOut i)
                 nint cb = _volCb;
                 ((delegate* unmanaged[Stdcall]<nint, uint, uint, nint*, void>)V(c, 7))(c, 5, 1, &cb);
                 ((delegate* unmanaged[Stdcall]<nint, uint, uint, nint*, void>)V(c, 16))(c, 5, 1, &cb);
+                nint gcb = _volGameCam;
+                if(gcb != 0)
+                {
+                    ((delegate* unmanaged[Stdcall]<nint, uint, uint, nint*, void>)V(c, 7))(c, 6, 1, &gcb);
+                    ((delegate* unmanaged[Stdcall]<nint, uint, uint, nint*, void>)V(c, 16))(c, 6, 1, &gcb);
+                }
                 nint* mine = stackalloc nint[9] { _volDropsSrv, _lqCellsSrv, decal ? 0 : _volBgSrv, VolDecal && _volFaceSrv != 0 ? _volFaceSrv : (decal ? 0 : _volGSrv[0]), decal ? _volMatSrv : _volGSrv[1], decal ? 0 : _volGSrv[2], decal ? 0 : _volGSrv[3], decal ? 0 : _volGSrv[4], _volZSrv };
                 ((delegate* unmanaged[Stdcall]<nint, uint, uint, nint*, void>)V(c, 8))(c, 20, 9, mine);
                 ((delegate* unmanaged[Stdcall]<nint, uint, uint, nint*, void>)V(c, 25))(c, 20, 2, mine);
@@ -1507,6 +1563,9 @@ GOut PsDecal(VOut i)
                 ((delegate* unmanaged[Stdcall]<nint, uint, void>)V(c, 24))(c, oTopo);
                 ((delegate* unmanaged[Stdcall]<nint, uint, uint, nint*, void>)V(c, 7))(c, 5, 1, &oVsCb);
                 ((delegate* unmanaged[Stdcall]<nint, uint, uint, nint*, void>)V(c, 16))(c, 5, 1, &oPsCb);
+                ((delegate* unmanaged[Stdcall]<nint, uint, uint, nint*, void>)V(c, 7))(c, 6, 1, &oVsCb6);
+                ((delegate* unmanaged[Stdcall]<nint, uint, uint, nint*, void>)V(c, 16))(c, 6, 1, &oPsCb6);
+                Release(oVsCb6); Release(oPsCb6);
                 ((delegate* unmanaged[Stdcall]<nint, uint, uint, nint*, void>)V(c, 8))(c, 20, 9, oPsSrv);
                 ((delegate* unmanaged[Stdcall]<nint, uint, uint, nint*, void>)V(c, 25))(c, 20, 2, oVsSrv);
                 for(int i = 0; i < 8; i++)

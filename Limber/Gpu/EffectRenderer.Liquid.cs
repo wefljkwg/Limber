@@ -402,6 +402,7 @@ Out PsLiquid(float4 pos : SV_Position)
                 if(main)
                 {
                     VolRememberG(rtvs, dsv);
+                    VolKeepCamera(c);
                     // (research: what the game's own camera constants for her draw hold)
                     if(LiquidCamProbe && CbProbe.Asked)
                     {
