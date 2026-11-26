@@ -22,6 +22,8 @@ public static unsafe partial class EffectRenderer
     public static float VolIso = 0.44f, VolSink = 0.16f, VolSinkHeap = 0.05f, VolCoat = 1.6f, VolAir = 3.8f, VolGamma = 1f, VolShade = 1f, VolRatioMax = 3f, VolSmooth = 1.4f, VolGain = 1.28f, VolGlint = 0.9f, VolLink = 2.2f, VolFilm = 0.001f, VolLone = 0.6f, VolMergeFrom = 4500f, VolMergeMost = 1.9f, VolMergeNow, VolLoneFlat = 0.22f, VolMilkMax = 0.62f, VolMilkAt = 0.0013f, VolMilkRim = 6f, VolMilkGlint = 0f, VolMilkBright = 0.95f, VolFlat = 0.42f, VolFlatHeap = 0.5f, VolHeapAt = 9f, VolGrow = 0.04f, VolMerge = 0.005f, VolString = 1.6f, VolChroma = 0.5f;
     public static int VolAlbedo = 2, VolDebug;
     public static bool VolSoft = true;
+    /// <summary>Research: the game's layers (their textures), for the console's snapd3d.</summary>
+    public static string VolLayerPointers => string.Join(" ", System.Linq.Enumerable.Select(_volG, g => g.ToString("X")));
     public static string VolInfo => $"body: {_volBlobs} balls (typical {_volMeanR * 1000f:0.0} mm), drawn {_volDrawn} time(s) last frame, landed {VolLandedIn} made {VolLandedOut} (boxes of {VolMergeNow * 1000f:0.0} mm), layers {_volGSeen}, a frame takes {_lqFrameMs:0.0} ms, its build {_volBuildMs:0.00} ms; targets {LiquidTargets.Count}, watched meshes {_map.Count}, hooks {(_drawIndexed?.IsEnabled ?? false)}/{(_drawIndexedInstanced?.IsEnabled ?? false)}, waiting since frame {_volPendingFrame} of {_lqFrame}, failed {_lqFailed}, effects error '{_error}'; {LiquidError}";
 
     private const float VolCell = 0.028f;

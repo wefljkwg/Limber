@@ -1939,6 +1939,7 @@ public sealed class Plugin : IDalamudPlugin
                 if(a.Length > 2 && a[1] == "milkrim") Limber.Gpu.EffectRenderer.VolMilkRim = float.Parse(a[2], inv);
                 if(a.Length > 2 && a[1] == "milkglint") Limber.Gpu.EffectRenderer.VolMilkGlint = float.Parse(a[2], inv);
                 if(a.Length > 2 && a[1] == "milkbright") Limber.Gpu.EffectRenderer.VolMilkBright = float.Parse(a[2], inv);
+                if(a.Length > 1 && a[1] == "layers") return "  " + Limber.Gpu.EffectRenderer.VolLayerPointers;
                 if(a.Length > 2 && a[1] == "albedo") Limber.Gpu.EffectRenderer.VolAlbedo = int.Parse(a[2]);
                 if(a.Length > 2 && a[1] == "vdebug") Limber.Gpu.EffectRenderer.VolDebug = int.Parse(a[2]);
                 if(a.Length > 2 && a[1] == "lit") Limber.Gpu.EffectRenderer.LiquidLit = float.Parse(a[2], inv);
