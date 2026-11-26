@@ -548,7 +548,12 @@ POut PsBlob(VOut i)
             if(n >= _volNrm.Length)
                 Array.Resize(ref _volNrm, _volNrm.Length * 2);
             if(n < 120000)
+            {
                 _volNrm[n] = new Vector4(pc.U.X, pc.U.Y, pc.U.Z, 1f);
+                if(n >= _volKey.Length)
+                    Array.Resize(ref _volKey, Math.Max(_volKey.Length * 2, n + 1));
+                _volKey[n] = (int)pc.V.X;
+            }
             VolAdd(ref n, new Vector3(pc.A.X, pc.A.Y, pc.A.Z), r);
         }
         if(VolMerge > 0f && n > 1)
@@ -661,6 +666,7 @@ POut PsBlob(VOut i)
     private static int[] _vcKey = new int[3072];
     private static Vector4[] _vcSum = new Vector4[1024], _volNrm = new Vector4[4096], _vcNrm = new Vector4[1024];
     private static float[] _vcMax = new float[1024];
+    private static int[] _volKey = new int[4096];
     public static int VolLandedIn, VolLandedOut;
 
     // Landed drops lying nearly on top of each other made into one ball (many of them cost a lot to draw and add
@@ -687,6 +693,10 @@ POut PsBlob(VOut i)
         {
             var p = _volBalls[i];
             int x = (int)MathF.Floor(p.X / box), y = (int)MathF.Floor(p.Y / box), z = (int)MathF.Floor(p.Z / box);
+            // (set on a point of someone's skin: gathered by that point, so it's the same ball from frame to frame as she
+            // moves. By boxes of the world, drops crossed from box to box with her breathing and the liquid jittered)
+            if(_volKey[i] > 0)
+                (x, y, z) = (_volKey[i], int.MinValue, 0);
             int h = (int)((((uint)(x * 73856093)) ^ ((uint)(y * 19349663)) ^ ((uint)(z * 83492791))) & 16383);
             int at = _vjHead[h];
             while(at >= 0 && (_vcKey[at * 3] != x || _vcKey[at * 3 + 1] != y || _vcKey[at * 3 + 2] != z))
