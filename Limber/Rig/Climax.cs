@@ -574,7 +574,7 @@ public sealed class ClimaxService
     /// <summary>How long a hanging strand lasts before it has thinned away, seconds.</summary>
     public static float HangLife = 7f;
     /// <summary>How much thicker a hanging strand is where it leaves (a tongue of liquid tapering to a thread).</summary>
-    public static float HangRoot = 3.2f, SubStep = 0.005f, HangBead = 1.8f, HangFatMost = 3.2f;
+    public static float HangRoot = 3.2f, FloorSplat = 1.6f, FloorStick = 6f, SubStep = 0.005f, HangBead = 1.8f, HangFatMost = 3.2f;
     public static bool DripOffParts;
     /// <summary>Liquid gathered on skin flows: from how many drops at a place, fully at how many, how fast (m/s), how much outward.</summary>
     public static float FlowFrom = 3.5f, FlowFull = 9f, FlowSpeed = 0.03f, FlowSpread = 0.5f;
@@ -1728,7 +1728,8 @@ public sealed class ClimaxService
                         {
                             _x[i] = new Vector3(_x[i].X, floorY + r * 0.5f, _x[i].Z);
                             // (the floor holds whatever lands on it gently)
-                            if(_v[i].Length() < 3f)
+                            // (liquid hardly bounces: it lands, or with speed skids a little way and spreads)
+                            if(_v[i].Length() < FloorStick)
                             {
                                 _state[i] = Puddle;
                                 _wn[i] = floorN;
@@ -1736,7 +1737,7 @@ public sealed class ClimaxService
                                 _v[i] = Vector3.Zero;
                             }
                             else
-                                _v[i] = new Vector3(_v[i].X * 0.5f, 0f, _v[i].Z * 0.5f);
+                                _v[i] = new Vector3(_v[i].X * 0.25f, 0f, _v[i].Z * 0.25f);
                         }
                         continue;
                     }
@@ -2211,7 +2212,7 @@ public sealed class ClimaxService
                 float r = size;
                 bool landed = _state[i] != Air;
                 if(landed)
-                    r *= e.Coat * (_state[i] == Puddle ? MathF.Max(e.PuddleSpread, 0.2f) / 1.4f : 1f) * (_size[i] > 0f ? _size[i] : 1f);
+                    r *= e.Coat * (_state[i] == Puddle ? MathF.Max(e.PuddleSpread, 0.2f) * FloorSplat : 1f) * (_size[i] > 0f ? _size[i] : 1f);
                 if(stay > 0f && landed && _landedAge[i] > stay)
                     r *= MathF.Max(1f - (_landedAge[i] - stay) / fade, 0f);
                 if(r <= 1e-5f)

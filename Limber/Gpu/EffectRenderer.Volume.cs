@@ -510,7 +510,7 @@ GOut PsDecal(VOut i)
     private static nint _volMat, _volMatSrv, _volFace, _volFaceSrv;
     private static uint _volMatW, _volMatH, _volFaceW, _volFaceH;
     /// <summary>How far behind the liquid a thing may be for the liquid to count as lying on it (metres); further: it's in the air.</summary>
-    public static float VolAirGap = 0.02f, VolAirGain = 1.3f, VolAirStep = 0.9f, VolAirDark = 0.45f;
+    public static float VolAirGap = 0.02f, VolAirGain = 1.3f, VolAirStep = 0.7f, VolAirDark = 0.45f;
     // The raised body on the film: from how far out of the thing it shows (m; 0: no raised body), how round it stands
     // where much has gathered (1: a ball), and how much is "much".
     public static float VolRaiseFrom = 0.0016f, VolRaiseFlat = 1f, VolRaiseAt = 3f, VolBeadFlat = 0.9f, VolBeadSize = 1.2f;
