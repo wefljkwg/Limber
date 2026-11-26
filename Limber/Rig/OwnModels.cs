@@ -107,6 +107,26 @@ public static class OwnModels
                 foreach (var game in games)
                     redirects[game] = target;
             }
+            // (and the animations its collection's mods put in place: those are loaded only when one plays, so the
+            // list of what it was drawn with doesn't have them, and with its own collection it played the game's own:
+            // modded emotes and paired animations came out as the originals)
+            string played = "";
+            try
+            {
+                var (valid, _, (realCollection, _)) = pi.GetIpcSubscriber<int, (bool, bool, (Guid, string))>("Penumbra.GetCollectionForObject.V5").InvokeFunc(index);
+                if (valid && realCollection != Guid.Empty)
+                {
+                    int more = 0;
+                    foreach (var (game, target) in ModFiles.Effective(realCollection, ModFiles.Played, out played))
+                        if (redirects.TryAdd(game, target))
+                            more++;
+                    played = $"; {more} animation and effect files from its mods ({played})";
+                }
+            }
+            catch (Exception e)
+            {
+                played = "; its mods' animations couldn't be read: " + e.Message;
+            }
             if (models == 0)
             {
                 Note = $"{actor.Name}: no model files found to copy.";
@@ -132,7 +152,7 @@ public static class OwnModels
             }
             Own[index] = new State { Collection = collection, Dir = dir, Name = actor.Name.TextValue, Made = Environment.TickCount64, Models = models };
             Appearance.Redraw(index);
-            Note = $"{actor.Name}: {models} model file(s) of its own ({redirects.Count} files in all).";
+            Note = $"{actor.Name}: {models} model file(s) of its own ({redirects.Count} files in all{played}).";
             Plugin.Log.Information("Limber: own models: " + Note);
             return true;
         }
