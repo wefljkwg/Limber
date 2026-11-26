@@ -244,9 +244,10 @@ POut Core(VOut i)
         {
             float3 Sp = ro + rd * t - nG * ((sd - t) * cs + 0.0002);
             FieldW(Sp, g, Rim2.z);
-            float x = saturate((gSw - Raise.x) / max(Raise.y - Raise.x, 0.01));
-            hRaise = Raise.z * x * x * (3 - 2 * x);
-            dRaise = Raise.z * 6 * x * (1 - x) / max(Raise.y - Raise.x, 0.01);
+            // (rising fast at first, then ever more slowly, never quite level: under a heavy coat there are still swells)
+            float u = max(gSw - Raise.x, 0), K = max(Raise.y - Raise.x, 0.01) * 0.5;
+            hRaise = Raise.z * u * u / ((u + K) * (u + K));
+            dRaise = Raise.z * 2 * u * K / ((u + K) * (u + K) * (u + K));
             t = sd - hRaise / cs;
         }
         swRaise = gSw; gRaise = gGradSw;
@@ -300,9 +301,9 @@ POut Core(VOut i)
         if (flatOnly)
         {
             // (the film faces the way the liquid's height slopes there: the game's light then shows its swells)
-            float x = saturate((swS0 - Raise.x) / max(Raise.y - Raise.x, 0.01));
-            float3 gt = gradS0 - nS * dot(gradS0, nS);
-            n = normalize(nG - gt * (Raise.z * 6 * x * (1 - x) / max(Raise.y - Raise.x, 0.01) * Raise.w));
+            float u = max(swS0 - Raise.x, 0), K = max(Raise.y - Raise.x, 0.01) * 0.5;
+            float3 gt = gradS0 - nG * dot(gradS0, nG);
+            n = normalize(nG - gt * (Raise.z * 2 * u * K / ((u + K) * (u + K) * (u + K)) * Raise.w));
         }
     }
     else if (raise) { float3 gt = gRaise - nG * dot(gRaise, nG); n = normalize(nG - gt * dRaise); }
@@ -493,7 +494,7 @@ GOut PsDecal(VOut i)
     public static float VolRaiseFrom = 0.0016f, VolRaiseFlat = 1f, VolRaiseAt = 3f, VolBeadFlat = 0.9f, VolBeadSize = 1.2f;
     public static int VolLaplaceTimes = 1;
     // (the levels of gathered liquid between which it rises, how high it stands at most (m), how strongly the film shows its slopes)
-    public static float VolRaiseA = 5f, VolRaiseB = 30f, VolRaiseHigh = 0.0045f, VolRaiseBump = 1.5f;
+    public static float VolRaiseA = 5f, VolRaiseB = 30f, VolRaiseHigh = 0.006f, VolRaiseBump = 1.5f;
     private static uint _volDecalMask = 0xFFFFFFFF;
     /// <summary>Written into the game's own layers before it lights the picture (else: drawn on the lit picture).</summary>
     public static bool VolDecal = true;
