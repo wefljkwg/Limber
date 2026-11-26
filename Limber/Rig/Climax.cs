@@ -557,12 +557,13 @@ public sealed class ClimaxService
         Publish();
         double took = (_clock.Elapsed.TotalSeconds - now) * 1000.0;
         StepMs += (took - StepMs) * 0.05;
+        LastStepMs = took;
         if(took > StepWorstMs)
             StepWorstMs = took;
     }
 
     /// <summary>How long a step of the liquid takes (ms): lately, and the worst since last asked.</summary>
-    public static double StepMs, StepWorstMs;
+    public static double StepMs, StepWorstMs, LastStepMs;
 
     private void Publish()
     {

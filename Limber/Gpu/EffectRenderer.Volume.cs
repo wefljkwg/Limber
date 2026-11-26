@@ -1326,6 +1326,7 @@ GOut PsDecal(VOut i)
         }
         if(n > _volDropsCap)
         {
+            _volGrew = true;
             Release(_volDropsSrv);
             Release(_volDropsBuf);
             _volDropsBuf = _volDropsSrv = 0;
@@ -1350,7 +1351,8 @@ GOut PsDecal(VOut i)
         fixed(uint* src = _lqTable)
             Buffer.MemoryCopy(src, m.Data, LqTable * 4, LqTable * 4);
         ((delegate* unmanaged[Stdcall]<nint, nint, uint, void>)V(c, 15))(c, _lqCells, 0);
-        _volBuildMs += ((System.Diagnostics.Stopwatch.GetTimestamp() - b0) * 1000.0 / System.Diagnostics.Stopwatch.Frequency - _volBuildMs) * 0.1;
+        _volLastBuildMs = (System.Diagnostics.Stopwatch.GetTimestamp() - b0) * 1000.0 / System.Diagnostics.Stopwatch.Frequency;
+        _volBuildMs += (_volLastBuildMs - _volBuildMs) * 0.1;
         }
         n = _volBlobs;
         if(n == 0)

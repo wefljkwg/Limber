@@ -221,7 +221,13 @@ Out PsLiquid(float4 pos : SV_Position)
         _lqDraws = _lqDrawsNow;
         long tick = System.Diagnostics.Stopwatch.GetTimestamp();
         if(_lqTick != 0)
-            LqWorstMs = Math.Max(LqWorstMs, (tick - _lqTick) * 1000.0 / System.Diagnostics.Stopwatch.Frequency);
+        {
+            double ms = (tick - _lqTick) * 1000.0 / System.Diagnostics.Stopwatch.Frequency;
+            LqWorstMs = Math.Max(LqWorstMs, ms);
+            if(ms > 50 && ms < 5000 && LqSlow.Length < 1500)
+                LqSlow += $" [{ms:0} ms: step {Limber.Rig.ClimaxService.LastStepMs:0.0}, build {_volLastBuildMs:0.0}, grew {_volGrew}, flying {LiquidSource?.Flying}, landed {LiquidSource?.Landed}]";
+        }
+        _volGrew = false;
         if(_lqTick != 0)
             _lqFrameMs += ((tick - _lqTick) * 1000.0 / System.Diagnostics.Stopwatch.Frequency - _lqFrameMs) * 0.05;
         _lqTick = tick;
@@ -243,6 +249,9 @@ Out PsLiquid(float4 pos : SV_Position)
     private static long _lqTick;
     private static double _lqFrameMs;
     public static bool LiquidCamProbe;
+    public static string LqSlow = "";
+    internal static bool _volGrew;
+    internal static double _volLastBuildMs;
     // (research: for each picture, how many bone updates newer than the last finished picture the liquid drawn in it is)
     internal static int _lqPresentSeq;
     public static int LqPresentThread, LqDrawThread;

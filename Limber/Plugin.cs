@@ -1988,6 +1988,8 @@ public sealed class Plugin : IDalamudPlugin
                 var ah = Limber.Gpu.EffectRenderer.LqAhead;
                 t += $"\n  liquid taken 0/1/2/3+ bone updates after the last picture: {ah[0]}/{ah[1]}/{ah[2]}/{ah[3]}; threads: bone update {Limber.Rig.ClimaxService.PublishThread}, picture end {Limber.Gpu.EffectRenderer.LqPresentThread}, drawing {Limber.Gpu.EffectRenderer.LqDrawThread}";
                 Array.Clear(ah);
+                t += "\n  slow frames:" + Limber.Gpu.EffectRenderer.LqSlow;
+                Limber.Gpu.EffectRenderer.LqSlow = "";
                 Limber.Gpu.EffectRenderer.LqWorstMs = 0;
                 Limber.Rig.ClimaxService.StepWorstMs = 0;
                 return t;
