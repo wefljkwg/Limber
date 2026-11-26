@@ -445,7 +445,9 @@ public sealed class ClimaxService
     public List<(nint Address, ushort Index)> Bodies()
     {
         var list = new List<(nint, ushort)>();
-        if(Landed > 0 || Flying > 0)
+        // (as soon as there's an emitter at all, not only once liquid is out: getting ready to draw on someone takes
+        // a few seconds, and the first spurt after loading went straight through her, undrawn)
+        if(Landed > 0 || Flying > 0 || _emitters.Length > 0)
             foreach(var h in _here)
                 if(h.Adult)
                     list.Add((h.Address, h.Index));
