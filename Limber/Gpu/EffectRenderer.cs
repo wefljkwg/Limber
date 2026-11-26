@@ -1566,8 +1566,8 @@ float4 PsOutline(float4 pos : SV_Position) : SV_Target0
                 continue;
             foreach(var (slot, file) in LiveMesh.ModelFiles((nint)qcb))
             {
-                // (not the hair for now: its drawing isn't the skin's, and the liquid came out glowing on it)
-                if(slot >= qslots || !file.EndsWith(".mdl", StringComparison.OrdinalIgnoreCase) || file.Contains("_hir.mdl", StringComparison.OrdinalIgnoreCase))
+                // (the hair too: the liquid waits until all of her has been drawn, or the hair is drawn over it)
+                if(slot >= qslots || !file.EndsWith(".mdl", StringComparison.OrdinalIgnoreCase))
                     continue;
                 nint model = SafeMemory.ReadPointer(qmodels + slot * 8);
                 if(!SafeMemory.Plausible(model))
