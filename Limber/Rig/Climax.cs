@@ -2028,14 +2028,19 @@ public sealed class ClimaxService
             float r = MathF.Max(e.Drop, 0.0015f);
             // (one strand from a place, not a comb of them side by side: none where another already hangs close by)
             // (and how much liquid is gathered there: from a pool it's a heavy tongue, from a few drops a thread)
-            int gathered = 0;
+            int gathered = 0, took = 0;
+            Span<int> take = stackalloc int[14];
             for(int o = 0; o < _n; o++)
             {
                 float d2 = Vector3.DistanceSquared(_x[o], at);
                 if(_hang[o] && _state[o] == Air && d2 < 0.035f * 0.035f)
                     return;
-                if(_state[o] != Air && d2 < 0.03f * 0.03f)
+                if((_state[o] == Stuck || _state[o] == Puddle) && d2 < 0.03f * 0.03f)
+                {
                     gathered++;
+                    if(o != i && took < take.Length)
+                        take[took++] = o;
+                }
             }
             float fat = Math.Clamp(1.1f + gathered / 14f, 1.1f, HangFatMost);
             // A strand of several drops, each strung to the one above, let out slowly under its own weight (see the
@@ -2043,6 +2048,12 @@ public sealed class ClimaxService
             // thins in the middle, and its end is a bead that pinches off when the strand has run out. One drop on one
             // straight string hung like a rod.
             int links = Math.Clamp((int)(MathF.Max(e.StringLength, 0.02f) / (r * 2.2f)), 4, 14);
+            // (the strand is made of the liquid that was lying there: as many drops go from the skin as it has links,
+            // and from little it's a short one. Made of new liquid each time, a pool fed from above dripped without
+            // end and never got smaller: a few spurts became ten thousand drops)
+            links = Math.Min(links, Math.Max(took + 2, 4));
+            for(int q = 0; q < took && q < links - 1; q++)
+                _state[take[q]] = Free;
             int above = i;
             var from = at + n * (r * 1.2f);
             // (the way this strand wobbles as it comes down: its own direction and beat)
