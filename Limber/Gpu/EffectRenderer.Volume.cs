@@ -19,7 +19,7 @@ public static unsafe partial class EffectRenderer
     public static bool LiquidVolumeOn = true;
     /// <summary>Tunables (research console): the surface's level, how far the landed balls sit in the skin (of their
     /// size), sizes of landed / airborne balls, which of the game's layers is the colour of things (-1: none).</summary>
-    public static float VolIso = 0.44f, VolSink = 0.16f, VolSinkHeap = 0.05f, VolCoat = 1.6f, VolAir = 1.5f, VolGamma = 1f, VolShade = 1f, VolRatioMax = 3f, VolSmooth = 1.4f, VolGain = 1.28f, VolGlint = 0.9f, VolLink = 2.2f, VolFilm = 0.001f, VolLaplace = 0.25f, VolMid = 0.4f, VolRim = 0.4f, VolRimIn = 3f, VolRimBand = 4f, VolPool = 0.3f, VolMetaWide = 14f, VolMetaLevel = 0.7f, VolPoolFrom = 3f, VolPoolTo = 9f, VolOpaqueUp = 0.7f, VolAirMilk = 0.7f, VolLone = 0.6f, VolMergeFrom = 4500f, VolMergeMost = 1.9f, VolMergeNow, VolLoneFlat = 0.22f, VolMilkMax = 0.62f, VolMilkAt = 0.0013f, VolMilkRim = 6f, VolMilkGlint = 0f, VolMilkBright = 0.95f, VolFlat = 0.42f, VolFlatHeap = 0.5f, VolHeapAt = 9f, VolGrow = 0.04f, VolMerge = 0.005f, VolString = 1.1f, VolChroma = 0.5f;
+    public static float VolIso = 0.44f, VolSink = 0.16f, VolSinkHeap = 0.05f, VolCoat = 1.6f, VolAir = 2f, VolGamma = 1f, VolShade = 1f, VolRatioMax = 3f, VolSmooth = 1.4f, VolGain = 1.28f, VolGlint = 0.9f, VolLink = 2.2f, VolFilm = 0.001f, VolLaplace = 0.25f, VolMid = 0.4f, VolRim = 0.4f, VolRimIn = 3f, VolRimBand = 4f, VolPool = 0.3f, VolMetaWide = 14f, VolMetaLevel = 0.7f, VolPoolFrom = 3f, VolPoolTo = 9f, VolOpaqueUp = 0.7f, VolAirMilk = 0.85f, VolLone = 0.6f, VolMergeFrom = 4500f, VolMergeMost = 1.9f, VolMergeNow, VolLoneFlat = 0.22f, VolMilkMax = 0.62f, VolMilkAt = 0.0013f, VolMilkRim = 6f, VolMilkGlint = 0f, VolMilkBright = 0.95f, VolFlat = 0.42f, VolFlatHeap = 0.5f, VolHeapAt = 9f, VolGrow = 0.04f, VolMerge = 0.005f, VolString = 1.1f, VolChroma = 0.5f;
     public static int VolAlbedo = 2, VolDebug;
     public static bool VolSoft = true;
     /// <summary>Research: the game's layers (their textures), for the console's snapd3d.</summary>
@@ -60,6 +60,7 @@ public static unsafe partial class EffectRenderer
         public Vector4 Rim2;     // translucent: more in a pool; in the air
         public Vector4 Rim2b;    // translucent: the levels between which it's a pool
         public Vector4 Raise;    // the raised body: the levels between which it rises, how high (m), how strongly its slopes show in the film
+        public Vector4 Extra;    // in the air: how much brighter than the picture around it is taken to be lit
     }
 
     private const string VolHlsl = @"
@@ -67,7 +68,7 @@ cbuffer L : register(b5)
 {
     row_major float4x4 VP;
     row_major float4x4 IVP;
-    float4 Cam; float4 View; float4 Par; float4 Tint; float4 Shine; float4 LightDir; float4 Right; float4 Up; float4 More; float4 More2; float4 More2b; float4 Mat; float4 Rim; float4 Rim2; float4 Rim2b; float4 Raise;
+    float4 Cam; float4 View; float4 Par; float4 Tint; float4 Shine; float4 LightDir; float4 Right; float4 Up; float4 More; float4 More2; float4 More2b; float4 Mat; float4 Rim; float4 Rim2; float4 Rim2b; float4 Raise; float4 Extra;
 };
 struct Ball { float4 a; float4 b; };   // a: place, size (negative: lying on something); b: which way is out of what it lies on, how flat it lies
 StructuredBuffer<Ball> Drops : register(t20);
@@ -346,7 +347,7 @@ POut Core(VOut i)
         int2 wh = hi >> 6;
         float3 around = (wide + WideAt(wp + float2(2.5, 0), wh) + WideAt(wp - float2(2.5, 0), wh) + WideAt(wp + float2(0, 2.5), wh) + WideAt(wp - float2(0, 2.5), wh)) / 5;
         float al = dot(around, float3(0.3, 0.5, 0.2));
-        float3 Ea = lerp(float3(al, al, al), around, Up.w * 0.3) / 0.5 * Cam.w;
+        float3 Ea = lerp(float3(al, al, al), around, Up.w * 0.3) / 0.5 * Cam.w * Extra.x;
         E = lerp(E, Ea, max(landed ? 0 : smoothstep(0.006, 0.04, gap), 1 - trust));
     }
     float bright = max(E.r, max(E.g, E.b));
@@ -496,7 +497,7 @@ GOut PsDecal(VOut i)
     private static nint _volMat, _volMatSrv, _volFace, _volFaceSrv;
     private static uint _volMatW, _volMatH, _volFaceW, _volFaceH;
     /// <summary>How far behind the liquid a thing may be for the liquid to count as lying on it (metres); further: it's in the air.</summary>
-    public static float VolAirGap = 0.02f;
+    public static float VolAirGap = 0.02f, VolAirGain = 1.5f;
     // The raised body on the film: from how far out of the thing it shows (m; 0: no raised body), how round it stands
     // where much has gathered (1: a ball), and how much is "much".
     public static float VolRaiseFrom = 0.0016f, VolRaiseFlat = 1f, VolRaiseAt = 3f, VolBeadFlat = 0.9f, VolBeadSize = 1.2f;
@@ -1388,6 +1389,7 @@ GOut PsDecal(VOut i)
                 Rim2 = new Vector4(VolPool, VolAirMilk, VolMetaWide, VolMetaLevel),
                 Rim2b = new Vector4(VolPoolFrom, VolPoolTo, VolOpaqueUp, VolRaiseFrom),
                 Raise = new Vector4(VolRaiseA, VolRaiseB, VolRaiseHigh, VolRaiseBump),
+                Extra = new Vector4(VolAirGain, 0, 0, 0),
                 Mat = new Vector4(VolMatR, VolMatG, VolMatB, VolMatA),
                 More2 = new Vector4(VolMilkMax, VolMilkAt, VolMilkRim, VolMilkGlint),
                 More = new Vector4(VolFilm, VolSinkNow * VolFlat, Math.Clamp(look.Opacity, 0f, 1f) * (1f - Math.Clamp(look.Transparency, 0f, 1f)), 0.12f * MathF.Max(look.Shine, 0f) / 0.12f),
