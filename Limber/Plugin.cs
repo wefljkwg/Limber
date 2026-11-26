@@ -1964,6 +1964,14 @@ public sealed class Plugin : IDalamudPlugin
                 if(a.Length > 2 && a[1] == "exposurefixed") Limber.Gpu.FluidRenderer.AirExposureFixed = float.Parse(a[2], inv);
                 if(a.Length > 1 && a[1] == "retry") Limber.Gpu.EffectRenderer.LiquidRetry();
                 return "  " + Limber.Gpu.EffectRenderer.LiquidInfo + "\n  " + Limber.Gpu.EffectRenderer.VolInfo;
+            case "times":
+            {
+                // climax times: the longest frame and the longest step of the liquid since last asked
+                string t = $"  longest frame {Limber.Gpu.EffectRenderer.LqWorstMs:0.0} ms; liquid step {Limber.Rig.ClimaxService.StepMs:0.00} ms lately, longest {Limber.Rig.ClimaxService.StepWorstMs:0.0} ms; flying {_climax.Flying}, landed {_climax.Landed}";
+                Limber.Gpu.EffectRenderer.LqWorstMs = 0;
+                Limber.Rig.ClimaxService.StepWorstMs = 0;
+                return t;
+            }
             case "view":
                 Limber.Gpu.FluidRenderer.DebugView = a.Length > 1 ? int.Parse(a[1]) : 0;
                 return $"  view {Limber.Gpu.FluidRenderer.DebugView}";

@@ -542,7 +542,14 @@ public sealed class ClimaxService
         Flying = flying;
         Landed = landed;
         Publish();
+        double took = (_clock.Elapsed.TotalSeconds - now) * 1000.0;
+        StepMs += (took - StepMs) * 0.05;
+        if(took > StepWorstMs)
+            StepWorstMs = took;
     }
+
+    /// <summary>How long a step of the liquid takes (ms): lately, and the worst since last asked.</summary>
+    public static double StepMs, StepWorstMs;
 
     private void Publish()
     {
