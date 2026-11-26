@@ -19,7 +19,7 @@ public static unsafe partial class EffectRenderer
     public static bool LiquidVolumeOn = true;
     /// <summary>Tunables (research console): the surface's level, how far the landed balls sit in the skin (of their
     /// size), sizes of landed / airborne balls, which of the game's layers is the colour of things (-1: none).</summary>
-    public static float VolIso = 0.44f, VolSink = 0.16f, VolSinkHeap = 0.05f, VolCoat = 1.6f, VolAir = 1.5f, VolGamma = 1f, VolShade = 1f, VolRatioMax = 3f, VolSmooth = 1.4f, VolGain = 1.28f, VolGlint = 0.9f, VolLink = 2.2f, VolFilm = 0.001f, VolLaplace = 0.75f, VolMid = 0.3f, VolRim = 0.55f, VolRimIn = 0.2f, VolRimBand = 0.6f, VolPool = 0.35f, VolMetaWide = 9f, VolMetaLevel = 0.7f, VolPoolFrom = 12f, VolPoolTo = 40f, VolAirMilk = 0.7f, VolLone = 0.6f, VolMergeFrom = 4500f, VolMergeMost = 1.9f, VolMergeNow, VolLoneFlat = 0.22f, VolMilkMax = 0.62f, VolMilkAt = 0.0013f, VolMilkRim = 6f, VolMilkGlint = 0f, VolMilkBright = 0.95f, VolFlat = 0.42f, VolFlatHeap = 0.5f, VolHeapAt = 9f, VolGrow = 0.04f, VolMerge = 0.005f, VolString = 1.1f, VolChroma = 0.5f;
+    public static float VolIso = 0.44f, VolSink = 0.16f, VolSinkHeap = 0.05f, VolCoat = 1.6f, VolAir = 1.5f, VolGamma = 1f, VolShade = 1f, VolRatioMax = 3f, VolSmooth = 1.4f, VolGain = 1.28f, VolGlint = 0.9f, VolLink = 2.2f, VolFilm = 0.001f, VolLaplace = 0.75f, VolMid = 0.3f, VolRim = 0.55f, VolRimIn = 0.2f, VolRimBand = 0.6f, VolPool = 0.35f, VolMetaWide = 9f, VolMetaLevel = 0.7f, VolPoolFrom = 12f, VolPoolTo = 40f, VolOpaqueUp = 0.7f, VolAirMilk = 0.7f, VolLone = 0.6f, VolMergeFrom = 4500f, VolMergeMost = 1.9f, VolMergeNow, VolLoneFlat = 0.22f, VolMilkMax = 0.62f, VolMilkAt = 0.0013f, VolMilkRim = 6f, VolMilkGlint = 0f, VolMilkBright = 0.95f, VolFlat = 0.42f, VolFlatHeap = 0.5f, VolHeapAt = 9f, VolGrow = 0.04f, VolMerge = 0.005f, VolString = 1.1f, VolChroma = 0.5f;
     public static int VolAlbedo = 2, VolDebug;
     public static bool VolSoft = true;
     /// <summary>Research: the game's layers (their textures), for the console's snapd3d.</summary>
@@ -201,7 +201,7 @@ POut Core(VOut i)
     float ta = t0, tb = t1; bool hit = false;
     // Translucent, lying on something: no raised surface at all, a film in the thing's own surface whose outline is
     // where the drops' soft reaches, added up, pass a level: drops near each other run together into one flowing shape.
-    bool flatOnly = landed && Tint.w < 0.5 && More2b.z > 0.5 && sd < 1e8;
+    bool flatOnly = landed && More2b.z > 0.5 && sd < 1e8;
     if (t0 < sd && !flatOnly)
     {
         // (already inside the liquid where the line of sight enters this ball: its surface is nearer, another ball's to find)
@@ -319,16 +319,18 @@ POut Core(VOut i)
     // Translucent, as in the reference: a thin hazy film you see the thing through, denser in a band along its rim
     // (where a real smear gathers) and where it stands in a pool or a drip.
     float milk = 0;
-    if (Tint.w < 0.5)
+    if (Tint.w < 0.5 || flatOnly)
     {
+        // (opaque and solid: the same shape, covering more)
+        float up = Tint.w < 0.5 ? 0 : (Tint.w < 1.5 ? Rim2b.z : 1);
         float tE = film ? filmT : 100;
         float edge = smoothstep(0, Rim.z, tE);
         float band = 1 - smoothstep(Rim.z, Rim.w, tE);
         float pool = film ? smoothstep(Rim2b.x, Rim2b.y, tE) : smoothstep(0.0012, 0.0045, gap);
-        milk = edge * saturate(lerp(Rim.x, Rim.y, band) + pool * Rim2.x);
+        milk = edge * saturate(lerp(lerp(Rim.x, 1, up), lerp(Rim.y, 1, up), band) + pool * Rim2.x);
         if (!landed) milk = Rim2.y * smoothstep(0, 0.0012, thick);
     }
-    float alpha = Tint.w < 0.5 ? milk : (Tint.w < 1.5 ? smoothstep(0, 0.0022, thick) : smoothstep(0, 0.0007, thick));
+    float alpha = (Tint.w < 0.5 || flatOnly) ? milk : (Tint.w < 1.5 ? smoothstep(0, 0.0022, thick) : smoothstep(0, 0.0007, thick));
     if (film) glint *= alpha;
     alpha *= More.z;
     float3 lit = Tint.rgb * E * shade + float3(1, 0.98, 0.95) * glint * (0.15 + bright);
@@ -1193,7 +1195,7 @@ GOut PsDecal(VOut i)
                 More2b = new Vector4(VolMilkBright, VolAirGap, VolDecal ? 1 : 0, 0),
                 Rim = new Vector4(VolMid, VolRim, VolRimIn, VolRimBand),
                 Rim2 = new Vector4(VolPool, VolAirMilk, VolMetaWide, VolMetaLevel),
-                Rim2b = new Vector4(VolPoolFrom, VolPoolTo, 0, 0),
+                Rim2b = new Vector4(VolPoolFrom, VolPoolTo, VolOpaqueUp, 0),
                 Mat = new Vector4(VolMatR, VolMatG, VolMatB, VolMatA),
                 More2 = new Vector4(VolMilkMax, VolMilkAt, VolMilkRim, VolMilkGlint),
                 More = new Vector4(VolFilm, VolSinkNow * VolFlat, Math.Clamp(look.Opacity, 0f, 1f) * (1f - Math.Clamp(look.Transparency, 0f, 1f)), 0.12f * MathF.Max(look.Shine, 0f) / 0.12f),
