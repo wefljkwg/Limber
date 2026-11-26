@@ -19,7 +19,7 @@ public static unsafe partial class EffectRenderer
     public static bool LiquidVolumeOn = true;
     /// <summary>Tunables (research console): the surface's level, how far the landed balls sit in the skin (of their
     /// size), sizes of landed / airborne balls, which of the game's layers is the colour of things (-1: none).</summary>
-    public static float VolIso = 0.44f, VolSink = 0.16f, VolSinkHeap = 0.05f, VolCoat = 1.6f, VolAir = 1.5f, VolGamma = 1f, VolShade = 1f, VolRatioMax = 3f, VolSmooth = 1.4f, VolGain = 1.28f, VolGlint = 0.9f, VolLink = 2.2f, VolFilm = 0.001f, VolMid = 0.3f, VolRim = 0.62f, VolRimIn = 0.0012f, VolRimBand = 0.0035f, VolPool = 0.4f, VolAirMilk = 0.7f, VolLone = 0.6f, VolMergeFrom = 4500f, VolMergeMost = 1.9f, VolMergeNow, VolLoneFlat = 0.22f, VolMilkMax = 0.62f, VolMilkAt = 0.0013f, VolMilkRim = 6f, VolMilkGlint = 0f, VolMilkBright = 0.95f, VolFlat = 0.42f, VolFlatHeap = 0.5f, VolHeapAt = 9f, VolGrow = 0.04f, VolMerge = 0.005f, VolString = 1.1f, VolChroma = 0.5f;
+    public static float VolIso = 0.44f, VolSink = 0.16f, VolSinkHeap = 0.05f, VolCoat = 1.6f, VolAir = 1.5f, VolGamma = 1f, VolShade = 1f, VolRatioMax = 3f, VolSmooth = 1.4f, VolGain = 1.28f, VolGlint = 0.9f, VolLink = 2.2f, VolFilm = 0.001f, VolLaplace = 0.75f, VolMid = 0.3f, VolRim = 0.62f, VolRimIn = 0.0012f, VolRimBand = 0.0035f, VolPool = 0.4f, VolAirMilk = 0.7f, VolLone = 0.6f, VolMergeFrom = 4500f, VolMergeMost = 1.9f, VolMergeNow, VolLoneFlat = 0.22f, VolMilkMax = 0.62f, VolMilkAt = 0.0013f, VolMilkRim = 6f, VolMilkGlint = 0f, VolMilkBright = 0.95f, VolFlat = 0.42f, VolFlatHeap = 0.5f, VolHeapAt = 9f, VolGrow = 0.04f, VolMerge = 0.005f, VolString = 1.1f, VolChroma = 0.5f;
     public static int VolAlbedo = 2, VolDebug;
     public static bool VolSoft = true;
     /// <summary>Research: the game's layers (their textures), for the console's snapd3d.</summary>
@@ -800,6 +800,7 @@ GOut PsDecal(VOut i)
 
     private static int[] _vjHead = new int[16384], _vjNext = new int[1024];
     private static float[] _veAvg = new float[1024];
+    private static Vector3[] _vePos = new Vector3[1024];
 
     // How much has gathered at each landed ball, evened out over the balls around it (a centimetre or so): where
     // one stood higher than its neighbours for holding a few more drops, the liquid was a heap of lumps.
@@ -809,7 +810,10 @@ GOut PsDecal(VOut i)
         if(_vjNext.Length < landed)
             _vjNext = new int[Math.Max(landed, _vjNext.Length * 2)];
         if(_veAvg.Length < landed)
+        {
             _veAvg = new float[Math.Max(landed, _veAvg.Length * 2)];
+            _vePos = new Vector3[_veAvg.Length];
+        }
         Array.Fill(_vjHead, -1);
         static int H(int x, int y, int z) => (int)((((uint)(x * 73856093)) ^ ((uint)(y * 19349663)) ^ ((uint)(z * 83492791))) & 16383);
         for(int i = 0; i < landed; i++)
@@ -823,7 +827,7 @@ GOut PsDecal(VOut i)
         {
             var p = _volBalls[i];
             int cx = (int)MathF.Floor(p.X / cell), cy = (int)MathF.Floor(p.Y / cell), cz = (int)MathF.Floor(p.Z / cell);
-            float sum = 0f, wsum = 0f;
+            float sum = 0f, wsum = 0f, mx = 0f, my = 0f, mz = 0f;
             for(int dz = -1; dz <= 1; dz++)
             for(int dy = -1; dy <= 1; dy++)
             for(int dx = -1; dx <= 1; dx++)
@@ -837,11 +841,20 @@ GOut PsDecal(VOut i)
                     float w = 1f - d2 / (cell * cell * 2.25f);
                     sum += _volNrm[j].W * w;
                     wsum += w;
+                    mx += q.X * w; my += q.Y * w; mz += q.Z * w;
                 }
             _veAvg[i] = wsum > 0f ? sum / wsum : _volNrm[i].W;
+            _vePos[i] = wsum > 0f ? new Vector3(mx, my, mz) / wsum : new Vector3(p.X, p.Y, p.Z);
         }
+        // (and each ball drawn toward the middle of those around it, as Yu and Turk do for particle fluids and Blender's
+        // mesher does with its smoothing: a ragged, lobed outline becomes a flowing one)
         for(int i = 0; i < landed; i++)
+        {
             _volNrm[i].W = _veAvg[i];
+            var b = _volBalls[i];
+            var to = Vector3.Lerp(new Vector3(b.X, b.Y, b.Z), _vePos[i], VolLaplace);
+            _volBalls[i] = new Vector4(to, b.W);
+        }
     }
     private static int[] _vcKey = new int[3072];
     private static Vector4[] _vcSum = new Vector4[1024], _volNrm = new Vector4[4096], _vcNrm = new Vector4[1024];

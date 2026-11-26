@@ -1943,6 +1943,7 @@ public sealed class Plugin : IDalamudPlugin
                 if(a.Length > 2 && a[1] == "decal") Limber.Gpu.EffectRenderer.VolDecal = a[2] == "on";
                 if(a.Length > 5 && a[1] == "mat") { Limber.Gpu.EffectRenderer.VolMatR = float.Parse(a[2], inv); Limber.Gpu.EffectRenderer.VolMatG = float.Parse(a[3], inv); Limber.Gpu.EffectRenderer.VolMatB = float.Parse(a[4], inv); Limber.Gpu.EffectRenderer.VolMatMask = uint.Parse(a[5]); }
                 if(a.Length > 6 && a[1] == "rim") { Limber.Gpu.EffectRenderer.VolMid = float.Parse(a[2], inv); Limber.Gpu.EffectRenderer.VolRim = float.Parse(a[3], inv); Limber.Gpu.EffectRenderer.VolRimIn = float.Parse(a[4], inv); Limber.Gpu.EffectRenderer.VolRimBand = float.Parse(a[5], inv); Limber.Gpu.EffectRenderer.VolPool = float.Parse(a[6], inv); }
+                if(a.Length > 2 && a[1] == "laplace") Limber.Gpu.EffectRenderer.VolLaplace = float.Parse(a[2], inv);
                 if(a.Length > 2 && a[1] == "albedo") Limber.Gpu.EffectRenderer.VolAlbedo = int.Parse(a[2]);
                 if(a.Length > 2 && a[1] == "vdebug") Limber.Gpu.EffectRenderer.VolDebug = int.Parse(a[2]);
                 if(a.Length > 2 && a[1] == "lit") Limber.Gpu.EffectRenderer.LiquidLit = float.Parse(a[2], inv);
