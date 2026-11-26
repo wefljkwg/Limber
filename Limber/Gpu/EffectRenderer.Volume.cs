@@ -19,7 +19,7 @@ public static unsafe partial class EffectRenderer
     public static bool LiquidVolumeOn = true;
     /// <summary>Tunables (research console): the surface's level, how far the landed balls sit in the skin (of their
     /// size), sizes of landed / airborne balls, which of the game's layers is the colour of things (-1: none).</summary>
-    public static float VolIso = 0.44f, VolSink = 0.16f, VolSinkHeap = 0.05f, VolCoat = 1.6f, VolAir = 1.5f, VolGamma = 1f, VolShade = 1f, VolRatioMax = 3f, VolSmooth = 1.4f, VolGain = 1.28f, VolGlint = 0.9f, VolLink = 2.2f, VolFilm = 0.001f, VolLaplace = 0.75f, VolMid = 0.4f, VolRim = 0.4f, VolRimIn = 6f, VolRimBand = 8f, VolPool = 0.3f, VolMetaWide = 14f, VolMetaLevel = 1f, VolPoolFrom = 14f, VolPoolTo = 40f, VolOpaqueUp = 0.7f, VolAirMilk = 0.7f, VolLone = 0.6f, VolMergeFrom = 4500f, VolMergeMost = 1.9f, VolMergeNow, VolLoneFlat = 0.22f, VolMilkMax = 0.62f, VolMilkAt = 0.0013f, VolMilkRim = 6f, VolMilkGlint = 0f, VolMilkBright = 0.95f, VolFlat = 0.42f, VolFlatHeap = 0.5f, VolHeapAt = 9f, VolGrow = 0.04f, VolMerge = 0.005f, VolString = 1.1f, VolChroma = 0.5f;
+    public static float VolIso = 0.44f, VolSink = 0.16f, VolSinkHeap = 0.05f, VolCoat = 1.6f, VolAir = 1.5f, VolGamma = 1f, VolShade = 1f, VolRatioMax = 3f, VolSmooth = 1.4f, VolGain = 1.28f, VolGlint = 0.9f, VolLink = 2.2f, VolFilm = 0.001f, VolLaplace = 0.25f, VolMid = 0.4f, VolRim = 0.4f, VolRimIn = 6f, VolRimBand = 8f, VolPool = 0.3f, VolMetaWide = 14f, VolMetaLevel = 1f, VolPoolFrom = 14f, VolPoolTo = 40f, VolOpaqueUp = 0.7f, VolAirMilk = 0.7f, VolLone = 0.6f, VolMergeFrom = 4500f, VolMergeMost = 1.9f, VolMergeNow, VolLoneFlat = 0.22f, VolMilkMax = 0.62f, VolMilkAt = 0.0013f, VolMilkRim = 6f, VolMilkGlint = 0f, VolMilkBright = 0.95f, VolFlat = 0.42f, VolFlatHeap = 0.5f, VolHeapAt = 9f, VolGrow = 0.04f, VolMerge = 0.005f, VolString = 1.1f, VolChroma = 0.5f;
     public static int VolAlbedo = 2, VolDebug;
     public static bool VolSoft = true;
     /// <summary>Research: the game's layers (their textures), for the console's snapd3d.</summary>
@@ -202,6 +202,14 @@ POut Core(VOut i)
     float3 nS = cross(ddx(S0), ddy(S0));
     nS = dot(nS, nS) > 1e-20 ? normalize(nS) : -rd;
     if (dot(nS, rd) > 0) nS = -nS;
+    // (and the way the game shades it as facing: smooth across its triangles, where the one above is flat on each;
+    // liquid shaded by the flat one showed the body's triangles)
+    float3 nG = nS;
+    if (More2b.z > 0.5 && sd < 1e8)
+    {
+        float3 e = G0.Load(int3(px, 0)).rgb * 2 - 1;
+        if (dot(e, e) > 0.25) { e = normalize(e); if (dot(e, nS) > 0.3) nG = e; }
+    }
     float ta = t0, tb = t1; bool hit = false;
     // Translucent, lying on something: no raised surface at all, a film in the thing's own surface whose outline is
     // where the drops' soft reaches, added up, pass a level: drops near each other run together into one flowing shape.
@@ -294,10 +302,10 @@ POut Core(VOut i)
             // (the film faces the way the liquid's height slopes there: the game's light then shows its swells)
             float x = saturate((swS0 - Raise.x) / max(Raise.y - Raise.x, 0.01));
             float3 gt = gradS0 - nS * dot(gradS0, nS);
-            n = normalize(nS - gt * (Raise.z * 6 * x * (1 - x) / max(Raise.y - Raise.x, 0.01) * Raise.w));
+            n = normalize(nG - gt * (Raise.z * 6 * x * (1 - x) / max(Raise.y - Raise.x, 0.01) * Raise.w));
         }
     }
-    else if (raise) { float3 gt = gRaise - nS * dot(gRaise, nS); n = normalize(nS - gt * dRaise); }
+    else if (raise) { float3 gt = gRaise - nS * dot(gRaise, nS); n = normalize(nG - gt * dRaise); }
     // (translucent, lying on something: a smooth sheet, most of its little humps levelled in the shading)
     else if (landed && Tint.w < 0.5 && sd < 1e8 && !raise) n = normalize(lerp(n, nS, More2.w > 0.99 ? 0 : 0.8));
     float4 clip = mul(float4(p, 1), VP);
@@ -468,24 +476,24 @@ GOut PsDecal(VOut i)
             Release(_gRtv[i]);
             _gRtv[i] = 0;
         }
-        Release(_gDsv); Release(_volPsDecal); Release(_volDecalBlend); Release(_volMatSrv); Release(_volMat);
-        _volMat = _volMatSrv = 0;
+        Release(_gDsv); Release(_volPsDecal); Release(_volDecalBlend); Release(_volMatSrv); Release(_volMat); Release(_volFaceSrv); Release(_volFace);
+        _volMat = _volMatSrv = _volFace = _volFaceSrv = 0;
         _gDsv = _volPsDecal = _volDecalBlend = 0;
         _gPendingFrame = _gDoneFrame = -2;
     }
 
     private static nint _volPsDecal, _volDecalBlend, _volPsDecalFilm, _volPsNull, _volDsDecalLess, _volDsDecalGreater, _volDsClear, _volNoColour;
     private static int _volBuiltFrame = -2;
-    private static nint _volMat, _volMatSrv;
-    private static uint _volMatW, _volMatH;
+    private static nint _volMat, _volMatSrv, _volFace, _volFaceSrv;
+    private static uint _volMatW, _volMatH, _volFaceW, _volFaceH;
     /// <summary>How far behind the liquid a thing may be for the liquid to count as lying on it (metres); further: it's in the air.</summary>
     public static float VolAirGap = 0.02f;
     // The raised body on the film: from how far out of the thing it shows (m; 0: no raised body), how round it stands
     // where much has gathered (1: a ball), and how much is "much".
     public static float VolRaiseFrom = 0.0016f, VolRaiseFlat = 1f, VolRaiseAt = 3f, VolBeadFlat = 0.9f, VolBeadSize = 1.2f;
-    public static int VolLaplaceTimes = 2;
+    public static int VolLaplaceTimes = 1;
     // (the levels of gathered liquid between which it rises, how high it stands at most (m), how strongly the film shows its slopes)
-    public static float VolRaiseA = 5f, VolRaiseB = 30f, VolRaiseHigh = 0.0035f, VolRaiseBump = 1f;
+    public static float VolRaiseA = 5f, VolRaiseB = 30f, VolRaiseHigh = 0.0045f, VolRaiseBump = 1.5f;
     private static uint _volDecalMask = 0xFFFFFFFF;
     /// <summary>Written into the game's own layers before it lights the picture (else: drawn on the lit picture).</summary>
     public static bool VolDecal = true;
@@ -1224,35 +1232,40 @@ GOut PsDecal(VOut i)
         if(decal)
         {
             VolDecalBlendMake();
-            // a copy of the layer that says what each thing is made of (it's being drawn into, so can't be read itself)
-            nint mt = 0;
-            if(_gRtv[1] != 0)
-                ((delegate* unmanaged[Stdcall]<nint, nint*, void>)V(_gRtv[1], 7))(_gRtv[1], &mt);
-            if(mt != 0)
+            // copies of the layer that says what each thing is made of, and of the one that says which way it faces
+            // (they're being drawn into, so can't be read themselves)
+            void CopyOf(nint rtvOf, ref nint copy, ref nint srv, ref uint cw, ref uint ch)
             {
+                nint mt = 0;
+                if(rtvOf != 0)
+                    ((delegate* unmanaged[Stdcall]<nint, nint*, void>)V(rtvOf, 7))(rtvOf, &mt);
+                if(mt == 0)
+                    return;
                 Texture2DDesc md;
                 ((delegate* unmanaged[Stdcall]<nint, Texture2DDesc*, void>)V(mt, 10))(mt, &md);
-                if(_volMat == 0 || md.Width != _volMatW || md.Height != _volMatH)
+                if(copy == 0 || md.Width != cw || md.Height != ch)
                 {
-                    Release(_volMatSrv);
-                    Release(_volMat);
-                    _volMat = _volMatSrv = 0;
+                    Release(srv);
+                    Release(copy);
+                    copy = srv = 0;
                     var dv = Device();
                     var nd2 = new Texture2DDesc { Width = md.Width, Height = md.Height, MipLevels = 1, ArraySize = 1, Format = md.Format, SampleCount = 1, BindFlags = 8 };
                     nint mo = 0;
                     if(md.SampleCount == 1 && ((delegate* unmanaged[Stdcall]<nint, Texture2DDesc*, void*, nint*, int>)V(dv, 5))(dv, &nd2, null, &mo) >= 0)
                     {
-                        _volMat = mo;
+                        copy = mo;
                         mo = 0;
-                        if(((delegate* unmanaged[Stdcall]<nint, nint, void*, nint*, int>)V(dv, 7))(dv, _volMat, null, &mo) >= 0)
-                            _volMatSrv = mo;
+                        if(((delegate* unmanaged[Stdcall]<nint, nint, void*, nint*, int>)V(dv, 7))(dv, copy, null, &mo) >= 0)
+                            srv = mo;
                     }
-                    _volMatW = md.Width; _volMatH = md.Height;
+                    cw = md.Width; ch = md.Height;
                 }
-                if(_volMat != 0)
-                    ((delegate* unmanaged[Stdcall]<nint, nint, nint, void>)V(c, 47))(c, _volMat, mt);
+                if(copy != 0)
+                    ((delegate* unmanaged[Stdcall]<nint, nint, nint, void>)V(c, 47))(c, copy, mt);
                 Release(mt);
             }
+            CopyOf(_gRtv[1], ref _volMat, ref _volMatSrv, ref _volMatW, ref _volMatH);
+            CopyOf(_gRtv[0], ref _volFace, ref _volFaceSrv, ref _volFaceW, ref _volFaceH);
         }
         try
         {
@@ -1417,7 +1430,7 @@ GOut PsDecal(VOut i)
                 nint cb = _volCb;
                 ((delegate* unmanaged[Stdcall]<nint, uint, uint, nint*, void>)V(c, 7))(c, 5, 1, &cb);
                 ((delegate* unmanaged[Stdcall]<nint, uint, uint, nint*, void>)V(c, 16))(c, 5, 1, &cb);
-                nint* mine = stackalloc nint[9] { _volDropsSrv, _lqCellsSrv, decal ? 0 : _volBgSrv, decal ? 0 : _volGSrv[0], decal ? _volMatSrv : _volGSrv[1], decal ? 0 : _volGSrv[2], decal ? 0 : _volGSrv[3], decal ? 0 : _volGSrv[4], _volZSrv };
+                nint* mine = stackalloc nint[9] { _volDropsSrv, _lqCellsSrv, decal ? 0 : _volBgSrv, VolDecal && _volFaceSrv != 0 ? _volFaceSrv : (decal ? 0 : _volGSrv[0]), decal ? _volMatSrv : _volGSrv[1], decal ? 0 : _volGSrv[2], decal ? 0 : _volGSrv[3], decal ? 0 : _volGSrv[4], _volZSrv };
                 ((delegate* unmanaged[Stdcall]<nint, uint, uint, nint*, void>)V(c, 8))(c, 20, 9, mine);
                 ((delegate* unmanaged[Stdcall]<nint, uint, uint, nint*, void>)V(c, 25))(c, 20, 2, mine);
                 ((delegate* unmanaged[Stdcall]<nint, uint, uint, void>)V(c, 13))(c, (uint)n * 6, 0);

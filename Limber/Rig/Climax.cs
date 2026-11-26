@@ -570,7 +570,7 @@ public sealed class ClimaxService
     public static float HangRoot = 3.2f, HangFatMost = 3.2f;
     public static bool DripOffParts;
     /// <summary>Liquid gathered on skin flows: from how many drops at a place, fully at how many, how fast (m/s), how much outward.</summary>
-    public static float FlowFrom = 2f, FlowFull = 7f, FlowSpeed = 0.03f, FlowSpread = 0.5f;
+    public static float FlowFrom = 3.5f, FlowFull = 9f, FlowSpeed = 0.03f, FlowSpread = 0.5f;
 
     private void Add(Vector3 a, float ra, Vector3 b, float rb, float kind = 0f)
     {
