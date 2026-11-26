@@ -330,6 +330,10 @@ public sealed class ClimaxService
     private Piece[] _out = new Piece[1024];
     private int _outCount;
     private Piece[] _build = new Piece[1024];
+    private Piece[] _prev = new Piece[1024];
+    private int _prevCount;
+    /// <summary>Research: draw the liquid as it was one bone update before the latest (to match the body in the picture).</summary>
+    public static int DrawLag;
     private int _buildCount;
 
     /// <summary>Drops in the air / landed, over every emitter (for the page).</summary>
@@ -434,6 +438,14 @@ public sealed class ClimaxService
     {
         lock(_outLock)
         {
+            if(DrawLag > 0)
+            {
+                if(into.Length < _prevCount)
+                    into = new Piece[Math.Max(_prevCount, into.Length * 2)];
+                Array.Copy(_prev, into, _prevCount);
+                TakenSeq = PublishSeq - 1;
+                return _prevCount;
+            }
             if(into.Length < _outCount)
                 into = new Piece[Math.Max(_outCount, into.Length * 2)];
             Array.Copy(_out, into, _outCount);
@@ -566,7 +578,8 @@ public sealed class ClimaxService
             Centre = null;
         lock(_outLock)
         {
-            (_out, _build) = (_build, _out);
+            (_prev, _out, _build) = (_out, _build, _prev);
+            _prevCount = _outCount;
             _outCount = _buildCount;
             PublishSeq++;
             PublishThread = Environment.CurrentManagedThreadId;

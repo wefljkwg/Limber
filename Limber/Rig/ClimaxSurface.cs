@@ -73,6 +73,8 @@ public sealed class ClimaxSurface
         public Vector3[] Pos = [];
         // The bones as they were when the last frame was drawn (model space, per slot): see Capture.
         public Matrix4x4[]? DrawnMats;
+        // (each bone at the bone update, and how the bones were changed after it before the picture was drawn: see Capture)
+        public Matrix4x4[]? BuMats, Corr;
         public bool[]? DrawnOk;
         public long DrawnAt;
         public SkeletonInfo? DrawnInfo;
@@ -672,8 +674,20 @@ public sealed class ClimaxSurface
                 continue;
             var f = sk.GetModelFrame(b);
             var sc = sk.GetModelScale(b);
-            mats[s] = person.RestInverse[s] * (Matrix4x4.CreateScale(sc) * Matrix4x4.CreateFromQuaternion(f.Rotation) * Matrix4x4.CreateTranslation(f.Position));
+            var srt = Matrix4x4.CreateScale(sc) * Matrix4x4.CreateFromQuaternion(f.Rotation) * Matrix4x4.CreateTranslation(f.Position);
+            mats[s] = person.RestInverse[s] * srt;
             ok[s] = MathUtil.IsFinite(mats[s].Translation);
+            // (how this bone was changed after the bone update: kept, and put on the next bone update's, which has
+            // the pose of the frame it's drawn in. The bones as drawn are the last frame's pose: on a running body
+            // the liquid sat where she was a frame ago)
+            if(person.BuMats is { } bu && bu.Length == real.Length && Matrix4x4.Invert(bu[s], out var buInv))
+            {
+                person.Corr ??= new Matrix4x4[real.Length];
+                if(person.Corr.Length != real.Length)
+                    person.Corr = new Matrix4x4[real.Length];
+                var cr = srt * buInv;
+                person.Corr[s] = MathUtil.IsFinite(cr.Translation) ? cr : Matrix4x4.Identity;
+            }
         }
         person.DrawnOk = ok;
         person.DrawnMats = mats;
@@ -688,6 +702,8 @@ public sealed class ClimaxSurface
 
     /// <summary>Use the bones as last drawn (see Capture); off: as the bone update has them.</summary>
     public static bool UseDrawn = true;
+    /// <summary>How the bones for the liquid are had: 0 the bone update's, 1 the last drawn (a frame old), 2 the bone update's with the changes made after it (default).</summary>
+    public static int DrawnMode = 2;
 
     private static void Skin(Person person, Rest rest, in ActorSkeleton sk)
     {
@@ -697,12 +713,26 @@ public sealed class ClimaxSurface
         var toWorld = sk.ModelToWorld;
         var drawn = UseDrawn && person.DrawnMats is { } dm && dm.Length == real.Length && person.DrawnOk is { } && ReferenceEquals(person.DrawnInfo, sk.Info)
             && Environment.TickCount64 - person.DrawnAt < 250 ? person.DrawnMats : null;
+        if(person.BuMats == null || person.BuMats.Length != real.Length)
+            person.BuMats = new Matrix4x4[real.Length];
+        var corr = DrawnMode == 2 && drawn != null && person.Corr is { } cc && cc.Length == real.Length ? cc : null;
         for(int s = 0; s < real.Length; s++)
         {
             int b = real[s];
             if(b < 0)
                 continue;
-            if(drawn != null)
+            {
+                var f0 = sk.GetModelFrame(b);
+                var sc0 = sk.GetModelScale(b);
+                person.BuMats[s] = Matrix4x4.CreateScale(sc0) * Matrix4x4.CreateFromQuaternion(f0.Rotation) * Matrix4x4.CreateTranslation(f0.Position);
+            }
+            if(corr != null)
+            {
+                mats[s] = person.RestInverse[s] * corr[s] * person.BuMats[s] * toWorld;
+                ok[s] = person.DrawnOk![s] && MathUtil.IsFinite(mats[s].Translation);
+                continue;
+            }
+            if(drawn != null && DrawnMode == 1)
             {
                 mats[s] = drawn[s] * toWorld;
                 ok[s] = person.DrawnOk![s] && MathUtil.IsFinite(mats[s].Translation);

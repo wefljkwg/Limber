@@ -1885,6 +1885,11 @@ public sealed class Plugin : IDalamudPlugin
                 Limber.Rig.ClimaxService.ShowSkinFile = a.Length > 5 ? int.Parse(a[5]) : -1;
                 Limber.Rig.ClimaxService.ShowSkinMesh = a.Length > 6 ? int.Parse(a[6]) : -1;
                 return $"  skin dots within {Limber.Rig.ClimaxService.ShowSkin} m; files: {_climax.SkinFiles}";
+            case "drawnmode":
+                // climax drawnmode N [LAG]: bones for the liquid (0 bone update, 1 last drawn, 2 corrected) and which hand-over is drawn (0 latest, 1 the one before)
+                Limber.Rig.ClimaxSurface.DrawnMode = int.Parse(a[1]);
+                if(a.Length > 2) Limber.Rig.ClimaxService.DrawLag = int.Parse(a[2]);
+                return $"  bones mode {Limber.Rig.ClimaxSurface.DrawnMode}, drawn lag {Limber.Rig.ClimaxService.DrawLag}";
             case "drawnbones":
                 Limber.Rig.ClimaxSurface.UseDrawn = a.Length < 2 || a[1] != "off";
                 return $"  bones as drawn: {Limber.Rig.ClimaxSurface.UseDrawn}";
