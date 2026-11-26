@@ -1638,7 +1638,10 @@ public sealed class ClimaxService
                                 _rest[i] = rest = MathF.Min(rest + hs * hangPay * (1.6f - _run[i]), full);
                             if(l > full * 2.2f + r)
                             {
+                                // (pinched off: what's below falls on as a drop with its piece of strand. Still marked
+                                // as hanging, with nothing to hang from, it was drawn as nothing: drips vanished)
                                 _link[i] = -1;
+                                _hang[i] = false;
                                 continue;
                             }
                             if(l > rest)
@@ -2239,7 +2242,7 @@ public sealed class ClimaxService
                     continue;
                 }
                 // (in the air drawn nearer its real size: at the landed size a rope was as thick as a finger)
-                if(_hang[i])
+                if(_hang[i] && _link[i] >= 0 && _link[i] < _n)
                 {
                     // (a strand's drops are drawn by its curve below; only the bead at its end as a drop)
                     if(_size[i] > 1.2f)
