@@ -171,6 +171,9 @@ struct POut { float4 col : SV_Target0; float depth : SV_Depth; };
 
 static float3 gOutN; static float gOutA; static float gOutGap;
 
+// (what the game's material layer holds for skin, body and face alike)
+bool IsSkin(float4 mat) { return abs(mat.r - 0.647) < 0.04 && abs(mat.b - 0.6) < 0.07; }
+
 POut Core(VOut i)
 {
     float3 ro = Cam.xyz, rd = normalize(i.wp - ro);
@@ -357,9 +360,9 @@ POut PsBlob(VOut i)
     if (More2b.z > 0.5 && gOutGap <= More2b.y)
     {
         // (except on hair: the game doesn't take the hair's colour from its layers, so there the liquid is drawn here)
+        // (and on cloth, metal and so on: only skin takes its colour from the layers. Never on the eyes themselves)
         float4 mat = G1.Load(int3(int2(i.pos.xy), 0));
-        bool hair = mat.b > 0.1 && mat.b < 0.35 && mat.r > 0.4 && mat.r < 0.6;
-        if (!hair) discard;
+        if (IsSkin(mat) || mat.b > mat.r + 0.15) discard;
     }
     return o;
 }
@@ -377,7 +380,7 @@ GOut PsDecal(VOut i)
     if (gOutGap > More2b.y) discard;
     // (not on the eyes themselves: they went blank white. What a thing is made of, from a copy of that layer)
     float4 mat = G1.Load(int3(int2(i.pos.xy), 0));
-    if (mat.b > mat.r + 0.15) discard;
+    if (!IsSkin(mat)) discard;
     GOut o;
     float3 en = gOutN * 0.5 + 0.5;
     o.t0 = float4(en, gOutA);
