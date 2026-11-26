@@ -388,7 +388,8 @@ POut Core(VOut i)
     if (raise && !film)
     {
         // (rising out of the film: nothing where it's level with it, all there from a millimetre or so up)
-        float up = smoothstep(0.00015, 0.0011, hRaise);
+        // (and never past the film's own outline)
+        float up = smoothstep(0.00015, 0.0011, hRaise) * smoothstep(0, Rim.z * 0.6, swRaise - Rim2.w);
         float body = Tint.w < 0.5 ? saturate(Rim.y + 0.55 * smoothstep(0.0008, Raise.z * 0.85, hRaise)) : 1;
         alpha = up * body;
         glint *= up;
@@ -498,9 +499,9 @@ GOut PsDecal(VOut i)
     // where much has gathered (1: a ball), and how much is "much".
     public static float VolRaiseFrom = 0.0016f, VolRaiseFlat = 1f, VolRaiseAt = 3f, VolBeadFlat = 0.9f, VolBeadSize = 1.2f;
     public static int VolLaplaceTimes = 1;
-    public static float VolWeighPow = 0.5f, VolWeighMost = 3f, VolBeadWeight = 4f;
+    public static float VolWeighPow = 0.4f, VolWeighMost = 2.5f, VolBeadWeight = 4f;
     // (the levels of gathered liquid between which it rises, how high it stands at most (m), how strongly the film shows its slopes)
-    public static float VolRaiseA = 5f, VolRaiseB = 30f, VolRaiseHigh = 0.006f, VolRaiseBump = 1.5f;
+    public static float VolRaiseA = 8f, VolRaiseB = 60f, VolRaiseHigh = 0.006f, VolRaiseBump = 1.5f;
     private static uint _volDecalMask = 0xFFFFFFFF;
     /// <summary>Written into the game's own layers before it lights the picture (else: drawn on the lit picture).</summary>
     public static bool VolDecal = true;
