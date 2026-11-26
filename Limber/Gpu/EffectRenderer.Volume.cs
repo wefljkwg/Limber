@@ -354,7 +354,13 @@ POut PsBlob(VOut i)
 {
     POut o = Core(i);
     // (what lies on a thing is in the game's own layers already: here only what's in the air)
-    if (More2b.z > 0.5 && gOutGap <= More2b.y) discard;
+    if (More2b.z > 0.5 && gOutGap <= More2b.y)
+    {
+        // (except on hair: the game doesn't take the hair's colour from its layers, so there the liquid is drawn here)
+        float4 mat = G1.Load(int3(int2(i.pos.xy), 0));
+        bool hair = mat.b > 0.1 && mat.b < 0.35 && mat.r > 0.4 && mat.r < 0.6;
+        if (!hair) discard;
+    }
     return o;
 }
 
