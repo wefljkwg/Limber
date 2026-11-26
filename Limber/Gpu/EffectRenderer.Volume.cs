@@ -365,9 +365,11 @@ POut Core(VOut i)
     float ndv = saturate(dot(n, V)), ndh = saturate(dot(n, H));
     float wrap = saturate(dot(n, L) * 0.5 + 0.5);
     float shade = lerp(1, lerp(0.78, 1.0, pow(ndv, 0.7)) * lerp(0.84, 1.04, wrap), LightDir.w);
+    // (in the air: shaded round, as a rope of milk is, darker on its far side; flat, it was a white line drawn on the picture)
+    if (!landed) shade = lerp(Extra.w, 1.05, wrap) * lerp(0.7, 1.0, pow(ndv, 0.5));
     // (translucent: a soft sheen, not a hard wet glint)
     // (where it stands thick it's wet-looking even so)
-    float soft = Tint.w < 0.5 ? ((raise && hit) ? max(More2.w, 0.55) : More2.w) : 1;
+    float soft = Tint.w < 0.5 ? (((raise && hit) || !landed) ? max(More2.w, 0.55) : More2.w) : 1;
     float glint = pow(ndh, Shine.y * lerp(0.3, 1, soft)) * Shine.x * soft + pow(ndh, 14) * More.w * soft + pow(1 - ndv, 4) * Shine.z * (landed && Tint.w < 0.5 ? 0 : 1);
     // how much liquid is behind this spot of its surface: down to the thing it lies on, or through itself
     float3 g2;
@@ -385,7 +387,7 @@ POut Core(VOut i)
     }
     // Translucent, as in the reference: a thin hazy film you see the thing through, denser in a band along its rim
     // (where a real smear gathers) and where it stands in a pool or a drip.
-    float milk = 0;
+    float milk = 0; float ndvA = saturate(dot(n, -rd));
     if (Tint.w < 0.5 || flatOnly)
     {
         // (opaque and solid: the same shape, covering more)
@@ -395,7 +397,8 @@ POut Core(VOut i)
         float band = 1 - smoothstep(Rim.z, Rim.w, tE);
         float pool = film ? smoothstep(Rim2b.x, Rim2b.y, tE) : smoothstep(0.0012, 0.0045, gap);
         milk = edge * saturate(lerp(lerp(Rim.x, 1, up), lerp(Rim.y, 1, up), band) + pool * Rim2.x);
-        if (!landed) milk = Rim2.y * smoothstep(0, 0.0012, thick);
+        // (in the air: thinner toward its edges, where the light goes through less of it)
+        if (!landed) milk = Rim2.y * smoothstep(0, 0.0012, thick) * lerp(0.45, 1, sqrt(ndvA));
     }
     float alpha = (Tint.w < 0.5 || flatOnly) ? milk : (Tint.w < 1.5 ? smoothstep(0, 0.0022, thick) : smoothstep(0, 0.0007, thick));
     if (raise && !film)
@@ -507,7 +510,7 @@ GOut PsDecal(VOut i)
     private static nint _volMat, _volMatSrv, _volFace, _volFaceSrv;
     private static uint _volMatW, _volMatH, _volFaceW, _volFaceH;
     /// <summary>How far behind the liquid a thing may be for the liquid to count as lying on it (metres); further: it's in the air.</summary>
-    public static float VolAirGap = 0.02f, VolAirGain = 1.5f, VolAirStep = 0.9f;
+    public static float VolAirGap = 0.02f, VolAirGain = 1.3f, VolAirStep = 0.9f, VolAirDark = 0.45f;
     // The raised body on the film: from how far out of the thing it shows (m; 0: no raised body), how round it stands
     // where much has gathered (1: a ball), and how much is "much".
     public static float VolRaiseFrom = 0.0016f, VolRaiseFlat = 1f, VolRaiseAt = 3f, VolBeadFlat = 0.9f, VolBeadSize = 1.2f;
@@ -1467,7 +1470,7 @@ GOut PsDecal(VOut i)
                 Rim2 = new Vector4(VolPool, VolAirMilk, VolMetaWide, VolMetaLevel),
                 Rim2b = new Vector4(VolPoolFrom, VolPoolTo, VolOpaqueUp, VolRaiseFrom),
                 Raise = new Vector4(VolRaiseA, VolRaiseB, VolRaiseHigh, VolRaiseBump),
-                Extra = new Vector4(VolAirGain, decal ? 1 : 0, VolGameCam && _volGameCamFrame == _lqFrame ? 1 : 0, 0),
+                Extra = new Vector4(VolAirGain, decal ? 1 : 0, VolGameCam && _volGameCamFrame == _lqFrame ? 1 : 0, VolAirDark),
                 Mat = new Vector4(VolMatR, VolMatG, VolMatB, VolMatA),
                 More2 = new Vector4(VolMilkMax, VolMilkAt, VolMilkRim, VolMilkGlint),
                 More = new Vector4(VolFilm, VolSinkNow * VolFlat, Math.Clamp(look.Opacity, 0f, 1f) * (1f - Math.Clamp(look.Transparency, 0f, 1f)), 0.12f * MathF.Max(look.Shine, 0f) / 0.12f),
