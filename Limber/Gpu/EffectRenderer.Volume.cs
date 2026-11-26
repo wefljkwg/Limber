@@ -128,8 +128,10 @@ float FieldW(float3 p, out float3 g, float wide)
             float wgt = hv > 1e-6 ? sqrt(hv) : 1;
             float3 bn = bl.b.xyz / wgt;
             v += bn * (dot(v, bn) * bl.b.w);
-            float q = 1 - dot(v, v) / (d.w * d.w * wide);
-            if (q > 0) { float w = q * q * q; swh += w * wgt; sgr += v * (-6 * q * q * wgt / (d.w * d.w * wide)); sw += w; sx += d.xyz * w; sr += abs(d.w) * w; sn += bn * w; ss += bl.b.w * w; }
+            // (never reaching past the cells looked in: a reach cut off at a cell's wall was a crease across the liquid)
+            float rr = min(d.w * d.w * wide, View.z * View.z * 0.25);
+            float q = 1 - dot(v, v) / rr;
+            if (q > 0) { float w = q * q * q; swh += w * wgt; sgr += v * (-6 * q * q * wgt / rr); sw += w; sx += d.xyz * w; sr += abs(d.w) * w; sn += bn * w; ss += bl.b.w * w; }
         }
     }
     gOff = 0; gRbar = 0; gNbar = 0; gSbar = 0; gSw = sw; gSwH = swh; gGradSw = sgr;
