@@ -238,11 +238,11 @@ POut Core(VOut i)
         // How high the liquid stands at each place on the thing: from how much has gathered there (the same adding-up
         // of the drops' reaches that gives the film its outline, so the two always agree, and it's as smooth as that
         // is). Where the line of sight meets that raised surface: a few steps, each from the height found by the last.
-        float cs = max(dot(-rd, nS), 0.3);
+        float cs = max(dot(-rd, nG), 0.3);
         float t = sd;
         [unroll] for (int k = 0; k < 3; k++)
         {
-            float3 Sp = ro + rd * t - nS * ((sd - t) * cs + 0.0002);
+            float3 Sp = ro + rd * t - nG * ((sd - t) * cs + 0.0002);
             FieldW(Sp, g, Rim2.z);
             float x = saturate((gSw - Raise.x) / max(Raise.y - Raise.x, 0.01));
             hRaise = Raise.z * x * x * (3 - 2 * x);
@@ -305,7 +305,7 @@ POut Core(VOut i)
             n = normalize(nG - gt * (Raise.z * 6 * x * (1 - x) / max(Raise.y - Raise.x, 0.01) * Raise.w));
         }
     }
-    else if (raise) { float3 gt = gRaise - nS * dot(gRaise, nS); n = normalize(nG - gt * dRaise); }
+    else if (raise) { float3 gt = gRaise - nG * dot(gRaise, nG); n = normalize(nG - gt * dRaise); }
     // (translucent, lying on something: a smooth sheet, most of its little humps levelled in the shading)
     else if (landed && Tint.w < 0.5 && sd < 1e8 && !raise) n = normalize(lerp(n, nS, More2.w > 0.99 ? 0 : 0.8));
     float4 clip = mul(float4(p, 1), VP);
