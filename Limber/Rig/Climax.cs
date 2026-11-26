@@ -437,6 +437,7 @@ public sealed class ClimaxService
             if(into.Length < _outCount)
                 into = new Piece[Math.Max(_outCount, into.Length * 2)];
             Array.Copy(_out, into, _outCount);
+            TakenSeq = PublishSeq;
             return _outCount;
         }
     }
@@ -567,8 +568,13 @@ public sealed class ClimaxService
         {
             (_out, _build) = (_build, _out);
             _outCount = _buildCount;
+            PublishSeq++;
+            PublishThread = Environment.CurrentManagedThreadId;
         }
     }
+
+    /// <summary>Research: how many times the liquid has been handed over, the one last taken, on which thread.</summary>
+    public static volatile int PublishSeq, TakenSeq, PublishThread;
 
     /// <summary><paramref name="kind"/>: 0 a drop, 1 the string between two drops in flight, 2 a piece of a hanging strand.</summary>
     /// <summary>How long a hanging strand lasts before it has thinned away, seconds.</summary>

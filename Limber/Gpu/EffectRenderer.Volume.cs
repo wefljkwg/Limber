@@ -875,6 +875,8 @@ GOut PsDecal(VOut i)
     private static int VolBuild(ClimaxLook look)
     {
         int count = LiquidSource!.Take(ref _lqTake);
+        LqAhead[Math.Clamp(Limber.Rig.ClimaxService.TakenSeq - _lqPresentSeq, 0, 3)]++;
+        LqDrawThread = Environment.CurrentManagedThreadId;
         // ("how deep it is there": higher, and the drops sit less far in)
         VolSinkNow = Math.Clamp(VolSink - (look.CoatHeight - 0.3f) * 0.45f, 0.05f, 0.62f);
         int n = 0;

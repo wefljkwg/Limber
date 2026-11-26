@@ -209,6 +209,8 @@ Out PsLiquid(float4 pos : SV_Position)
     /// <summary>When the picture is finished: the next frame starts.</summary>
     public static void LiquidFrame()
     {
+        _lqPresentSeq = Limber.Rig.ClimaxService.PublishSeq;
+        LqPresentThread = Environment.CurrentManagedThreadId;
         if(_volBlobs > 0)
         {
             VolFrames++;
@@ -241,6 +243,10 @@ Out PsLiquid(float4 pos : SV_Position)
     private static long _lqTick;
     private static double _lqFrameMs;
     public static bool LiquidCamProbe;
+    // (research: for each picture, how many bone updates newer than the last finished picture the liquid drawn in it is)
+    internal static int _lqPresentSeq;
+    public static int LqPresentThread, LqDrawThread;
+    public static readonly int[] LqAhead = new int[4];
     /// <summary>The longest frame since last asked (ms).</summary>
     public static double LqWorstMs;
 
