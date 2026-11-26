@@ -258,6 +258,7 @@ public sealed class ClimaxSurface
         var readClock = System.Diagnostics.Stopwatch.StartNew();
         long readMs = 0;
         var names = new List<string>();
+        string readNote = "";
         var slotOf = new Dictionary<string, int>(StringComparer.Ordinal);
         var pos = new List<Vector3>();
         var nrm = new List<Vector3>();
@@ -277,16 +278,21 @@ public sealed class ClimaxSurface
         {
             fileIndex++;
             byte[]? data;
+            int before = pos.Count;
             try
             {
                 data = Limber.UI.LimberTab.ReadModelFile(file);
             }
-            catch
+            catch(Exception e)
             {
+                readNote += $"{shortNames[fileIndex]} unread ({e.Message}); ";
                 continue;
             }
             if(data == null)
+            {
+                readNote += $"{shortNames[fileIndex]} not found; ";
                 continue;
+            }
             try
             {
                 var (offset, size, layouts) = MdlRigger.Layout(data);
@@ -370,11 +376,14 @@ public sealed class ClimaxSurface
                     }
                 }
             }
-            catch
+            catch(Exception e)
             {
                 // (a model it can't read is left out)
+                readNote += $"{shortNames[fileIndex]} failed ({e.Message}); ";
             }
+            readNote += $"{shortNames[fileIndex]} {pos.Count - before}; ";
         }
+        Plugin.Log.Information($"Limber: climax skin models: {readNote}");
         if(pos.Count == 0)
             return null;
         readMs = readClock.ElapsedMilliseconds;
