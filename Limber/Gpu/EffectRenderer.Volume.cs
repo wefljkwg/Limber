@@ -19,7 +19,7 @@ public static unsafe partial class EffectRenderer
     public static bool LiquidVolumeOn = true;
     /// <summary>Tunables (research console): the surface's level, how far the landed balls sit in the skin (of their
     /// size), sizes of landed / airborne balls, which of the game's layers is the colour of things (-1: none).</summary>
-    public static float VolIso = 0.44f, VolSink = 0.16f, VolSinkHeap = 0.05f, VolCoat = 1.6f, VolAir = 1.5f, VolGamma = 1f, VolShade = 1f, VolRatioMax = 3f, VolSmooth = 1.4f, VolGain = 1.28f, VolGlint = 0.9f, VolLink = 2.2f, VolFilm = 0.001f, VolLaplace = 0.25f, VolMid = 0.4f, VolRim = 0.4f, VolRimIn = 3f, VolRimBand = 4f, VolPool = 0.3f, VolMetaWide = 14f, VolMetaLevel = 1f, VolPoolFrom = 6f, VolPoolTo = 16f, VolOpaqueUp = 0.7f, VolAirMilk = 0.7f, VolLone = 0.6f, VolMergeFrom = 4500f, VolMergeMost = 1.9f, VolMergeNow, VolLoneFlat = 0.22f, VolMilkMax = 0.62f, VolMilkAt = 0.0013f, VolMilkRim = 6f, VolMilkGlint = 0f, VolMilkBright = 0.95f, VolFlat = 0.42f, VolFlatHeap = 0.5f, VolHeapAt = 9f, VolGrow = 0.04f, VolMerge = 0.005f, VolString = 1.1f, VolChroma = 0.5f;
+    public static float VolIso = 0.44f, VolSink = 0.16f, VolSinkHeap = 0.05f, VolCoat = 1.6f, VolAir = 1.5f, VolGamma = 1f, VolShade = 1f, VolRatioMax = 3f, VolSmooth = 1.4f, VolGain = 1.28f, VolGlint = 0.9f, VolLink = 2.2f, VolFilm = 0.001f, VolLaplace = 0.25f, VolMid = 0.4f, VolRim = 0.4f, VolRimIn = 3f, VolRimBand = 4f, VolPool = 0.3f, VolMetaWide = 14f, VolMetaLevel = 0.7f, VolPoolFrom = 3f, VolPoolTo = 9f, VolOpaqueUp = 0.7f, VolAirMilk = 0.7f, VolLone = 0.6f, VolMergeFrom = 4500f, VolMergeMost = 1.9f, VolMergeNow, VolLoneFlat = 0.22f, VolMilkMax = 0.62f, VolMilkAt = 0.0013f, VolMilkRim = 6f, VolMilkGlint = 0f, VolMilkBright = 0.95f, VolFlat = 0.42f, VolFlatHeap = 0.5f, VolHeapAt = 9f, VolGrow = 0.04f, VolMerge = 0.005f, VolString = 1.1f, VolChroma = 0.5f;
     public static int VolAlbedo = 2, VolDebug;
     public static bool VolSoft = true;
     /// <summary>Research: the game's layers (their textures), for the console's snapd3d.</summary>
@@ -503,7 +503,7 @@ GOut PsDecal(VOut i)
     public static int VolLaplaceTimes = 1;
     public static float VolWeighPow = 0.4f, VolWeighMost = 2.5f, VolBeadWeight = 4f;
     // (the levels of gathered liquid between which it rises, how high it stands at most (m), how strongly the film shows its slopes)
-    public static float VolRaiseA = 3f, VolRaiseB = 24f, VolRaiseHigh = 0.006f, VolRaiseBump = 1.5f;
+    public static float VolRaiseA = 1f, VolRaiseB = 8f, VolRaiseHigh = 0.007f, VolRaiseBump = 1.5f;
     private static uint _volDecalMask = 0xFFFFFFFF;
     /// <summary>Written into the game's own layers before it lights the picture (else: drawn on the lit picture).</summary>
     public static bool VolDecal = true;
@@ -917,7 +917,8 @@ GOut PsDecal(VOut i)
         }
         _volLandedEnd = landedEnd;
         _volJoinStart = n;
-        if(VolLink > 0f && landedEnd > 0)
+        // (not with the film: its outline is the drops' reaches added up, and the balls between made it a web of rings)
+        if(VolLink > 0f && landedEnd > 0 && !VolDecal)
             n = VolJoin(n, landedEnd);
         return n;
     }
