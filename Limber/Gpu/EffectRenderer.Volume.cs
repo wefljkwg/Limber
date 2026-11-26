@@ -24,7 +24,7 @@ public static unsafe partial class EffectRenderer
     public static bool VolSoft = true;
     /// <summary>Research: the game's layers (their textures), for the console's snapd3d.</summary>
     public static string VolLayerPointers => string.Join(" ", System.Linq.Enumerable.Select(_volG, g => g.ToString("X")));
-    public static string VolInfo => $"body: {_volBlobs} balls (typical {_volMeanR * 1000f:0.0} mm), drawn {_volDrawn} time(s) last frame, landed {VolLandedIn} made {VolLandedOut} (boxes of {VolMergeNow * 1000f:0.0} mm), layers {_volGSeen}, a frame takes {_lqFrameMs:0.0} ms, its build {_volBuildMs:0.00} ms; targets {LiquidTargets.Count}, watched meshes {_map.Count}, hooks {(_drawIndexed?.IsEnabled ?? false)}/{(_drawIndexedInstanced?.IsEnabled ?? false)}, waiting since frame {_volPendingFrame} of {_lqFrame}, failed {_lqFailed}, effects error '{_error}'; {LiquidError}";
+    public static string VolInfo => $"body: {_volBlobs} balls (typical {_volMeanR * 1000f:0.0} mm), drawn {_volDrawn} time(s) last frame, most in a cell {VolMostInCell}, landed {VolLandedIn} made {VolLandedOut} (boxes of {VolMergeNow * 1000f:0.0} mm), layers {_volGSeen}, a frame takes {_lqFrameMs:0.0} ms, its build {_volBuildMs:0.00} ms; targets {LiquidTargets.Count}, watched meshes {_map.Count}, hooks {(_drawIndexed?.IsEnabled ?? false)}/{(_drawIndexedInstanced?.IsEnabled ?? false)}, waiting since frame {_volPendingFrame} of {_lqFrame}, failed {_lqFailed}, effects error '{_error}'; {LiquidError}";
 
     private const float VolCell = 0.028f;
     private static nint _volVs, _volPs, _volCb, _volRaster, _volDepthLess, _volDepthGreater, _volBg, _volBgSrv;
@@ -128,7 +128,7 @@ float FieldW(float3 p, out float3 g, float wide)
     [loop] for (int k = 0; k < 8; k++)
     {
         uint e = Cells[HashOf(c0 + int3(k & 1, (k >> 1) & 1, (k >> 2) & 1))];
-        uint start = e >> 8, n = min(e & 255, 40);
+        uint start = e >> 8, n = min(e & 255, 64);
         [loop] for (uint j = 0; j < n; j++)
         {
             Ball bl = Drops[start + j];
@@ -521,6 +521,7 @@ GOut PsDecal(VOut i)
     private static uint _volDecalMask = 0xFFFFFFFF;
     /// <summary>Written into the game's own layers before it lights the picture (else: drawn on the lit picture).</summary>
     public static bool VolDecal = true;
+    public static int VolMostInCell;
     /// <summary>The liquid drawn with the game's own camera for the picture (its constants, copied at her draw), not the game's camera as it is now.</summary>
     public static bool VolGameCam = true;
     private static nint _volGameCam;
@@ -1253,6 +1254,11 @@ GOut PsDecal(VOut i)
             sumR += p.W;
         }
         _volMeanR = sumR / n;
+        int most = 0;
+        for(int h = 0; h < LqTable; h++)
+            if(counts[h] > most)
+                most = counts[h];
+        VolMostInCell = most;
         var start = _volStart;
         int at = 0;
         for(int h = 0; h < LqTable; h++)

@@ -597,6 +597,7 @@ public sealed class ClimaxService
     public static bool DripOffParts;
     /// <summary>Drops tested against a moving body where it was at each moment of the frame (see _moved).</summary>
     public static bool MovingBodies = true;
+    public static float SubFrom = 2500f;
     /// <summary>Liquid gathered on skin flows: from how many drops at a place, fully at how many, how fast (m/s), how much outward.</summary>
     public static float FlowFrom = 3.5f, FlowFull = 9f, FlowSpeed = 0.03f, FlowSpread = 0.5f;
 
@@ -2267,6 +2268,9 @@ public sealed class ClimaxService
         {
             // (drawn a little bigger than they are, so neighbours overlap into one surface)
             float size = MathF.Max(s._config.ClimaxLook?.DrawSize ?? 1f, 0.05f) * 2.4f * MathF.Max(e.Drop, 0.0015f);
+            // (where a great deal has landed, gathered in bigger steps: past the drawing's limit of balls in one place,
+            // the ones over it were left out, and the liquid already there broke up into holes as more came)
+            float subStep = SubStep * Math.Clamp(MathF.Sqrt(LandedCount / MathF.Max(SubFrom, 1f)), 1f, 3f);
             float stay = e.Stay, fade = MathF.Max(e.FadeTime, 0.01f);
             // (a drop on a stretched string is drawn as thin as the string: no beads along it)
             var thinOf = new float[_n];
@@ -2304,8 +2308,8 @@ public sealed class ClimaxService
                         {
                             t1 = Vector3.Normalize(t1);
                             var t2 = Vector3.Cross(sn, t1);
-                            int qa = Math.Clamp((int)MathF.Floor(Vector3.Dot(_local[i], t1) / SubStep) + 4, 0, 7);
-                            int qb = Math.Clamp((int)MathF.Floor(Vector3.Dot(_local[i], t2) / SubStep) + 4, 0, 7);
+                            int qa = Math.Clamp((int)MathF.Floor(Vector3.Dot(_local[i], t1) / subStep) + 4, 0, 7);
+                            int qb = Math.Clamp((int)MathF.Floor(Vector3.Dot(_local[i], t2) / subStep) + 4, 0, 7);
                             sub = qa * 8 + qb + 1;
                         }
                     }
