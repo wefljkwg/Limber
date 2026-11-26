@@ -1949,6 +1949,7 @@ public sealed class Plugin : IDalamudPlugin
                 if(a.Length > 2 && a[1] == "gamecam") Limber.Gpu.EffectRenderer.VolGameCam = a[2] == "on";
                 if(a.Length > 2 && a[1] == "airdark") Limber.Gpu.EffectRenderer.VolAirDark = float.Parse(a[2], inv);
                 if(a.Length > 3 && a[1] == "floor") { Limber.Rig.ClimaxService.FloorSplat = float.Parse(a[2], inv); Limber.Rig.ClimaxService.FloorStick = float.Parse(a[3], inv); }
+                if(a.Length > 2 && a[1] == "moving") Limber.Rig.ClimaxService.MovingBodies = a[2] == "on";
                 if(a.Length > 2 && a[1] == "hangroot") Limber.Rig.ClimaxService.HangRoot = float.Parse(a[2], inv);
                 if(a.Length > 2 && a[1] == "milkrim") Limber.Gpu.EffectRenderer.VolMilkRim = float.Parse(a[2], inv);
                 if(a.Length > 2 && a[1] == "milkglint") Limber.Gpu.EffectRenderer.VolMilkGlint = float.Parse(a[2], inv);

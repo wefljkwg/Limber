@@ -595,6 +595,8 @@ public sealed class ClimaxService
     /// <summary>How much thicker a hanging strand is where it leaves (a tongue of liquid tapering to a thread).</summary>
     public static float HangRoot = 3.2f, FloorSplat = 1.6f, FloorStick = 6f, SubStep = 0.005f, HangBead = 1.8f, HangFatMost = 3.2f;
     public static bool DripOffParts;
+    /// <summary>Drops tested against a moving body where it was at each moment of the frame (see _moved).</summary>
+    public static bool MovingBodies = true;
     /// <summary>Liquid gathered on skin flows: from how many drops at a place, fully at how many, how fast (m/s), how much outward.</summary>
     public static float FlowFrom = 3.5f, FlowFull = 9f, FlowSpeed = 0.03f, FlowSpread = 0.5f;
 
@@ -818,7 +820,12 @@ public sealed class ClimaxService
 
         // The drops: [0, _n) in use (a drop that goes is swapped with the last).
         private int _n, _capacity;
-        private Vector3[] _x = [], _v = [], _p = [], _local = [], _localNormal = [], _newV = [], _wn = [];
+        private Vector3[] _x = [], _v = [], _p = [], _local = [], _localNormal = [], _newV = [], _wn = [], _x0 = [];
+        // (how far each body moved since the last frame, and the step being worked: a drop is tested against the body
+        // where it was at that moment of the frame, not where it is at the frame's end. Running, a body moves ten
+        // centimetres a frame, and drops in its way ended up inside it, where they were left)
+        private readonly Dictionary<nint, Vector3> _lastRoot = new(), _moved = new();
+        private int _stepAt, _stepsIn = 2;
         private float[] _age = [], _landedAge = [], _lambda = [], _rest = [];
         private int[] _bone = [], _link = [], _remap = [], _point = [];
         private float[] _pointOff = [], _size = [], _run = [], _ran = [], _fat = [];
@@ -863,6 +870,7 @@ public sealed class ClimaxService
             if(capacity <= _capacity)
                 return;
             Array.Resize(ref _x, capacity);
+            Array.Resize(ref _x0, capacity);
             Array.Resize(ref _v, capacity);
             Array.Resize(ref _p, capacity);
             Array.Resize(ref _newV, capacity);
@@ -1547,9 +1555,22 @@ public sealed class ClimaxService
             float stringK = 0.25f + 0.5f * visc, stringFar = 2f + 10f * visc;
             // (how fast a hanging strand is let out, metres a second a link: runny quickly, thick slowly)
             float hangPay = 0.012f * (1.5f - visc);
+            _moved.Clear();
+            foreach(var b in near)
+            {
+                var mv = _lastRoot.TryGetValue(b.Address, out var lr) ? b.Root - lr : Vector3.Zero;
+                _moved[b.Address] = mv.LengthSquared() < 1f && MovingBodies ? mv : Vector3.Zero;
+            }
+            _lastRoot.Clear();
+            foreach(var b in bodies.Values)
+                _lastRoot[b.Address] = b.Root;
+            _stepsIn = steps;
             for(int step = 0; step < steps; step++)
             {
                 int n = _n;
+                _stepAt = step;
+                for(int i = 0; i < n; i++)
+                    _x0[i] = _x[i];
                 for(int i = 0; i < n; i++)
                 {
                     if(_state[i] == Air)
@@ -1943,13 +1964,43 @@ public sealed class ClimaxService
             foreach(var b in near)
             {
                 float reach = (b.Reach + r) * bodySize;
-                if(Vector3.DistanceSquared(q, b.Center) > reach * reach)
+                if(Vector3.DistanceSquared(q, b.Center) > reach * reach + 0.04f)
                     continue;
                 bool self = b.Address == _source;
+                // (into where the body is at the frame's end: the part of its move still to come this frame added)
+                var mv = _moved.TryGetValue(b.Address, out var m0) ? m0 : Vector3.Zero;
+                var shiftEnd = mv * (1f - (_stepAt + 1f) / _stepsIn);
+                q += shiftEnd;
                 // its real skin: the nearest point of its models, the drop kept out along that point's normal
                 if(b.Skin is { } skin)
                 {
                     int k = ClimaxSurface.Nearest(skin, q, r * 2.5f + 0.006f, out float outward);
+                    // (not found near the skin, or well inside: if it came from outside this step, it crossed the
+                    // skin on the way; it's put back where it did)
+                    if((k < 0 || outward < -0.03f) && (!self || _clearOfSelf[i]))
+                    {
+                        var from = _x0[i] + mv * (1f - (float)_stepAt / _stepsIn);
+                        float span = Vector3.Distance(from, q);
+                        if(span > r * 1.5f)
+                        {
+                            int samples = Math.Clamp((int)MathF.Ceiling(span / (r * 1.5f + 0.004f)), 2, 12);
+                            for(int sI = 1; sI <= samples; sI++)
+                            {
+                                var at = Vector3.Lerp(from, q, (float)sI / samples);
+                                int k2 = ClimaxSurface.Nearest(skin, at, r * 2.5f + 0.006f, out float o2);
+                                if(k2 >= 0 && o2 < r * 2.5f && o2 >= -0.03f)
+                                {
+                                    q = at;
+                                    k = k2;
+                                    outward = o2;
+                                    break;
+                                }
+                            }
+                        }
+                    }
+                    q -= shiftEnd;
+                    if(k >= 0)
+                        outward = Vector3.Dot(q + shiftEnd - skin.Pos[k], skin.Nrm[k]);
                     if(k < 0 || outward >= r * 2.5f)
                         continue;
                     if(self && !_clearOfSelf[i])
@@ -1999,6 +2050,7 @@ public sealed class ClimaxService
                         normal = nk;
                     }
                 }
+                q -= shiftEnd;
             }
             if(!insideSelf)
                 _clearOfSelf[i] = true;
