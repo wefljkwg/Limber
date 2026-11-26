@@ -278,6 +278,25 @@ public sealed class ClimaxEmitter
         }
     }
 
+    // (what stays when its settings are put back as they come: what it is, where it is, what it aims at and may hit)
+    private static readonly HashSet<string> Kept = new()
+    {
+        nameof(Id), nameof(Name), nameof(Shooting), nameof(Character), nameof(Bone), nameof(Offset), nameof(WorldPosition),
+        nameof(Aim), nameof(Yaw), nameof(Pitch), nameof(Target), nameof(TargetBone), nameof(TargetOffset), "HitSelf", "HitOnlyTicked", "HitNames",
+    };
+
+    /// <summary>Every setting of the liquid and its spurts back as a new emitter has them; where it is and what it aims at kept.</summary>
+    public void ResetSettings()
+    {
+        var fresh = new ClimaxEmitter();
+        foreach(var p in typeof(ClimaxEmitter).GetProperties(System.Reflection.BindingFlags.Public | System.Reflection.BindingFlags.Instance))
+        {
+            if(!p.CanRead || !p.CanWrite || p.GetIndexParameters().Length > 0 || Kept.Contains(p.Name))
+                continue;
+            p.SetValue(this, p.GetValue(fresh));
+        }
+    }
+
     public ClimaxEmitter Copy()
     {
         var c = (ClimaxEmitter)MemberwiseClone();

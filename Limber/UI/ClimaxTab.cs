@@ -302,6 +302,27 @@ public sealed class ClimaxTab
         if(ImGui.Button("Copy###copy"))
             copy = e;
         ImGui.SameLine();
+        if(ImGui.Button("Reset to defaults###reset"))
+            ImGui.OpenPopup("clx_reset");
+        if(ImGui.IsItemHovered())
+            ImGui.SetTooltip("Puts every setting of its liquid and spurts back as a new emitter has them.\nWhere it is, what it aims at and who it may hit stay as they are.");
+        if(ImGui.BeginPopup("clx_reset"))
+        {
+            ImGui.TextUnformatted($"Reset {e.Name}'s settings to the defaults?");
+            if(ImGui.Button("Reset###reset_yes"))
+            {
+                bool shooting = e.Shooting;
+                e.ResetSettings();
+                e.Shooting = shooting;
+                _dirty = true;
+                ImGui.CloseCurrentPopup();
+            }
+            ImGui.SameLine();
+            if(ImGui.Button("Cancel###reset_no"))
+                ImGui.CloseCurrentPopup();
+            ImGui.EndPopup();
+        }
+        ImGui.SameLine();
         if(ImGui.Button("Remove###remove"))
             remove = e;
 
