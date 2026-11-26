@@ -610,6 +610,9 @@ public sealed class ClimaxService
     /// <summary>Drops tested against a moving body where it was at each moment of the frame (see _moved).</summary>
     public static bool MovingBodies = true;
     public static float SubFrom = 2500f;
+    /// <summary>Past how many drops on one point of the skin they're used again when there's no room for more.</summary>
+    public static int RecycleAt = 3;
+    public static int RecycledCount;
     /// <summary>Liquid gathered on skin flows: from how many drops at a place, fully at how many, how fast (m/s), how much outward.</summary>
     public static float FlowFrom = 3.5f, FlowFull = 9f, FlowSpeed = 0.03f, FlowSpread = 0.5f;
 
@@ -926,9 +929,29 @@ public sealed class ClimaxService
 
         private int New(Vector3 at, Vector3 vel)
         {
+            int i;
             if(_n >= _capacity)
-                return -1;
-            int i = _n++;
+            {
+                // (no room: a drop from where many lie already, used again)
+                i = -1;
+                while(_spare.Count > 0)
+                {
+                    int c = _spare.Pop();
+                    if(c < _n && _state[c] == Stuck)
+                    {
+                        i = c;
+                        break;
+                    }
+                }
+                if(i < 0)
+                    return -1;
+                for(int o = 0; o < _n; o++)
+                    if(_link[o] == i)
+                        _link[o] = -1;
+                RecycledCount++;
+            }
+            else
+                i = _n++;
             _x[i] = at;
             _p[i] = at;
             _v[i] = vel;
@@ -1854,6 +1877,39 @@ public sealed class ClimaxService
             }
             Shapes(h);
             Compact();
+            Spares();
+        }
+
+        // When there's no room for more drops: the drops at places where many lie already (past RecycleAt on one point
+        // of the skin) are used again for new ones. Without room the spurts stopped coming out at all, and what
+        // dripped off took liquid away that nothing put back: the coat broke up into holes as she was shot more.
+        private readonly Stack<int> _spare = new();
+        private readonly Dictionary<long, int> _onPoint = new();
+        private bool[] _linkedTo = [];
+
+        private void Spares()
+        {
+            _spare.Clear();
+            if(_n < _capacity * 0.9f)
+                return;
+            if(_linkedTo.Length < _n)
+                _linkedTo = new bool[_capacity];
+            Array.Clear(_linkedTo, 0, _n);
+            for(int i = 0; i < _n; i++)
+                if(_link[i] >= 0 && _link[i] < _n)
+                    _linkedTo[_link[i]] = true;
+            _onPoint.Clear();
+            // (the newest drops at a place kept; the oldest past the limit go first)
+            for(int i = _n - 1; i >= 0; i--)
+            {
+                if(_state[i] != Stuck || _point[i] < 0 || _linkedTo[i])
+                    continue;
+                long key = ((long)_body[i] << 20) ^ _point[i];
+                int c = _onPoint.GetValueOrDefault(key) + 1;
+                _onPoint[key] = c;
+                if(c > RecycleAt)
+                    _spare.Push(i);
+            }
         }
 
         // Each flying drop's shape from the drops around it (Yu and Turk): flat in a sheet, long along a string, round
