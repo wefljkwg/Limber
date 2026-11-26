@@ -156,8 +156,8 @@ float4 LightAt(int2 px)
     float3 b = Bg.Load(int3(px, 0)).rgb;
     if (Par.w < -0.5) return float4(b / float3(0.62, 0.42, 0.33), 1);
     float3 a = max(Layer(px), 0.0001);
-    float w = smoothstep(0.08, 0.3, max(a.r, max(a.g, a.b)));
-    return float4(min(b / max(a, 0.12), b * Right.w + 0.02) * w, w);
+    float w = smoothstep(Rim2b.x < 0 ? 0.08 : 0.025, Rim2b.x < 0 ? 0.3 : 0.12, max(a.r, max(a.g, a.b)));
+    return float4(min(b / max(a, 0.04), b * Right.w + 0.02) * w, w);
 }
 
 float3 WideAt(float2 wp, int2 wh)
