@@ -304,7 +304,10 @@ POut PsBlob(VOut i)
     alpha *= More.z;
     float3 lit = Tint.rgb * E * shade + float3(1, 0.98, 0.95) * glint * (0.15 + bright);
     float2 bend = float2(dot(n, Right.xyz), -dot(n, Up.xyz)) * 14;
-    float3 through = Bg.Load(int3(clamp(px + int2(bend), int2(0, 0), hi), 0)).rgb * float3(0.93, 0.93, 0.9);
+    float3 through = Bg.Load(int3(clamp(px + int2(landed ? bend * 0.3 : bend), int2(0, 0), hi), 0)).rgb;
+    if (!landed) through *= float3(0.93, 0.93, 0.9);
+    // (liquid lying thin on something only ever lightens it, in its own colour: a thin rim was a grey ring on warm skin)
+    if (landed) lit = lerp(max(lit, through * 1.18), lit, smoothstep(0.2, 0.75, alpha));
     o.col = float4(lerp(through, lit, alpha), 1);
     if (Par.z > 0.5 && Par.z < 1.5) o.col = float4(n * 0.5 + 0.5, 1) * bright;
     if (Par.z > 1.5 && Par.z < 2.5) o.col = float4(E, 1);
