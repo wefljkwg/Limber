@@ -104,6 +104,7 @@ public sealed class ClimaxSurface
                 if(key != person.Key && files.Count > 0)
                 {
                     person.Key = key;
+                    Plugin.Log.Information($"Limber: climax skin: reading {files.Count} models for {address:X}");
                     person.Making = Task.Run(() => Read(files, key, body));
                 }
             }
@@ -114,6 +115,7 @@ public sealed class ClimaxSurface
             {
                 if(making.Result is { } made && made.Key == person.Key)
                 {
+                    Plugin.Log.Information($"Limber: climax skin: ready for {address:X}");
                     person.Rest = made;
                     person.RestInfo = null;
                 }
@@ -253,6 +255,8 @@ public sealed class ClimaxSurface
 
     private static Rest? Read(List<string> files, string key, ushort body)
     {
+        var readClock = System.Diagnostics.Stopwatch.StartNew();
+        long readMs = 0;
         var names = new List<string>();
         var slotOf = new Dictionary<string, int>(StringComparer.Ordinal);
         var pos = new List<Vector3>();
@@ -373,6 +377,7 @@ public sealed class ClimaxSurface
         }
         if(pos.Count == 0)
             return null;
+        readMs = readClock.ElapsedMilliseconds;
         // each model's refit to this body
         var fit = new Dictionary<string, Matrix4x4>?[files.Count];
         string fitNote = "";
@@ -395,6 +400,7 @@ public sealed class ClimaxSurface
         {
             fitNote += "refit failed: " + e.Message;
         }
+        Plugin.Log.Information($"Limber: climax skin read: {files.Count} models, {pos.Count} points, reading {readMs} ms, refit {readClock.ElapsedMilliseconds - readMs} ms");
         return new Rest
         {
             Fit = fit, FitNote = fitNote,
