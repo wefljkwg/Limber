@@ -945,9 +945,7 @@ public sealed class ClimaxService
                 }
                 if(i < 0)
                     return -1;
-                for(int o = 0; o < _n; o++)
-                    if(_link[o] == i)
-                        _link[o] = -1;
+                // (nothing hangs from a spare: see Spares)
                 RecycledCount++;
             }
             else
