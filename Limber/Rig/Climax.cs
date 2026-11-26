@@ -567,6 +567,8 @@ public sealed class ClimaxService
     /// <summary>How much thicker a hanging strand is where it leaves (a tongue of liquid tapering to a thread).</summary>
     public static float HangRoot = 3.2f, HangFatMost = 3.2f;
     public static bool DripOffParts;
+    /// <summary>Liquid gathered on skin flows: from how many drops at a place, fully at how many, how fast (m/s), how much outward.</summary>
+    public static float FlowFrom = 2f, FlowFull = 7f, FlowSpeed = 0.03f, FlowSpread = 0.8f;
 
     private void Add(Vector3 a, float ra, Vector3 b, float rb, float kind = 0f)
     {
@@ -792,6 +794,7 @@ public sealed class ClimaxService
         private float[] _age = [], _landedAge = [], _lambda = [], _rest = [];
         private int[] _bone = [], _link = [], _remap = [], _point = [];
         private float[] _pointOff = [], _size = [], _run = [], _ran = [], _fat = [];
+        private readonly Dictionary<nint, int[]> _crowd = new();
         private Vector3[] _dp = [];
         /// <summary>Flying drops' and strings' drawn size, as a share of landed liquid's.</summary>
         public static float AirSize = 0.5f;
@@ -1332,6 +1335,20 @@ public sealed class ClimaxService
                 near.Add(b);
             }
 
+            // How much liquid lies at each point of each skin (counted afresh each step): where much has gathered it
+            // flows, downhill and outward, until it's a thin film; a thin film stays where it is. (As a real smear
+            // does: how easily a layer of liquid moves goes steeply by how thick it is.)
+            foreach(var cr in _crowd.Values)
+                Array.Clear(cr);
+            for(int i = 0; i < _n; i++)
+                if(_state[i] == Stuck && _point[i] >= 0 && bodies.TryGetValue(_body[i], out var cb) && cb.Skin is { } cs && _point[i] < cs.Count)
+                {
+                    if(!_crowd.TryGetValue(_body[i], out var cr) || cr.Length < cs.Count)
+                        _crowd[_body[i]] = cr = new int[cs.Count];
+                    cr[_point[i]]++;
+                }
+            float flowVisc = Math.Clamp(e.Viscosity, 0f, 1f);
+
             // landed drops first: carried by their bones, running down the skin, dripping off undersides
             for(int i = 0; i < _n; i++)
             {
@@ -1357,10 +1374,24 @@ public sealed class ClimaxService
                     _landedAge[i] += dt;
                     float slow = e.RunSpeed * MathF.Max(1f - _landedAge[i] / MathF.Max(e.RunTime, 0.01f), Math.Clamp(e.Creep, 0f, 1f)) * 0.25f;
                     float runS = _run[i] > 0f ? MathF.Max(e.DripSpeed, 0f) * (0.5f + ((i * 7919) % 100) / 100f) : slow;
+                    float crowd = _crowd.TryGetValue(_body[i], out var crowdOf) && k < crowdOf.Length ? crowdOf[k] : 1f;
+                    float heavy = Math.Clamp((crowd - FlowFrom) / MathF.Max(FlowFull - FlowFrom, 0.5f), 0f, 1f);
+                    heavy = heavy * heavy * (3f - 2f * heavy) * (_landedAge[i] > 0.15f ? 1f : 0f);
+                    float flowS = FlowSpeed * (1.4f - flowVisc) * heavy;
+                    runS = MathF.Max(runS, flowS);
                     if(runS > 0f)
                     {
                         var down = new Vector3(0, -1, 0);
                         var along = down - sn * Vector3.Dot(down, sn);
+                        if(heavy > 0f)
+                        {
+                            // (outward as well as down: each drop its own way across the skin, changing now and then)
+                            float ang = ((i * 2654435761u + (uint)(_landedAge[i] * 1.5f) * 40503u) % 6283u) * 0.001f;
+                            var t1 = Vector3.Cross(sn, MathF.Abs(sn.Y) < 0.9f ? Vector3.UnitY : Vector3.UnitX);
+                            t1 = t1.LengthSquared() > 1e-8f ? Vector3.Normalize(t1) : Vector3.UnitX;
+                            var t2s = Vector3.Cross(sn, t1);
+                            along += (t1 * MathF.Cos(ang) + t2s * MathF.Sin(ang)) * (FlowSpread * heavy);
+                        }
                         float l = along.Length();
                         if(l > 0.05f)
                         {
