@@ -349,7 +349,8 @@ POut Core(VOut i)
     float wrap = saturate(dot(n, L) * 0.5 + 0.5);
     float shade = lerp(1, lerp(0.78, 1.0, pow(ndv, 0.7)) * lerp(0.84, 1.04, wrap), LightDir.w);
     // (translucent: a soft sheen, not a hard wet glint)
-    float soft = Tint.w < 0.5 ? More2.w : 1;
+    // (where it stands thick it's wet-looking even so)
+    float soft = Tint.w < 0.5 ? ((raise && hit) ? max(More2.w, 0.55) : More2.w) : 1;
     float glint = pow(ndh, Shine.y * lerp(0.3, 1, soft)) * Shine.x * soft + pow(ndh, 14) * More.w * soft + pow(1 - ndv, 4) * Shine.z * (landed && Tint.w < 0.5 ? 0 : 1);
     // how much liquid is behind this spot of its surface: down to the thing it lies on, or through itself
     float3 g2;
