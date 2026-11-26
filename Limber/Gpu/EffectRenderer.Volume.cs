@@ -1370,7 +1370,7 @@ GOut PsDecal(VOut i)
                 if(cmr != null && cmr->CurrentCamera != null && cmr->CurrentCamera->RenderCamera != null && n > 0)
                 {
                     var rcam = cmr->CurrentCamera->RenderCamera;
-                    var rvp = *(Matrix4x4*)&rcam->ViewMatrix * rcam->ProjectionMatrix;
+                    var rvp = Matrix4x4.Multiply(*(Matrix4x4*)&rcam->ViewMatrix, *(Matrix4x4*)&rcam->ProjectionMatrix);
                     var probe = _volSorted[0];
                     var pa = Vector4.Transform(new Vector4(probe.X, probe.Y, probe.Z, 1), vpm);
                     var pb = Vector4.Transform(new Vector4(probe.X, probe.Y, probe.Z, 1), rvp);
