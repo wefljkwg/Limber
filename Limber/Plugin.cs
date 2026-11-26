@@ -1935,6 +1935,7 @@ public sealed class Plugin : IDalamudPlugin
                 if(a.Length > 2 && a[1] == "heapat") Limber.Gpu.EffectRenderer.VolHeapAt = float.Parse(a[2], inv);
                 if(a.Length > 2 && a[1] == "milkmax") Limber.Gpu.EffectRenderer.VolMilkMax = float.Parse(a[2], inv);
                 if(a.Length > 2 && a[1] == "milkat") Limber.Gpu.EffectRenderer.VolMilkAt = float.Parse(a[2], inv);
+                if(a.Length > 2 && a[1] == "hangbead") Limber.Rig.ClimaxService.HangBead = float.Parse(a[2], inv);
                 if(a.Length > 2 && a[1] == "hangroot") Limber.Rig.ClimaxService.HangRoot = float.Parse(a[2], inv);
                 if(a.Length > 2 && a[1] == "milkrim") Limber.Gpu.EffectRenderer.VolMilkRim = float.Parse(a[2], inv);
                 if(a.Length > 2 && a[1] == "milkglint") Limber.Gpu.EffectRenderer.VolMilkGlint = float.Parse(a[2], inv);

@@ -567,7 +567,7 @@ public sealed class ClimaxService
     /// <summary>How long a hanging strand lasts before it has thinned away, seconds.</summary>
     public static float HangLife = 7f;
     /// <summary>How much thicker a hanging strand is where it leaves (a tongue of liquid tapering to a thread).</summary>
-    public static float HangRoot = 3.2f, HangFatMost = 3.2f;
+    public static float HangRoot = 3.2f, HangBead = 1.8f, HangFatMost = 3.2f;
     public static bool DripOffParts;
     /// <summary>Liquid gathered on skin flows: from how many drops at a place, fully at how many, how fast (m/s), how much outward.</summary>
     public static float FlowFrom = 3.5f, FlowFull = 9f, FlowSpeed = 0.03f, FlowSpread = 0.5f;
@@ -2277,7 +2277,7 @@ public sealed class ClimaxService
                     // (thick where it leaves the skin, drawn out thin toward its middle, swelling again into the bead)
                     float fAt = Math.Clamp(_run[i], 0f, 1f);
                     float let = Math.Clamp(MathF.Sqrt(MathF.Max(_ran[i], 1e-5f) / MathF.Max(len, 1e-5f)), 0.5f, 1f);
-                    float shape = 0.25f + HangRoot * MathF.Pow(1f - fAt, 3f) + 0.5f * MathF.Pow(fAt, 8f);
+                    float shape = 0.25f + HangRoot * MathF.Pow(1f - fAt, 3f) + HangBead * MathF.Pow(fAt, 6f);
                     float rr = size * AirSize * 0.6f * let * shape * _fat[i] * Math.Clamp((HangLife - _age[i]) / 2f, 0f, 1f);
                     if(rr <= 1e-5f)
                         continue;
