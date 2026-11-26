@@ -109,11 +109,11 @@ uint HashOf(int3 c)
 // Liquid lying on something lies flat: each of its balls is a disc (measured stretched along the way out of the
 // thing, so it reaches as far sideways but only a little way up), and so is the ball they're averaged into. Discs
 // side by side overlap into a level sheet with round rims; balls made a heap of lumps.
-static float3 gOff; static float gRbar; static float3 gNbar; static float gSbar; static float gSw; static float3 gGradSw;
+static float3 gOff; static float gRbar; static float3 gNbar; static float gSbar; static float gSw; static float gSwH; static float3 gGradSw;
 float FieldW(float3 p, out float3 g, float wide)
 {
     int3 c0 = (int3)floor(p / View.z - 0.5);
-    float sw = 0, sr = 0, ss = 0; float3 sx = 0, sn = 0, sgr = 0; g = 0;
+    float sw = 0, swh = 0, sr = 0, ss = 0; float3 sx = 0, sn = 0, sgr = 0; g = 0;
     [loop] for (int k = 0; k < 8; k++)
     {
         uint e = Cells[HashOf(c0 + int3(k & 1, (k >> 1) & 1, (k >> 2) & 1))];
@@ -129,10 +129,10 @@ float FieldW(float3 p, out float3 g, float wide)
             float3 bn = bl.b.xyz / wgt;
             v += bn * (dot(v, bn) * bl.b.w);
             float q = 1 - dot(v, v) / (d.w * d.w * wide);
-            if (q > 0) { float w = q * q * q * wgt; sgr += v * (-6 * q * q * wgt / (d.w * d.w * wide)); sw += w; sx += d.xyz * w; sr += abs(d.w) * w; sn += bn * w; ss += bl.b.w * w; }
+            if (q > 0) { float w = q * q * q; swh += w * wgt; sgr += v * (-6 * q * q * wgt / (d.w * d.w * wide)); sw += w; sx += d.xyz * w; sr += abs(d.w) * w; sn += bn * w; ss += bl.b.w * w; }
         }
     }
-    gOff = 0; gRbar = 0; gNbar = 0; gSbar = 0; gSw = sw; gGradSw = sgr;
+    gOff = 0; gRbar = 0; gNbar = 0; gSbar = 0; gSw = sw; gSwH = swh; gGradSw = sgr;
     if (sw < 1e-5) return -1;
     float3 off = p - sx / sw;
     gOff = off; gRbar = sr / sw; gSbar = ss / sw;
@@ -249,7 +249,7 @@ POut Core(VOut i)
             float3 Sp = ro + rd * t - nG * ((sd - t) * cs + 0.0002);
             FieldW(Sp, g, Rim2.z);
             // (rising fast at first, then ever more slowly, never quite level: under a heavy coat there are still swells)
-            float u = max(gSw - Raise.x, 0), K = max(Raise.y - Raise.x, 0.01) * 0.5;
+            float u = max(gSwH - Raise.x, 0), K = max(Raise.y - Raise.x, 0.01) * 0.5;
             hRaise = Raise.z * u * u / ((u + K) * (u + K));
             dRaise = Raise.z * 2 * u * K / ((u + K) * (u + K) * (u + K));
             t = sd - hRaise / cs;
@@ -273,7 +273,7 @@ POut Core(VOut i)
         float fS = FieldW(S, g, flatOnly ? Rim2.z : Par.y);
         if (fS <= -0.5) discard;
         float swS = gSw;
-        swS0 = gSw; gradS0 = gGradSw;
+        swS0 = gSwH; gradS0 = gGradSw;
         // (only how far it is across the thing's face from the liquid's middle counts, not how deep: the drops are
         // taken to lie as far under the real face as they're set to be sunk)
         float3 off = gOff;
