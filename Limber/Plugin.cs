@@ -1847,7 +1847,7 @@ public sealed class Plugin : IDalamudPlugin
                 var pr = typeof(Limber.Rig.ClimaxEmitter).GetProperty(a[2]);
                 if(e == null || pr == null)
                     return "  no such emitter or setting";
-                pr.SetValue(e, pr.Name is "Bone" or "TargetBone" ? a[3] : Parse(pr.PropertyType, a[3]));
+                pr.SetValue(e, pr.Name is "Bone" or "TargetBone" ? a[3] : pr.PropertyType == typeof(string) ? string.Join(" ", a.Skip(3)) : Parse(pr.PropertyType, a[3]));
                 return $"  {e.Name}.{pr.Name} = {pr.GetValue(e)}";
             }
             case "look":

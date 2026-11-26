@@ -54,7 +54,7 @@ public sealed class ClimaxSurface
     private const int TableSize = 1 << 16;
     private const float Cell = 0.02f;   // grid cell (m)
     private const float Spacing = 0.007f; // a point every this far (m)
-    private const float Fill = 0.012f;    // across a big triangle: a point every this far (m)
+    private const float Fill = 0.016f;    // across a big triangle: a point every this far (m)
 
     private sealed class Person
     {
