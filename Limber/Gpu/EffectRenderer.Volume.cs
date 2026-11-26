@@ -95,6 +95,9 @@ VOut VsBlob(uint id : SV_VertexID)
     float dr = abs(d.w);
     o.wp = d.xyz + toCam * dr + (r * c.x + u * c.y) * (dr * 1.2 + (d.w < 0 ? 0.005 : 0));
     o.pos = mul(float4(o.wp, 1), VP);
+    // (into the game's layers goes only what lies on something: liquid in the air is drawn afterwards, once. Its
+    // rays were worked out three times over here as well, and a spurt in the air took a tenth of a second a frame)
+    if (Extra.y > 0.5 && d.w > 0) o.pos = float4(2, 2, 2, 1);
     o.sph = d;
     return o;
 }
@@ -177,7 +180,7 @@ float3 WideAt(float2 wp, int2 wh)
 
 struct POut { float4 col : SV_Target0; float depth : SV_Depth; };
 
-static float3 gOutN; static float gOutA; static float gOutGap; static bool gOutRaised;
+static float3 gOutN; static float gOutA; static float gOutGap; static bool gOutRaised; static bool gOutLanded;
 
 // (what the game's material layer holds for skin, body and face alike)
 bool IsSkin(float4 mat) { return abs(mat.r - 0.647) < 0.04 && abs(mat.b - 0.6) < 0.07; }
@@ -406,7 +409,7 @@ POut Core(VOut i)
             alpha = max(alpha, smoothstep(0, Rim.z, tF) * saturate(lerp(lerp(Rim.x, 1, upF), lerp(Rim.y, 1, upF), bandF) + smoothstep(Rim2b.x, Rim2b.y, tF) * Rim2.x));
         }
     }
-    gOutRaised = raise && !film;
+    gOutRaised = raise && !film; gOutLanded = landed;
     if (film) glint *= alpha;
     alpha *= More.z;
     float3 lit = Tint.rgb * E * shade + float3(1, 0.98, 0.95) * glint * (0.15 + bright);
@@ -437,7 +440,7 @@ POut PsBlob(VOut i)
         float4 mat = G1.Load(int3(int2(i.pos.xy), 0));
         if (mat.b > mat.r + 0.15) discard;
         // (on skin the film is the game's own by now; only what stands out of it is drawn here)
-        if (IsSkin(mat) && !gOutRaised) discard;
+        if (IsSkin(mat) && !gOutRaised && gOutLanded) discard;
     }
     return o;
 }
@@ -1393,7 +1396,7 @@ GOut PsDecal(VOut i)
                 Rim2 = new Vector4(VolPool, VolAirMilk, VolMetaWide, VolMetaLevel),
                 Rim2b = new Vector4(VolPoolFrom, VolPoolTo, VolOpaqueUp, VolRaiseFrom),
                 Raise = new Vector4(VolRaiseA, VolRaiseB, VolRaiseHigh, VolRaiseBump),
-                Extra = new Vector4(VolAirGain, 0, 0, 0),
+                Extra = new Vector4(VolAirGain, decal ? 1 : 0, 0, 0),
                 Mat = new Vector4(VolMatR, VolMatG, VolMatB, VolMatA),
                 More2 = new Vector4(VolMilkMax, VolMilkAt, VolMilkRim, VolMilkGlint),
                 More = new Vector4(VolFilm, VolSinkNow * VolFlat, Math.Clamp(look.Opacity, 0f, 1f) * (1f - Math.Clamp(look.Transparency, 0f, 1f)), 0.12f * MathF.Max(look.Shine, 0f) / 0.12f),
@@ -1448,7 +1451,7 @@ GOut PsDecal(VOut i)
                 ((delegate* unmanaged[Stdcall]<nint, nint, void>)V(c, 17))(c, 0);
                 ((delegate* unmanaged[Stdcall]<nint, uint, void>)V(c, 24))(c, 4);
                 ((delegate* unmanaged[Stdcall]<nint, nint, nint*, uint, void>)V(c, 11))(c, _volVs, null, 0);
-                ((delegate* unmanaged[Stdcall]<nint, nint, nint*, uint, void>)V(c, 9))(c, decal ? _volPsDecal : _volPs, null, 0);
+                ((delegate* unmanaged[Stdcall]<nint, nint, nint*, uint, void>)V(c, 9))(c, decal ? _volPsDecalFilm : _volPs, null, 0);
                 nint cb = _volCb;
                 ((delegate* unmanaged[Stdcall]<nint, uint, uint, nint*, void>)V(c, 7))(c, 5, 1, &cb);
                 ((delegate* unmanaged[Stdcall]<nint, uint, uint, nint*, void>)V(c, 16))(c, 5, 1, &cb);
@@ -1458,9 +1461,7 @@ GOut PsDecal(VOut i)
                 ((delegate* unmanaged[Stdcall]<nint, uint, uint, void>)V(c, 13))(c, (uint)n * 6, 0);
                 if(decal)
                 {
-                    // (then its thin film where no surface was found; then the mark taken off again)
-                    ((delegate* unmanaged[Stdcall]<nint, nint, nint*, uint, void>)V(c, 9))(c, _volPsDecalFilm, null, 0);
-                    ((delegate* unmanaged[Stdcall]<nint, uint, uint, void>)V(c, 13))(c, (uint)n * 6, 0);
+                    // (then the mark taken off again)
                     ((delegate* unmanaged[Stdcall]<nint, nint, nint*, uint, void>)V(c, 9))(c, _volPsNull, null, 0);
                     ((delegate* unmanaged[Stdcall]<nint, nint, float*, uint, void>)V(c, 35))(c, _volNoColour, none, 0xFFFFFFFF);
                     ((delegate* unmanaged[Stdcall]<nint, nint, uint, void>)V(c, 36))(c, _volDsClear, 0);
