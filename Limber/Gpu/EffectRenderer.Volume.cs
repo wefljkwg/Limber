@@ -979,6 +979,11 @@ GOut PsDecal(VOut i)
                 }
             }
         }
+        // (in the air: balls lying almost on top of each other made one. A thick stream is many ropes and the strings
+        // between their drops, a few hundred balls in one cell of the grid; past the drawing's limit for a cell the
+        // rest were left out, liquid already landed there with them, and each pixel went through all of them)
+        if(VolAirMerge > 0f && n - landedEnd > 1)
+            n = VolMergeAir(landedEnd, n);
         _volLandedEnd = landedEnd;
         _volJoinStart = n;
         // (not with the film: its outline is the drops' reaches added up, and the balls between made it a web of rings)
@@ -988,6 +993,35 @@ GOut PsDecal(VOut i)
     }
 
     private static int[] _vjHead = new int[16384], _vjNext = new int[1024];
+    public static float VolAirMerge = 0.6f;
+    private static readonly Dictionary<(int, int, int), int> _vaCell = new();
+
+    private static int VolMergeAir(int from, int n)
+    {
+        // (a grid as fine as a fraction of the typical ball in the air)
+        float sum = 0f;
+        for(int i = from; i < n; i++)
+            sum += _volBalls[i].W;
+        float cell = MathF.Max(sum / (n - from) * VolAirMerge, 0.0008f);
+        _vaCell.Clear();
+        int w = from;
+        for(int i = from; i < n; i++)
+        {
+            var b = _volBalls[i];
+            var key = ((int)MathF.Floor(b.X / cell), (int)MathF.Floor(b.Y / cell), (int)MathF.Floor(b.Z / cell));
+            if(_vaCell.TryGetValue(key, out int at))
+            {
+                if(b.W > _volBalls[at].W)
+                    _volBalls[at].W = b.W;
+                continue;
+            }
+            _vaCell[key] = w;
+            _volBalls[w] = b;
+            _volAux[w] = _volAux[i];
+            w++;
+        }
+        return w;
+    }
     private static float[] _veAvg = new float[1024];
     private static Vector3[] _vePos = new Vector3[1024], _veOld = new Vector3[1024];
 
