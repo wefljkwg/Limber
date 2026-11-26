@@ -375,6 +375,9 @@ GOut PsDecal(VOut i)
 {
     POut c = Core(i);
     if (gOutGap > More2b.y) discard;
+    // (not on the eyes themselves: they went blank white. What a thing is made of, from a copy of that layer)
+    float4 mat = G1.Load(int3(int2(i.pos.xy), 0));
+    if (mat.b > mat.r + 0.15) discard;
     GOut o;
     float3 en = gOutN * 0.5 + 0.5;
     o.t0 = float4(en, gOutA);
@@ -405,13 +408,16 @@ GOut PsDecal(VOut i)
             Release(_gRtv[i]);
             _gRtv[i] = 0;
         }
-        Release(_gDsv); Release(_volPsDecal); Release(_volDecalBlend);
+        Release(_gDsv); Release(_volPsDecal); Release(_volDecalBlend); Release(_volMatSrv); Release(_volMat);
+        _volMat = _volMatSrv = 0;
         _gDsv = _volPsDecal = _volDecalBlend = 0;
         _gPendingFrame = _gDoneFrame = -2;
     }
 
     private static nint _volPsDecal, _volDecalBlend, _volPsDecalFilm, _volPsNull, _volDsDecalLess, _volDsDecalGreater, _volDsClear, _volNoColour;
     private static int _volBuiltFrame = -2;
+    private static nint _volMat, _volMatSrv;
+    private static uint _volMatW, _volMatH;
     /// <summary>How far behind the liquid a thing may be for the liquid to count as lying on it (metres); further: it's in the air.</summary>
     public static float VolAirGap = 0.02f;
     private static uint _volDecalMask = 0xFFFFFFFF;
@@ -1097,7 +1103,38 @@ GOut PsDecal(VOut i)
         if(tex == 0)
             return;
         if(decal)
+        {
             VolDecalBlendMake();
+            // a copy of the layer that says what each thing is made of (it's being drawn into, so can't be read itself)
+            nint mt = 0;
+            if(_gRtv[1] != 0)
+                ((delegate* unmanaged[Stdcall]<nint, nint*, void>)V(_gRtv[1], 7))(_gRtv[1], &mt);
+            if(mt != 0)
+            {
+                Texture2DDesc md;
+                ((delegate* unmanaged[Stdcall]<nint, Texture2DDesc*, void>)V(mt, 10))(mt, &md);
+                if(_volMat == 0 || md.Width != _volMatW || md.Height != _volMatH)
+                {
+                    Release(_volMatSrv);
+                    Release(_volMat);
+                    _volMat = _volMatSrv = 0;
+                    var dv = Device();
+                    var nd2 = new Texture2DDesc { Width = md.Width, Height = md.Height, MipLevels = 1, ArraySize = 1, Format = md.Format, SampleCount = 1, BindFlags = 8 };
+                    nint mo = 0;
+                    if(md.SampleCount == 1 && ((delegate* unmanaged[Stdcall]<nint, Texture2DDesc*, void*, nint*, int>)V(dv, 5))(dv, &nd2, null, &mo) >= 0)
+                    {
+                        _volMat = mo;
+                        mo = 0;
+                        if(((delegate* unmanaged[Stdcall]<nint, nint, void*, nint*, int>)V(dv, 7))(dv, _volMat, null, &mo) >= 0)
+                            _volMatSrv = mo;
+                    }
+                    _volMatW = md.Width; _volMatH = md.Height;
+                }
+                if(_volMat != 0)
+                    ((delegate* unmanaged[Stdcall]<nint, nint, nint, void>)V(c, 47))(c, _volMat, mt);
+                Release(mt);
+            }
+        }
         try
         {
             Texture2DDesc td;
@@ -1260,7 +1297,7 @@ GOut PsDecal(VOut i)
                 nint cb = _volCb;
                 ((delegate* unmanaged[Stdcall]<nint, uint, uint, nint*, void>)V(c, 7))(c, 5, 1, &cb);
                 ((delegate* unmanaged[Stdcall]<nint, uint, uint, nint*, void>)V(c, 16))(c, 5, 1, &cb);
-                nint* mine = stackalloc nint[9] { _volDropsSrv, _lqCellsSrv, decal ? 0 : _volBgSrv, decal ? 0 : _volGSrv[0], decal ? 0 : _volGSrv[1], decal ? 0 : _volGSrv[2], decal ? 0 : _volGSrv[3], decal ? 0 : _volGSrv[4], _volZSrv };
+                nint* mine = stackalloc nint[9] { _volDropsSrv, _lqCellsSrv, decal ? 0 : _volBgSrv, decal ? 0 : _volGSrv[0], decal ? _volMatSrv : _volGSrv[1], decal ? 0 : _volGSrv[2], decal ? 0 : _volGSrv[3], decal ? 0 : _volGSrv[4], _volZSrv };
                 ((delegate* unmanaged[Stdcall]<nint, uint, uint, nint*, void>)V(c, 8))(c, 20, 9, mine);
                 ((delegate* unmanaged[Stdcall]<nint, uint, uint, nint*, void>)V(c, 25))(c, 20, 2, mine);
                 ((delegate* unmanaged[Stdcall]<nint, uint, uint, void>)V(c, 13))(c, (uint)n * 6, 0);
