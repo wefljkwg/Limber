@@ -19,7 +19,7 @@ public static unsafe partial class EffectRenderer
     public static bool LiquidVolumeOn = true;
     /// <summary>Tunables (research console): the surface's level, how far the landed balls sit in the skin (of their
     /// size), sizes of landed / airborne balls, which of the game's layers is the colour of things (-1: none).</summary>
-    public static float VolIso = 0.44f, VolSink = 0.16f, VolSinkHeap = 0.05f, VolCoat = 1.6f, VolAir = 3.8f, VolGamma = 1f, VolShade = 1f, VolRatioMax = 3f, VolSmooth = 1.4f, VolGain = 1.28f, VolGlint = 0.9f, VolLink = 2.2f, VolFilm = 0.001f, VolLone = 0.6f, VolMergeFrom = 4500f, VolMergeMost = 1.9f, VolMergeNow, VolLoneFlat = 0.22f, VolMilkMax = 0.88f, VolMilkAt = 0.004f, VolMilkRim = 3.5f, VolMilkGlint = 0.2f, VolFlat = 0.42f, VolFlatHeap = 0.5f, VolHeapAt = 9f, VolGrow = 0.04f, VolMerge = 0.005f, VolString = 1.6f, VolChroma = 0.25f;
+    public static float VolIso = 0.44f, VolSink = 0.16f, VolSinkHeap = 0.05f, VolCoat = 1.6f, VolAir = 3.8f, VolGamma = 1f, VolShade = 1f, VolRatioMax = 3f, VolSmooth = 1.4f, VolGain = 1.28f, VolGlint = 0.9f, VolLink = 2.2f, VolFilm = 0.001f, VolLone = 0.6f, VolMergeFrom = 4500f, VolMergeMost = 1.9f, VolMergeNow, VolLoneFlat = 0.22f, VolMilkMax = 0.8f, VolMilkAt = 0.006f, VolMilkRim = 3.5f, VolMilkGlint = 0f, VolMilkBright = 0.78f, VolFlat = 0.42f, VolFlatHeap = 0.5f, VolHeapAt = 9f, VolGrow = 0.04f, VolMerge = 0.005f, VolString = 1.6f, VolChroma = 0.25f;
     public static int VolAlbedo = 2, VolDebug;
     public static bool VolSoft = true;
     public static string VolInfo => $"body: {_volBlobs} balls (typical {_volMeanR * 1000f:0.0} mm), drawn {_volDrawn} time(s) last frame, landed {VolLandedIn} made {VolLandedOut} (boxes of {VolMergeNow * 1000f:0.0} mm), layers {_volGSeen}, a frame takes {_lqFrameMs:0.0} ms, its build {_volBuildMs:0.00} ms; targets {LiquidTargets.Count}, watched meshes {_map.Count}, hooks {(_drawIndexed?.IsEnabled ?? false)}/{(_drawIndexedInstanced?.IsEnabled ?? false)}, waiting since frame {_volPendingFrame} of {_lqFrame}, failed {_lqFailed}, effects error '{_error}'; {LiquidError}";
@@ -52,6 +52,7 @@ public static unsafe partial class EffectRenderer
         public Vector4 Up;       // the camera's up
         public Vector4 More;     // how far round its rims the film reaches (metres of depth)
         public Vector4 More2;    // translucent: the most it covers, the thickness at which it's two thirds of that
+        public Vector4 More2b;   // translucent: how bright it is
     }
 
     private const string VolHlsl = @"
@@ -59,7 +60,7 @@ cbuffer L : register(b5)
 {
     row_major float4x4 VP;
     row_major float4x4 IVP;
-    float4 Cam; float4 View; float4 Par; float4 Tint; float4 Shine; float4 LightDir; float4 Right; float4 Up; float4 More; float4 More2;
+    float4 Cam; float4 View; float4 Par; float4 Tint; float4 Shine; float4 LightDir; float4 Right; float4 Up; float4 More; float4 More2; float4 More2b;
 };
 struct Ball { float4 a; float4 b; };   // a: place, size (negative: lying on something); b: which way is out of what it lies on, how flat it lies
 StructuredBuffer<Ball> Drops : register(t20);
@@ -284,7 +285,7 @@ POut PsBlob(VOut i)
     float shade = lerp(1, lerp(0.78, 1.0, pow(ndv, 0.7)) * lerp(0.84, 1.04, wrap), LightDir.w);
     // (translucent: a soft sheen, not a hard wet glint)
     float soft = Tint.w < 0.5 ? More2.w : 1;
-    float glint = pow(ndh, Shine.y * lerp(0.3, 1, soft)) * Shine.x * soft + pow(ndh, 14) * More.w + pow(1 - ndv, 4) * Shine.z * (landed && Tint.w < 0.5 ? 0 : 1);
+    float glint = pow(ndh, Shine.y * lerp(0.3, 1, soft)) * Shine.x * soft + pow(ndh, 14) * More.w * soft + pow(1 - ndv, 4) * Shine.z * (landed && Tint.w < 0.5 ? 0 : 1);
     // how much liquid is behind this spot of its surface: down to the thing it lies on, or through itself
     float3 g2;
     float thick = filmT;
@@ -307,7 +308,9 @@ POut PsBlob(VOut i)
     float3 through = Bg.Load(int3(clamp(px + int2(landed ? bend * 0.3 : bend), int2(0, 0), hi), 0)).rgb;
     if (!landed) through *= float3(0.93, 0.93, 0.9);
     // (liquid lying thin on something only ever lightens it, in its own colour: a thin rim was a grey ring on warm skin)
-    if (landed) lit = lerp(max(lit, through * 1.18), lit, smoothstep(0.2, 0.75, alpha));
+    // (translucent: matt and a little dimmer than pure white, as milk is; it gleamed like wet paint)
+    if (Tint.w < 0.5) lit *= More2b.x;
+    if (landed) lit = lerp(max(lit, through * 1.12), lit, smoothstep(0.2, 0.75, alpha));
     o.col = float4(lerp(through, lit, alpha), 1);
     if (Par.z > 0.5 && Par.z < 1.5) o.col = float4(n * 0.5 + 0.5, 1) * bright;
     if (Par.z > 1.5 && Par.z < 2.5) o.col = float4(E, 1);
@@ -963,6 +966,7 @@ POut PsBlob(VOut i)
                 LightDir = new Vector4(Vector3.Normalize(-fwd * 0.6f - rightV * 0.45f + upV * 0.75f), Math.Clamp(VolShade * 2.2f / MathF.Max(look.Softness, 0.3f), 0f, 2.5f)),
                 Right = new Vector4(rightV, VolRatioMax),
                 Up = new Vector4(upV, VolChroma),
+                More2b = new Vector4(VolMilkBright, 0, 0, 0),
                 More2 = new Vector4(VolMilkMax, VolMilkAt, VolMilkRim, VolMilkGlint),
                 More = new Vector4(VolFilm, VolSinkNow * VolFlat, Math.Clamp(look.Opacity, 0f, 1f) * (1f - Math.Clamp(look.Transparency, 0f, 1f)), 0.12f * MathF.Max(look.Shine, 0f) / 0.12f),
             };
