@@ -53,7 +53,8 @@ public static class ModFiles
                 failed++;
             }
         }
-        note = $"{on.Count} mods on, {result.Count} files{(failed > 0 ? $", {failed} mods unreadable" : "")}";
+        string first = on.Count > 0 ? Path.Combine(root, on[0].Dir) : "";
+        note = $"{on.Count} mods on, {result.Count} files{(failed > 0 ? $", {failed} mods unreadable" : "")} (root {root}; first {first}: folder {Directory.Exists(first)}, default {File.Exists(Path.Combine(first, "default_mod.json"))}, groups {(Directory.Exists(first) ? Directory.GetFiles(first, "group_*.json").Length : -1)})";
         return result;
     }
 
