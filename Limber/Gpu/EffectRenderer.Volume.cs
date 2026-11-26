@@ -24,7 +24,7 @@ public static unsafe partial class EffectRenderer
     public static bool VolSoft = true;
     /// <summary>Research: the game's layers (their textures), for the console's snapd3d.</summary>
     public static string VolLayerPointers => string.Join(" ", System.Linq.Enumerable.Select(_volG, g => g.ToString("X")));
-    public static string VolInfo => $"body: {_volBlobs} balls (typical {_volMeanR * 1000f:0.0} mm), drawn {_volDrawn} time(s) last frame, most in a cell {VolMostInCell}, landed {VolLandedIn} made {VolLandedOut} (boxes of {VolMergeNow * 1000f:0.0} mm), layers {_volGSeen}, a frame takes {_lqFrameMs:0.0} ms, its build {_volBuildMs:0.00} ms; targets {LiquidTargets.Count}, watched meshes {_map.Count}, hooks {(_drawIndexed?.IsEnabled ?? false)}/{(_drawIndexedInstanced?.IsEnabled ?? false)}, waiting since frame {_volPendingFrame} of {_lqFrame}, failed {_lqFailed}, effects error '{_error}'; {LiquidError}";
+    public static string VolInfo => $"body: {_volBlobs} balls (typical {_volMeanR * 1000f:0.0} mm), drawn {_volDrawn} time(s) last frame, most in a cell {VolMostInCell} (landed {VolMostLandedInCell}), landed {VolLandedIn} made {VolLandedOut} (boxes of {VolMergeNow * 1000f:0.0} mm), layers {_volGSeen}, a frame takes {_lqFrameMs:0.0} ms, its build {_volBuildMs:0.00} ms; targets {LiquidTargets.Count}, watched meshes {_map.Count}, hooks {(_drawIndexed?.IsEnabled ?? false)}/{(_drawIndexedInstanced?.IsEnabled ?? false)}, waiting since frame {_volPendingFrame} of {_lqFrame}, failed {_lqFailed}, effects error '{_error}'; {LiquidError}";
 
     private const float VolCell = 0.028f;
     private static nint _volVs, _volPs, _volCb, _volRaster, _volDepthLess, _volDepthGreater, _volBg, _volBgSrv;
@@ -60,7 +60,9 @@ public static unsafe partial class EffectRenderer
         public Vector4 Rim2;     // translucent: more in a pool; in the air
         public Vector4 Rim2b;    // translucent: the levels between which it's a pool
         public Vector4 Raise;    // the raised body: the levels between which it rises, how high (m), how strongly its slopes show in the film
-        public Vector4 Extra;    // in the air: how much brighter than the picture around it is taken to be lit
+        public Vector4 Extra;
+        public Vector4 View2;    // the most balls of a grid cell looked at
+        // (Extra: in the air: how much brighter than the picture around it is taken to be lit
     }
 
     private const string VolHlsl = @"
@@ -68,7 +70,7 @@ cbuffer L : register(b5)
 {
     row_major float4x4 VP;
     row_major float4x4 IVP;
-    float4 Cam; float4 View; float4 Par; float4 Tint; float4 Shine; float4 LightDir; float4 Right; float4 Up; float4 More; float4 More2; float4 More2b; float4 Mat; float4 Rim; float4 Rim2; float4 Rim2b; float4 Raise; float4 Extra;
+    float4 Cam; float4 View; float4 Par; float4 Tint; float4 Shine; float4 LightDir; float4 Right; float4 Up; float4 More; float4 More2; float4 More2b; float4 Mat; float4 Rim; float4 Rim2; float4 Rim2b; float4 Raise; float4 Extra; float4 View2;
 };
 // The game's own camera for the picture being drawn (a copy of its camera constants, taken at her draw): the one
 // above is the game's camera as it is now, a frame or so ahead of the picture while it moves, and with it the liquid
@@ -128,7 +130,7 @@ float FieldW(float3 p, out float3 g, float wide)
     [loop] for (int k = 0; k < 8; k++)
     {
         uint e = Cells[HashOf(c0 + int3(k & 1, (k >> 1) & 1, (k >> 2) & 1))];
-        uint start = e >> 8, n = min(e & 255, 64);
+        uint start = e >> 8, n = min(e & 255, (uint)View2.x);
         [loop] for (uint j = 0; j < n; j++)
         {
             Ball bl = Drops[start + j];
@@ -521,7 +523,7 @@ GOut PsDecal(VOut i)
     private static uint _volDecalMask = 0xFFFFFFFF;
     /// <summary>Written into the game's own layers before it lights the picture (else: drawn on the lit picture).</summary>
     public static bool VolDecal = true;
-    public static int VolMostInCell;
+    public static int VolMostInCell, VolMostLandedInCell, VolCellMost = 96;
     /// <summary>The liquid drawn with the game's own camera for the picture (its constants, copied at her draw), not the game's camera as it is now.</summary>
     public static bool VolGameCam = true;
     private static nint _volGameCam;
@@ -1293,6 +1295,17 @@ GOut PsDecal(VOut i)
             if(counts[h] > most)
                 most = counts[h];
         VolMostInCell = most;
+        {
+            var lc = new Dictionary<uint, int>();
+            int ml = 0;
+            for(int i = 0; i < _volLandedEnd && i < n; i++)
+            {
+                int c2 = lc.GetValueOrDefault(cellOf[i]) + 1;
+                lc[cellOf[i]] = c2;
+                if(c2 > ml) ml = c2;
+            }
+            VolMostLandedInCell = ml;
+        }
         var start = _volStart;
         int at = 0;
         for(int h = 0; h < LqTable; h++)
@@ -1512,6 +1525,7 @@ GOut PsDecal(VOut i)
                 Rim2 = new Vector4(VolPool, VolAirMilk, VolMetaWide, VolMetaLevel),
                 Rim2b = new Vector4(VolPoolFrom, VolPoolTo, VolOpaqueUp, VolRaiseFrom),
                 Raise = new Vector4(VolRaiseA, VolRaiseB, VolRaiseHigh, VolRaiseBump),
+                View2 = new Vector4(VolCellMost, 0, 0, 0),
                 Extra = new Vector4(VolAirGain, decal ? 1 : 0, VolGameCam && _volGameCamFrame == _lqFrame ? 1 : 0, VolAirDark),
                 Mat = new Vector4(VolMatR, VolMatG, VolMatB, VolMatA),
                 More2 = new Vector4(VolMilkMax, VolMilkAt, VolMilkRim, VolMilkGlint),
