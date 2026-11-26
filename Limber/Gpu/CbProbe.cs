@@ -68,6 +68,12 @@ public static unsafe class CbProbe
                 ("view", view), ("proj", proj), ("proj2", proj2),
                 ("view*proj", view * proj), ("view*proj2", view * proj2),
             };
+            var ctl = FFXIVClientStructs.FFXIV.Client.Game.Control.Control.Instance();
+            if(ctl != null)
+            {
+                known.Add(("control vp", ctl->ViewProjectionMatrix));
+                sb.Append($"  control vp {Row(ctl->ViewProjectionMatrix)}\n");
+            }
             var kernel = FFXIVClientStructs.FFXIV.Client.Graphics.Kernel.Device.Instance();
             nint device = (nint)kernel->D3D11Forwarder;
             for(int stage = 0; stage < 2; stage++)

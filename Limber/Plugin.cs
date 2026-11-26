@@ -1939,6 +1939,8 @@ public sealed class Plugin : IDalamudPlugin
                 if(a.Length > 2 && a[1] == "substep") Limber.Rig.ClimaxService.SubStep = float.Parse(a[2], inv);
                 if(a.Length > 2 && a[1] == "airgain") Limber.Gpu.EffectRenderer.VolAirGain = float.Parse(a[2], inv);
                 if(a.Length > 2 && a[1] == "airstep") Limber.Gpu.EffectRenderer.VolAirStep = float.Parse(a[2], inv);
+                if(a.Length > 1 && a[1] == "camprobe") { Limber.Gpu.CbProbe.Ready = false; Limber.Gpu.CbProbe.Asked = true; Limber.Gpu.EffectRenderer.LiquidCamProbe = true; }
+                if(a.Length > 1 && a[1] == "camprobed") return Limber.Gpu.CbProbe.Result;
                 if(a.Length > 2 && a[1] == "hangroot") Limber.Rig.ClimaxService.HangRoot = float.Parse(a[2], inv);
                 if(a.Length > 2 && a[1] == "milkrim") Limber.Gpu.EffectRenderer.VolMilkRim = float.Parse(a[2], inv);
                 if(a.Length > 2 && a[1] == "milkglint") Limber.Gpu.EffectRenderer.VolMilkGlint = float.Parse(a[2], inv);

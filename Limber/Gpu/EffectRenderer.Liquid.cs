@@ -240,6 +240,7 @@ Out PsLiquid(float4 pos : SV_Position)
     private static bool _lqReady;
     private static long _lqTick;
     private static double _lqFrameMs;
+    public static bool LiquidCamProbe;
     /// <summary>The longest frame since last asked (ms).</summary>
     public static double LqWorstMs;
 
@@ -399,7 +400,15 @@ Out PsLiquid(float4 pos : SV_Position)
             {
                 VolLayers(rtvs);
                 if(main)
+                {
                     VolRememberG(rtvs, dsv);
+                    // (research: what the game's own camera constants for her draw hold)
+                    if(LiquidCamProbe && CbProbe.Asked)
+                    {
+                        LiquidCamProbe = false;
+                        CbProbe.OnCharacterDraw(c);
+                    }
+                }
             }
             if(targets != 1 || (LiquidFormat >= 0 && format != LiquidFormat))
                 return;
