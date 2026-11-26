@@ -166,7 +166,7 @@ float3 WideAt(float2 wp, int2 wh)
 
 struct POut { float4 col : SV_Target0; float depth : SV_Depth; };
 
-static float3 gOutN; static float gOutA;
+static float3 gOutN; static float gOutA; static float gOutGap;
 
 POut Core(VOut i)
 {
@@ -218,6 +218,9 @@ POut Core(VOut i)
     float margin = More.x * (Tint.w < 0.5 ? More2.z : 1);
     if (!hit)
     {
+#ifdef SURFACE_ONLY
+        discard;
+#endif
         if (!landed || sd > t1 + 0.004 || sd > 1e8) discard;
         float3 S = ro + rd * (sd - 0.0002);
         float fS = FieldW(S, g, Par.y);
@@ -317,7 +320,7 @@ POut Core(VOut i)
     if (Tint.w < 0.5) lit *= More2b.x;
     if (landed) lit = lerp(max(lit, through * 1.12), lit, smoothstep(0.2, 0.75, alpha));
     o.col = float4(lerp(through, lit, alpha), 1);
-    gOutN = n; gOutA = alpha;
+    gOutN = n; gOutA = alpha; gOutGap = film ? 0 : gap;
     if (Par.z > 0.5 && Par.z < 1.5) o.col = float4(n * 0.5 + 0.5, 1) * bright;
     if (Par.z > 1.5 && Par.z < 2.5) o.col = float4(E, 1);
     if (Par.z > 2.5 && Par.z < 3.5) o.col = film ? float4(alpha, 0, 0, 1) : float4(0, alpha, landed ? 0 : 1, 1);
@@ -325,16 +328,25 @@ POut Core(VOut i)
     return o;
 }
 
-POut PsBlob(VOut i) { return Core(i); }
+POut PsBlob(VOut i)
+{
+    POut o = Core(i);
+    // (what lies on a thing is in the game's own layers already: here only what's in the air)
+    if (More2b.z > 0.5 && gOutGap <= More2b.y) discard;
+    return o;
+}
+
+float4 PsNull(VOut i) : SV_Target0 { return 0; }
 
 // Written into the game's own layers, before the game lights its picture: the colour of things turned toward the
 // liquid's, the way they face toward the liquid's surface, what they're made of toward something wet. The game then
 // lights it, shadows it and reflects in it as it does everything else.
-struct GOut { float4 t0 : SV_Target0; float4 t1 : SV_Target1; float4 t2 : SV_Target2; float4 t3 : SV_Target3; float4 t4 : SV_Target4; float depth : SV_Depth; };
+struct GOut { float4 t0 : SV_Target0; float4 t1 : SV_Target1; float4 t2 : SV_Target2; float4 t3 : SV_Target3; float4 t4 : SV_Target4; };
 
 GOut PsDecal(VOut i)
 {
     POut c = Core(i);
+    if (gOutGap > More2b.y) discard;
     GOut o;
     float3 en = gOutN * 0.5 + 0.5;
     o.t0 = float4(en, gOutA);
@@ -342,7 +354,6 @@ GOut PsDecal(VOut i)
     o.t2 = float4(Tint.rgb, gOutA);
     o.t3 = 0;
     o.t4 = float4(en, gOutA);
-    o.depth = c.depth;
     return o;
 }
 
@@ -371,7 +382,10 @@ GOut PsDecal(VOut i)
         _gPendingFrame = _gDoneFrame = -2;
     }
 
-    private static nint _volPsDecal, _volDecalBlend;
+    private static nint _volPsDecal, _volDecalBlend, _volPsDecalFilm, _volPsNull, _volDsDecalLess, _volDsDecalGreater, _volDsClear, _volNoColour;
+    private static int _volBuiltFrame = -2;
+    /// <summary>How far behind the liquid a thing may be for the liquid to count as lying on it (metres); further: it's in the air.</summary>
+    public static float VolAirGap = 0.02f;
     private static uint _volDecalMask = 0xFFFFFFFF;
     /// <summary>Written into the game's own layers before it lights the picture (else: drawn on the lit picture).</summary>
     public static bool VolDecal = true;
@@ -466,7 +480,32 @@ GOut PsDecal(VOut i)
         var device = Device();
         _volVs = Compile("VsBlob", "vs_5_0", VolHlsl);
         _volPs = Compile("PsBlob", "ps_5_0", VolHlsl);
-        _volPsDecal = Compile("PsDecal", "ps_5_0", VolHlsl);
+        _volPsDecal = Compile("PsDecal", "ps_5_0", "#define SURFACE_ONLY 1\n" + VolHlsl);
+        _volPsDecalFilm = Compile("PsDecal", "ps_5_0", VolHlsl);
+        _volPsNull = Compile("PsNull", "ps_5_0", VolHlsl);
+        {
+            // each pixel once (a bit of the stencil marks it; cleared again afterwards), the depth as the game left it
+            uint* sd = stackalloc uint[13];
+            for(int pass = 0; pass < 3; pass++)
+            {
+                sd[0] = pass < 2 ? 1u : 0u; sd[1] = 0; sd[2] = pass == 0 ? 4u : (pass == 1 ? 7u : 8u); sd[3] = 1; sd[4] = 0x80u | (0x80u << 8);
+                sd[5] = 1; sd[6] = 1; sd[7] = pass < 2 ? 3u : 2u; sd[8] = pass < 2 ? 6u : 8u;
+                sd[9] = 1; sd[10] = 1; sd[11] = pass < 2 ? 3u : 2u; sd[12] = pass < 2 ? 6u : 8u;
+                nint so = 0;
+                var made = Check(((delegate* unmanaged[Stdcall]<nint, uint*, nint*, int>)V(device, 21))(device, sd, &so), so, "liquid layers depth");
+                if(pass == 0) _volDsDecalLess = made; else if(pass == 1) _volDsDecalGreater = made; else _volDsClear = made;
+            }
+            uint* nb = stackalloc uint[66];
+            for(int i = 0; i < 66; i++)
+                nb[i] = 0;
+            for(int rt = 0; rt < 8; rt++)
+            {
+                uint* t = nb + 2 + rt * 8;
+                t[1] = 2; t[2] = 1; t[3] = 1; t[4] = 2; t[5] = 1; t[6] = 1; t[7] = 0;
+            }
+            nint bo = 0;
+            _volNoColour = Check(((delegate* unmanaged[Stdcall]<nint, uint*, nint*, int>)V(device, 20))(device, nb, &bo), bo, "liquid no colour");
+        }
         nint o = 0;
         var cb = new BufferDesc { ByteWidth = (uint)((sizeof(VolConstants) + 15) / 16 * 16), Usage = 2, BindFlags = 4, CpuAccessFlags = 0x10000 };
         _volCb = Check(((delegate* unmanaged[Stdcall]<nint, BufferDesc*, void*, nint*, int>)V(device, 3))(device, &cb, null, &o), o, "liquid body constants");
@@ -926,8 +965,6 @@ GOut PsDecal(VOut i)
 
     private static void VolDraw(nint c, bool decal = false)
     {
-        if(VolDecal && !decal)
-            return;
         var toRtv = decal ? _gRtv[0] : _volRtv;
         var toDsv = decal ? _gDsv : _volDsv;
         var look = LiquidLook();
@@ -935,9 +972,14 @@ GOut PsDecal(VOut i)
             return;
         if(_volVs == 0)
             VolSetup();
+        int n;
+        Mapped m;
+        if(_volBuiltFrame != _lqFrame)
+        {
         long b0 = System.Diagnostics.Stopwatch.GetTimestamp();
-        int n = VolBuild(look);
+        n = VolBuild(look);
         _volBlobs = n;
+        _volBuiltFrame = _lqFrame;
         if(n == 0)
             return;
         // sorted into the grid
@@ -992,7 +1034,6 @@ GOut PsDecal(VOut i)
             _volDropsSrv = Check(((delegate* unmanaged[Stdcall]<nint, nint, BufferSrvDesc*, nint*, int>)V(dv, 7))(dv, _volDropsBuf, &sv, &made), made, "liquid body balls view");
             _volDropsCap = cap;
         }
-        Mapped m;
         if(((delegate* unmanaged[Stdcall]<nint, nint, uint, uint, uint, Mapped*, int>)V(c, 14))(c, _volDropsBuf, 0, 4, 0, &m) < 0)
             return;
         fixed(Vector4* src = _volSorted)
@@ -1004,6 +1045,10 @@ GOut PsDecal(VOut i)
             Buffer.MemoryCopy(src, m.Data, LqTable * 4, LqTable * 4);
         ((delegate* unmanaged[Stdcall]<nint, nint, uint, void>)V(c, 15))(c, _lqCells, 0);
         _volBuildMs += ((System.Diagnostics.Stopwatch.GetTimestamp() - b0) * 1000.0 / System.Diagnostics.Stopwatch.Frequency - _volBuildMs) * 0.1;
+        }
+        n = _volBlobs;
+        if(n == 0)
+            return;
 
         // the picture so far: a copy to read
         nint tex = 0;
@@ -1112,7 +1157,7 @@ GOut PsDecal(VOut i)
                 LightDir = new Vector4(Vector3.Normalize(-fwd * 0.6f - rightV * 0.45f + upV * 0.75f), Math.Clamp(VolShade * 2.2f / MathF.Max(look.Softness, 0.3f), 0f, 2.5f)),
                 Right = new Vector4(rightV, VolRatioMax),
                 Up = new Vector4(upV, VolChroma),
-                More2b = new Vector4(VolMilkBright, 0, 0, 0),
+                More2b = new Vector4(VolMilkBright, VolAirGap, VolDecal ? 1 : 0, 0),
                 Mat = new Vector4(VolMatR, VolMatG, VolMatB, VolMatA),
                 More2 = new Vector4(VolMilkMax, VolMilkAt, VolMilkRim, VolMilkGlint),
                 More = new Vector4(VolFilm, VolSinkNow * VolFlat, Math.Clamp(look.Opacity, 0f, 1f) * (1f - Math.Clamp(look.Transparency, 0f, 1f)), 0.12f * MathF.Max(look.Shine, 0f) / 0.12f),
@@ -1159,7 +1204,10 @@ GOut PsDecal(VOut i)
                 ((delegate* unmanaged[Stdcall]<nint, uint, Viewport*, void>)V(c, 44))(c, 1, &vp);
                 float* none = stackalloc float[4];
                 ((delegate* unmanaged[Stdcall]<nint, nint, float*, uint, void>)V(c, 35))(c, decal ? _volDecalBlend : 0, none, 0xFFFFFFFF);
-                ((delegate* unmanaged[Stdcall]<nint, nint, uint, void>)V(c, 36))(c, reversed ? _volDepthGreater : _volDepthLess, oRef);
+                if(decal)
+                    ((delegate* unmanaged[Stdcall]<nint, nint, uint, void>)V(c, 36))(c, reversed ? _volDsDecalGreater : _volDsDecalLess, 0x80);
+                else
+                    ((delegate* unmanaged[Stdcall]<nint, nint, uint, void>)V(c, 36))(c, reversed ? _volDepthGreater : _volDepthLess, oRef);
                 ((delegate* unmanaged[Stdcall]<nint, nint, void>)V(c, 43))(c, _volRaster);
                 ((delegate* unmanaged[Stdcall]<nint, nint, void>)V(c, 17))(c, 0);
                 ((delegate* unmanaged[Stdcall]<nint, uint, void>)V(c, 24))(c, 4);
@@ -1172,6 +1220,16 @@ GOut PsDecal(VOut i)
                 ((delegate* unmanaged[Stdcall]<nint, uint, uint, nint*, void>)V(c, 8))(c, 20, 9, mine);
                 ((delegate* unmanaged[Stdcall]<nint, uint, uint, nint*, void>)V(c, 25))(c, 20, 2, mine);
                 ((delegate* unmanaged[Stdcall]<nint, uint, uint, void>)V(c, 13))(c, (uint)n * 6, 0);
+                if(decal)
+                {
+                    // (then its thin film where no surface was found; then the mark taken off again)
+                    ((delegate* unmanaged[Stdcall]<nint, nint, nint*, uint, void>)V(c, 9))(c, _volPsDecalFilm, null, 0);
+                    ((delegate* unmanaged[Stdcall]<nint, uint, uint, void>)V(c, 13))(c, (uint)n * 6, 0);
+                    ((delegate* unmanaged[Stdcall]<nint, nint, nint*, uint, void>)V(c, 9))(c, _volPsNull, null, 0);
+                    ((delegate* unmanaged[Stdcall]<nint, nint, float*, uint, void>)V(c, 35))(c, _volNoColour, none, 0xFFFFFFFF);
+                    ((delegate* unmanaged[Stdcall]<nint, nint, uint, void>)V(c, 36))(c, _volDsClear, 0);
+                    ((delegate* unmanaged[Stdcall]<nint, uint, uint, void>)V(c, 13))(c, (uint)n * 6, 0);
+                }
                 _volDrawnNow++;
             }
             finally
