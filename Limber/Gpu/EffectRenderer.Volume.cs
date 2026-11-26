@@ -19,7 +19,7 @@ public static unsafe partial class EffectRenderer
     public static bool LiquidVolumeOn = true;
     /// <summary>Tunables (research console): the surface's level, how far the landed balls sit in the skin (of their
     /// size), sizes of landed / airborne balls, which of the game's layers is the colour of things (-1: none).</summary>
-    public static float VolIso = 0.44f, VolSink = 0.16f, VolSinkHeap = 0.05f, VolCoat = 1.6f, VolAir = 3.8f, VolGamma = 1f, VolShade = 1f, VolRatioMax = 3f, VolSmooth = 1.4f, VolGain = 1.28f, VolGlint = 0.9f, VolLink = 2.2f, VolFilm = 0.001f, VolLone = 0.6f, VolMergeFrom = 4500f, VolMergeMost = 1.9f, VolMergeNow, VolLoneFlat = 0.22f, VolMilkMax = 0.62f, VolMilkAt = 0.0013f, VolMilkRim = 6f, VolMilkGlint = 0f, VolMilkBright = 0.95f, VolFlat = 0.42f, VolFlatHeap = 0.5f, VolHeapAt = 9f, VolGrow = 0.04f, VolMerge = 0.005f, VolString = 1.6f, VolChroma = 0.5f;
+    public static float VolIso = 0.44f, VolSink = 0.16f, VolSinkHeap = 0.05f, VolCoat = 1.6f, VolAir = 1.5f, VolGamma = 1f, VolShade = 1f, VolRatioMax = 3f, VolSmooth = 1.4f, VolGain = 1.28f, VolGlint = 0.9f, VolLink = 2.2f, VolFilm = 0.001f, VolMid = 0.3f, VolRim = 0.62f, VolRimIn = 0.0012f, VolRimBand = 0.0035f, VolPool = 0.4f, VolAirMilk = 0.7f, VolLone = 0.6f, VolMergeFrom = 4500f, VolMergeMost = 1.9f, VolMergeNow, VolLoneFlat = 0.22f, VolMilkMax = 0.62f, VolMilkAt = 0.0013f, VolMilkRim = 6f, VolMilkGlint = 0f, VolMilkBright = 0.95f, VolFlat = 0.42f, VolFlatHeap = 0.5f, VolHeapAt = 9f, VolGrow = 0.04f, VolMerge = 0.005f, VolString = 1.1f, VolChroma = 0.5f;
     public static int VolAlbedo = 2, VolDebug;
     public static bool VolSoft = true;
     /// <summary>Research: the game's layers (their textures), for the console's snapd3d.</summary>
@@ -56,6 +56,8 @@ public static unsafe partial class EffectRenderer
         public Vector4 More2;    // translucent: the most it covers, the thickness at which it's two thirds of that
         public Vector4 More2b;   // translucent: how bright it is
         public Vector4 Mat;      // what a thing under the liquid is turned into (the game's material layer), how much
+        public Vector4 Rim;      // translucent: how much it covers in its middle, along its rim; the rim's fade-in and its band (metres of depth)
+        public Vector4 Rim2;     // translucent: more in a pool; in the air
     }
 
     private const string VolHlsl = @"
@@ -63,7 +65,7 @@ cbuffer L : register(b5)
 {
     row_major float4x4 VP;
     row_major float4x4 IVP;
-    float4 Cam; float4 View; float4 Par; float4 Tint; float4 Shine; float4 LightDir; float4 Right; float4 Up; float4 More; float4 More2; float4 More2b; float4 Mat;
+    float4 Cam; float4 View; float4 Par; float4 Tint; float4 Shine; float4 LightDir; float4 Right; float4 Up; float4 More; float4 More2; float4 More2b; float4 Mat; float4 Rim; float4 Rim2;
 };
 struct Ball { float4 a; float4 b; };   // a: place, size (negative: lying on something); b: which way is out of what it lies on, how flat it lies
 StructuredBuffer<Ball> Drops : register(t20);
@@ -308,7 +310,19 @@ POut Core(VOut i)
             thick = min(gap, est) + 0.001;
         }
     }
-    float alpha = Tint.w < 0.5 ? More2.x * (1 - exp(-thick / More2.y)) : (Tint.w < 1.5 ? smoothstep(0, 0.0022, thick) : smoothstep(0, 0.0007, thick));
+    // Translucent, as in the reference: a thin hazy film you see the thing through, denser in a band along its rim
+    // (where a real smear gathers) and where it stands in a pool or a drip.
+    float milk = 0;
+    if (Tint.w < 0.5)
+    {
+        float tE = film ? filmT : margin + min(gap, 0.004);
+        float edge = smoothstep(0, Rim.z, tE);
+        float band = 1 - smoothstep(Rim.z, Rim.w, tE);
+        float pool = film ? 0 : smoothstep(0.0012, 0.0045, gap);
+        milk = edge * saturate(lerp(Rim.x, Rim.y, band) + pool * Rim2.x);
+        if (!landed) milk = Rim2.y * smoothstep(0, 0.0012, thick);
+    }
+    float alpha = Tint.w < 0.5 ? milk : (Tint.w < 1.5 ? smoothstep(0, 0.0022, thick) : smoothstep(0, 0.0007, thick));
     if (film) glint *= alpha;
     alpha *= More.z;
     float3 lit = Tint.rgb * E * shade + float3(1, 0.98, 0.95) * glint * (0.15 + bright);
@@ -1158,6 +1172,8 @@ GOut PsDecal(VOut i)
                 Right = new Vector4(rightV, VolRatioMax),
                 Up = new Vector4(upV, VolChroma),
                 More2b = new Vector4(VolMilkBright, VolAirGap, VolDecal ? 1 : 0, 0),
+                Rim = new Vector4(VolMid, VolRim, VolRimIn, VolRimBand),
+                Rim2 = new Vector4(VolPool, VolAirMilk, 0, 0),
                 Mat = new Vector4(VolMatR, VolMatG, VolMatB, VolMatA),
                 More2 = new Vector4(VolMilkMax, VolMilkAt, VolMilkRim, VolMilkGlint),
                 More = new Vector4(VolFilm, VolSinkNow * VolFlat, Math.Clamp(look.Opacity, 0f, 1f) * (1f - Math.Clamp(look.Transparency, 0f, 1f)), 0.12f * MathF.Max(look.Shine, 0f) / 0.12f),
