@@ -59,6 +59,7 @@ public static unsafe partial class EffectRenderer
         public Vector4 Rim;      // translucent: how much it covers in its middle, along its rim; the rim's fade-in and its band (metres of depth)
         public Vector4 Rim2;     // translucent: more in a pool; in the air
         public Vector4 Rim2b;    // translucent: the levels between which it's a pool
+        public Vector4 Raise;    // the raised body: the levels between which it rises, how high (m), how strongly its slopes show in the film
     }
 
     private const string VolHlsl = @"
@@ -66,7 +67,7 @@ cbuffer L : register(b5)
 {
     row_major float4x4 VP;
     row_major float4x4 IVP;
-    float4 Cam; float4 View; float4 Par; float4 Tint; float4 Shine; float4 LightDir; float4 Right; float4 Up; float4 More; float4 More2; float4 More2b; float4 Mat; float4 Rim; float4 Rim2; float4 Rim2b;
+    float4 Cam; float4 View; float4 Par; float4 Tint; float4 Shine; float4 LightDir; float4 Right; float4 Up; float4 More; float4 More2; float4 More2b; float4 Mat; float4 Rim; float4 Rim2; float4 Rim2b; float4 Raise;
 };
 struct Ball { float4 a; float4 b; };   // a: place, size (negative: lying on something); b: which way is out of what it lies on, how flat it lies
 StructuredBuffer<Ball> Drops : register(t20);
@@ -108,11 +109,11 @@ uint HashOf(int3 c)
 // Liquid lying on something lies flat: each of its balls is a disc (measured stretched along the way out of the
 // thing, so it reaches as far sideways but only a little way up), and so is the ball they're averaged into. Discs
 // side by side overlap into a level sheet with round rims; balls made a heap of lumps.
-static float3 gOff; static float gRbar; static float3 gNbar; static float gSbar; static float gSw;
+static float3 gOff; static float gRbar; static float3 gNbar; static float gSbar; static float gSw; static float3 gGradSw;
 float FieldW(float3 p, out float3 g, float wide)
 {
     int3 c0 = (int3)floor(p / View.z - 0.5);
-    float sw = 0, sr = 0, ss = 0; float3 sx = 0, sn = 0; g = 0;
+    float sw = 0, sr = 0, ss = 0; float3 sx = 0, sn = 0, sgr = 0; g = 0;
     [loop] for (int k = 0; k < 8; k++)
     {
         uint e = Cells[HashOf(c0 + int3(k & 1, (k >> 1) & 1, (k >> 2) & 1))];
@@ -124,10 +125,10 @@ float FieldW(float3 p, out float3 g, float wide)
             float3 v = p - d.xyz;
             v += bl.b.xyz * (dot(v, bl.b.xyz) * bl.b.w);
             float q = 1 - dot(v, v) / (d.w * d.w * wide);
-            if (q > 0) { float w = q * q * q; sw += w; sx += d.xyz * w; sr += abs(d.w) * w; sn += bl.b.xyz * w; ss += bl.b.w * w; }
+            if (q > 0) { float w = q * q * q; sgr += v * (-6 * q * q / (d.w * d.w * wide)); sw += w; sx += d.xyz * w; sr += abs(d.w) * w; sn += bl.b.xyz * w; ss += bl.b.w * w; }
         }
     }
-    gOff = 0; gRbar = 0; gNbar = 0; gSbar = 0; gSw = sw;
+    gOff = 0; gRbar = 0; gNbar = 0; gSbar = 0; gSw = sw; gGradSw = sgr;
     if (sw < 1e-5) return -1;
     float3 off = p - sx / sw;
     gOff = off; gRbar = sr / sw; gSbar = ss / sw;
@@ -208,7 +209,9 @@ POut Core(VOut i)
     // ...and where it lies thick (a pool, a rope just landed, the bead at the foot of a run) a raised body on top of
     // that film, drawn after the game has lit the film: its real surface, found as the liquid's in the air is.
     bool raise = flatOnly && More2b.w > 0.5;
-    if (t0 < sd && (!flatOnly || raise))
+    float hRaise = 0, dRaise = 0, swRaise = 0; float3 gRaise = 0;
+    g = 0;
+    if (t0 < sd && !flatOnly)
     {
         // (already inside the liquid where the line of sight enters this ball: its surface is nearer, another ball's to find)
         if (Field(ro + rd * t0, g) >= iso) discard;
@@ -221,13 +224,30 @@ POut Core(VOut i)
             t += clamp(-fv * 0.8, least, most);
             if (t > end) break;
         }
-        // (hardly standing out of what it lies on: that's the film's)
-        if (raise && hit && sd - ta < Rim2b.w) hit = false;
+    }
+    if (raise)
+    {
+        // How high the liquid stands at each place on the thing: from how much has gathered there (the same adding-up
+        // of the drops' reaches that gives the film its outline, so the two always agree, and it's as smooth as that
+        // is). Where the line of sight meets that raised surface: a few steps, each from the height found by the last.
+        float cs = max(dot(-rd, nS), 0.3);
+        float t = sd;
+        [unroll] for (int k = 0; k < 3; k++)
+        {
+            float3 Sp = ro + rd * t - nS * ((sd - t) * cs + 0.0002);
+            FieldW(Sp, g, Rim2.z);
+            float x = saturate((gSw - Raise.x) / max(Raise.y - Raise.x, 0.01));
+            hRaise = Raise.z * x * x * (3 - 2 * x);
+            dRaise = Raise.z * 6 * x * (1 - x) / max(Raise.y - Raise.x, 0.01);
+            t = sd - hRaise / cs;
+        }
+        swRaise = gSw; gRaise = gGradSw;
+        if (hRaise > 0.00015) { hit = true; tb = t; }
     }
     // A film: where the liquid's surface dips under what it lies on (the skin the drops are set on is a millimetre
     // or so off the real one in places, and a thin coat would come and go), and a little way round its rims, the
     // liquid is laid on the thing itself, as thick as the thing is deep in it.
-    bool film = false; float filmT = 0;
+    bool film = false; float filmT = 0; float swS0 = 0; float3 gradS0 = 0;
     // (translucent: its rims fade out over a wider band)
     float margin = More.x * (Tint.w < 0.5 ? More2.z : 1);
     if (!hit)
@@ -240,6 +260,7 @@ POut Core(VOut i)
         float fS = FieldW(S, g, flatOnly ? Rim2.z : Par.y);
         if (fS <= -0.5) discard;
         float swS = gSw;
+        swS0 = gSw; gradS0 = gGradSw;
         // (only how far it is across the thing's face from the liquid's middle counts, not how deep: the drops are
         // taken to lie as far under the real face as they're set to be sunk)
         float3 off = gOff;
@@ -251,7 +272,7 @@ POut Core(VOut i)
         if (filmT <= 0) discard;
         film = true; tb = sd - 0.0002;
     }
-    else
+    else if (!raise)
     {
         [loop] for (int m = 0; m < 5; m++)
         {
@@ -260,12 +281,23 @@ POut Core(VOut i)
         }
     }
     float3 p = ro + rd * tb;
-    if (!film) FieldW(p, g, Par.y);
+    if (!film && !raise) FieldW(p, g, Par.y);
     float rb0 = gRbar, sb0 = gSbar;
     float3 n = normalize(-g + rd * -1e-6);
     float3 V = -rd;
     if (dot(n, V) < 0) n = normalize(n - 2 * dot(n, V) * V * 0.5);
-    if (film) { float3 nl = n - nS * dot(n, nS); n = normalize(nS + nl * 0.6); }
+    if (film)
+    {
+        float3 nl = n - nS * dot(n, nS); n = normalize(nS + nl * 0.6);
+        if (flatOnly)
+        {
+            // (the film faces the way the liquid's height slopes there: the game's light then shows its swells)
+            float x = saturate((swS0 - Raise.x) / max(Raise.y - Raise.x, 0.01));
+            float3 gt = gradS0 - nS * dot(gradS0, nS);
+            n = normalize(nS - gt * (Raise.z * 6 * x * (1 - x) / max(Raise.y - Raise.x, 0.01) * Raise.w));
+        }
+    }
+    else if (raise) { float3 gt = gRaise - nS * dot(gRaise, nS); n = normalize(nS - gt * dRaise); }
     // (translucent, lying on something: a smooth sheet, most of its little humps levelled in the shading)
     else if (landed && Tint.w < 0.5 && sd < 1e8 && !raise) n = normalize(lerp(n, nS, More2.w > 0.99 ? 0 : 0.8));
     float4 clip = mul(float4(p, 1), VP);
@@ -341,24 +373,19 @@ POut Core(VOut i)
     float alpha = (Tint.w < 0.5 || flatOnly) ? milk : (Tint.w < 1.5 ? smoothstep(0, 0.0022, thick) : smoothstep(0, 0.0007, thick));
     if (raise && !film)
     {
-        // (rising out of the film: nothing where it's level with it, all there from a few times that height)
-        float up = smoothstep(Rim2b.w, Rim2b.w * 2.5, gap);
-        float body = Tint.w < 0.5 ? saturate(Rim.y + 0.3 * smoothstep(Rim2b.w * 2.5, Rim2b.w * 6, gap)) : 1;
+        // (rising out of the film: nothing where it's level with it, all there from a millimetre or so up)
+        float up = smoothstep(0.00015, 0.0011, hRaise);
+        float body = Tint.w < 0.5 ? saturate(Rim.y + 0.55 * smoothstep(0.0008, Raise.z * 0.85, hRaise)) : 1;
         alpha = up * body;
         glint *= up;
         // (on a thing that isn't skin the film is drawn here too, not by the game: under the raised part's fading foot it's still there)
         float4 matR = G1.Load(int3(px, 0));
-        if (!IsSkin(matR) && up < 0.999)
+        float tF = swRaise - Rim2.w;
+        if (!IsSkin(matR) && up < 0.999 && tF > 0)
         {
-            float3 g3;
-            FieldW(ro + rd * (sd - 0.0002), g3, Rim2.z);
-            float tF = gSw - Rim2.w;
-            if (tF > 0)
-            {
-                float upF = Tint.w < 0.5 ? 0 : (Tint.w < 1.5 ? Rim2b.z : 1);
-                float bandF = 1 - smoothstep(Rim.z, Rim.w, tF);
-                alpha = max(alpha, smoothstep(0, Rim.z, tF) * saturate(lerp(lerp(Rim.x, 1, upF), lerp(Rim.y, 1, upF), bandF) + smoothstep(Rim2b.x, Rim2b.y, tF) * Rim2.x));
-            }
+            float upF = Tint.w < 0.5 ? 0 : (Tint.w < 1.5 ? Rim2b.z : 1);
+            float bandF = 1 - smoothstep(Rim.z, Rim.w, tF);
+            alpha = max(alpha, smoothstep(0, Rim.z, tF) * saturate(lerp(lerp(Rim.x, 1, upF), lerp(Rim.y, 1, upF), bandF) + smoothstep(Rim2b.x, Rim2b.y, tF) * Rim2.x));
         }
     }
     gOutRaised = raise && !film;
@@ -457,6 +484,8 @@ GOut PsDecal(VOut i)
     // where much has gathered (1: a ball), and how much is "much".
     public static float VolRaiseFrom = 0.0016f, VolRaiseFlat = 1f, VolRaiseAt = 3f, VolBeadFlat = 0.9f, VolBeadSize = 1.2f;
     public static int VolLaplaceTimes = 2;
+    // (the levels of gathered liquid between which it rises, how high it stands at most (m), how strongly the film shows its slopes)
+    public static float VolRaiseA = 5f, VolRaiseB = 30f, VolRaiseHigh = 0.0035f, VolRaiseBump = 1f;
     private static uint _volDecalMask = 0xFFFFFFFF;
     /// <summary>Written into the game's own layers before it lights the picture (else: drawn on the lit picture).</summary>
     public static bool VolDecal = true;
@@ -1329,6 +1358,7 @@ GOut PsDecal(VOut i)
                 Rim = new Vector4(VolMid, VolRim, VolRimIn, VolRimBand),
                 Rim2 = new Vector4(VolPool, VolAirMilk, VolMetaWide, VolMetaLevel),
                 Rim2b = new Vector4(VolPoolFrom, VolPoolTo, VolOpaqueUp, VolRaiseFrom),
+                Raise = new Vector4(VolRaiseA, VolRaiseB, VolRaiseHigh, VolRaiseBump),
                 Mat = new Vector4(VolMatR, VolMatG, VolMatB, VolMatA),
                 More2 = new Vector4(VolMilkMax, VolMilkAt, VolMilkRim, VolMilkGlint),
                 More = new Vector4(VolFilm, VolSinkNow * VolFlat, Math.Clamp(look.Opacity, 0f, 1f) * (1f - Math.Clamp(look.Transparency, 0f, 1f)), 0.12f * MathF.Max(look.Shine, 0f) / 0.12f),
