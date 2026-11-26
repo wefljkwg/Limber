@@ -497,7 +497,7 @@ GOut PsDecal(VOut i)
     private static nint _volMat, _volMatSrv, _volFace, _volFaceSrv;
     private static uint _volMatW, _volMatH, _volFaceW, _volFaceH;
     /// <summary>How far behind the liquid a thing may be for the liquid to count as lying on it (metres); further: it's in the air.</summary>
-    public static float VolAirGap = 0.02f, VolAirGain = 1.5f;
+    public static float VolAirGap = 0.02f, VolAirGain = 1.5f, VolAirStep = 0.9f;
     // The raised body on the film: from how far out of the thing it shows (m; 0: no raised body), how round it stands
     // where much has gathered (1: a ball), and how much is "much".
     public static float VolRaiseFrom = 0.0016f, VolRaiseFlat = 1f, VolRaiseAt = 3f, VolBeadFlat = 0.9f, VolBeadSize = 1.2f;
@@ -896,7 +896,10 @@ GOut PsDecal(VOut i)
                 var longest = l1 >= l2 && l1 >= l3 ? ax1 : (l2 >= l3 ? ax2 : ax3);
                 float len = longest.Length();
                 float thin = MathF.Max((l1 + l2 + l3 - len) * 0.5f, 0.0004f);
-                int steps = Math.Clamp((int)MathF.Ceiling(len / (thin * 0.8f)), 1, 12);
+                // (a ball every ball's width as it's drawn, no closer: set by the drop's own size, with the balls drawn
+                // twice as big, there were three times the balls needed, each one's rays through all the others:
+                // a spurt in the air took a tenth of a second a frame)
+                int steps = Math.Clamp((int)MathF.Ceiling(len / (thin * VolAir * VolAirStep)), 1, 12);
                 for(int k = -steps; k <= steps; k++)
                     VolAdd(ref n, a + longest * (steps == 0 ? 0 : (float)k / steps * (1f - thin / MathF.Max(len, thin) * 0.5f)), thin * VolAir);
             }
@@ -908,11 +911,12 @@ GOut PsDecal(VOut i)
                 var b = new Vector3(pc.B.X, pc.B.Y, pc.B.Z);
                 float ra = pc.A.W, rb = pc.B.W;
                 float len = (b - a).Length();
-                int steps = Math.Clamp((int)MathF.Ceiling(len / (MathF.Max(MathF.Min(ra, rb), 0.0004f) * 0.8f)), 1, 24);
+                float big = pc.V.W > 1.5f ? VolString : (pc.V.W > 0.5f ? VolAir / 0.6f * 0.92f : VolAir);
+                int steps = Math.Clamp((int)MathF.Ceiling(len / (MathF.Max(MathF.Min(ra, rb), 0.0004f) * big * VolAirStep)), 1, 16);
                 for(int k = 0; k <= steps; k++)
                 {
                     float t = (float)k / steps;
-                    VolAdd(ref n, Vector3.Lerp(a, b, t), (ra + (rb - ra) * t) * (pc.V.W > 1.5f ? VolString : (pc.V.W > 0.5f ? VolAir / 0.6f * 0.92f : VolAir)));
+                    VolAdd(ref n, Vector3.Lerp(a, b, t), (ra + (rb - ra) * t) * big);
                 }
             }
         }
