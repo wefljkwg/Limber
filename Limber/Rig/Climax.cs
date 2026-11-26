@@ -505,7 +505,10 @@ public sealed class ClimaxService
         }
         try
         {
+            double t0 = _clock.Elapsed.TotalMilliseconds;
             var bodies = ReadBodies();
+            double t1 = _clock.Elapsed.TotalMilliseconds;
+            PartMs[0] += (t1 - t0 - PartMs[0]) * 0.1;
             _surface.Keep(bodies.Keys);
             Debug = "bodies: " + string.Join("; ", bodies.Values.Select(b => $"{b.Name} {(b.Adult ? "" : "(not hit) ")}{(b.Skin is { } sk0 ? sk0.Count + " skin points" : "shapes only")} at {b.Root.X:0.00} {b.Root.Y:0.00} {b.Root.Z:0.00}")) + $"; {_surface.LivePoints} points from the live rig; refit: {_surface.FitNote}\n  bind: {ClimaxSurface.BindNote}";
             var probes = new List<Vector3>();
@@ -521,8 +524,13 @@ public sealed class ClimaxService
                     seen.Add(e.Id);
                     if(!_runs.TryGetValue(e.Id, out var run))
                         _runs[e.Id] = run = new Run(e.Id);
+                    double t2 = _clock.Elapsed.TotalMilliseconds;
                     run.Step(this, e, bodies, dt);
+                    double t3 = _clock.Elapsed.TotalMilliseconds;
                     run.Emit(this, e);
+                    double t4 = _clock.Elapsed.TotalMilliseconds;
+                    PartMs[1] += (t3 - t2 - PartMs[1]) * 0.1;
+                    PartMs[2] += (t4 - t3 - PartMs[2]) * 0.1;
                     flying += run.FlyingCount;
                     landed += run.LandedCount;
                 }
@@ -564,6 +572,8 @@ public sealed class ClimaxService
 
     /// <summary>How long a step of the liquid takes (ms): lately, and the worst since last asked.</summary>
     public static double StepMs, StepWorstMs, LastStepMs;
+    /// <summary>Research: reading the bodies, the simulation, handing out what's drawn (ms, smoothed; the last emitter's).</summary>
+    public static readonly double[] PartMs = new double[3];
 
     private void Publish()
     {
