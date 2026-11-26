@@ -1402,10 +1402,12 @@ public sealed class ClimaxService
                                 _run[i] = MathF.Max(_run[i] - step, 0f);
                                 // (its trail: a thin drop left behind every little way)
                                 float gone = MathF.Max(_ran[i], 0f) + step;
-                                if(gone > r * 0.8f)
+                                // (a drop left every few millimetres, and none where liquid lies already: left every
+                                // millimetre or two, the drips of one spurt made ten thousand drops)
+                                if(gone > r * 2.5f)
                                 {
                                     gone = 0f;
-                                    int t2 = _n < _capacity - 64 ? New(on, Vector3.Zero) : -1;
+                                    int t2 = crowd < 2f && _n < _capacity - 64 ? New(on, Vector3.Zero) : -1;
                                     if(t2 >= 0)
                                     {
                                         _state[t2] = Stuck;
