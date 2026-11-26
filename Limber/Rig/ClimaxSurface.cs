@@ -29,6 +29,9 @@ public sealed class ClimaxSurface
         public required string[] Files;
         public required int[] SrcFile, SrcMesh, SrcVertex, SrcAt;
         public required byte[] SrcType;
+        // The points laid between the vertices (Inner): each one's three corners (points) and its shares of them.
+        public required int[] Corner, Inner;
+        public required float[] Bary;
         public Dictionary<(int File, int Mesh, int Vertex), int>? Lookup;
         // Per model: how the game refits it to this character's body (a model made for another race's: most bodies and
         // gear are the Midlander's, reshaped bone by bone), null when it's made for this one.
@@ -51,6 +54,7 @@ public sealed class ClimaxSurface
     private const int TableSize = 1 << 16;
     private const float Cell = 0.02f;   // grid cell (m)
     private const float Spacing = 0.007f; // a point every this far (m)
+    private const float Fill = 0.012f;    // across a big triangle: a point every this far (m)
 
     private sealed class Person
     {
@@ -191,7 +195,8 @@ public sealed class ClimaxSurface
             {
                 lookup = new Dictionary<(int, int, int), int>(rest.Pos.Length);
                 for(int i = 0; i < rest.Pos.Length; i++)
-                    lookup[(rest.SrcFile[i], rest.SrcMesh[i], rest.SrcVertex[i])] = i;
+                    if(rest.SrcVertex[i] >= 0)
+                        lookup[(rest.SrcFile[i], rest.SrcMesh[i], rest.SrcVertex[i])] = i;
                 rest.Lookup = lookup;
             }
             int FileOf(string name)
@@ -208,7 +213,7 @@ public sealed class ClimaxSurface
                 if(f < 0)
                     continue;
                 for(int i = 0; i < rest.Pos.Length; i++)
-                    if(rest.SrcFile[i] == f && rest.SrcAt[i] + 12 <= block.Length)
+                    if(rest.SrcFile[i] == f && rest.SrcAt[i] >= 0 && rest.SrcAt[i] + 12 <= block.Length)
                     {
                         var q = MdlRigger.ReadVector(block, rest.SrcAt[i], rest.SrcType[i]);
                         if(MathUtil.IsFinite(q))
@@ -248,6 +253,18 @@ public sealed class ClimaxSurface
                     person.Pos[point] = q;
             }
         }
+        // (the points between the vertices go where their corners went)
+        foreach(int i in rest.Inner)
+        {
+            var moved = Vector3.Zero;
+            for(int c = 0; c < 3; c++)
+            {
+                int at = rest.Corner[i * 3 + c];
+                if(at >= 0)
+                    moved += (person.Pos[at] - rest.Pos[at]) * rest.Bary[i * 3 + c];
+            }
+            person.Pos[i] = rest.Pos[i] + moved;
+        }
         LivePoints = person.LivePoints;
     }
 
@@ -264,7 +281,12 @@ public sealed class ClimaxSurface
         var nrm = new List<Vector3>();
         var bones = new List<int>();
         var weights = new List<float>();
-        var seen = new HashSet<(int, int, int)>();
+        var seen = new Dictionary<(int, int, int), int>();
+        var corner = new List<int>();
+        var bary = new List<float>();
+        int between = 0;
+        Span<int> ms = stackalloc int[12];
+        Span<float> mw = stackalloc float[12];
         var srcFile = new List<int>();
         var srcMesh = new List<int>();
         var srcVertex = new List<int>();
@@ -306,17 +328,21 @@ public sealed class ClimaxSurface
                     if(skin == null)
                         continue;
                     bool normals = layout.NormalAt >= 0 && layout.NormalType is (2 or 3 or 14);
-                    for(int v = 0; v < layout.VertexCount; v++)
+                    int vc = layout.VertexCount;
+                    var vP = new Vector3[vc];
+                    var vN = new Vector3[vc];
+                    var vOk = new bool[vc];
+                    var vB = new int[vc * 4];
+                    var vW = new float[vc * 4];
+                    var vPoint = new int[vc];
+                    for(int v = 0; v < vc; v++)
                     {
+                        vPoint[v] = -1;
                         int pa = layout.PositionAt + v * layout.PositionStride;
                         if(pa + 12 > block.Length)
                             break;
                         var p = MdlRigger.ReadVector(block, pa, layout.PositionType);
                         if(!MathUtil.IsFinite(p))
-                            continue;
-                        // (a point every few millimetres: one per little cube)
-                        var cellKey = ((int)MathF.Floor(p.X / Spacing), (int)MathF.Floor(p.Y / Spacing), (int)MathF.Floor(p.Z / Spacing));
-                        if(!seen.Add(cellKey))
                             continue;
                         var n = Vector3.UnitY;
                         if(normals)
@@ -361,6 +387,23 @@ public sealed class ClimaxSurface
                         float total = bw[0] + bw[1] + bw[2] + bw[3];
                         if(total <= 1e-4f)
                             continue;
+                        vP[v] = p;
+                        vN[v] = n;
+                        vOk[v] = true;
+                        for(int q = 0; q < 4; q++)
+                        {
+                            vB[v * 4 + q] = bi[q];
+                            vW[v * 4 + q] = bw[q] / total;
+                        }
+                        // (a point every few millimetres: one per little cube)
+                        var cellKey = ((int)MathF.Floor(p.X / Spacing), (int)MathF.Floor(p.Y / Spacing), (int)MathF.Floor(p.Z / Spacing));
+                        if(seen.TryGetValue(cellKey, out int owner))
+                        {
+                            vPoint[v] = owner;
+                            continue;
+                        }
+                        seen[cellKey] = pos.Count;
+                        vPoint[v] = pos.Count;
                         pos.Add(p);
                         nrm.Add(n);
                         srcFile.Add(fileIndex);
@@ -370,9 +413,103 @@ public sealed class ClimaxSurface
                         srcType.Add(layout.PositionType);
                         for(int q = 0; q < 4; q++)
                         {
-                            bones.Add(bi[q]);
-                            weights.Add(bw[q] / total);
+                            bones.Add(vB[v * 4 + q]);
+                            weights.Add(vW[v * 4 + q]);
                         }
+                        corner.Add(-1); corner.Add(-1); corner.Add(-1);
+                        bary.Add(0f); bary.Add(0f); bary.Add(0f);
+                    }
+                    // Between the vertices: a big triangle (cloth, a robe's skirt, a sleeve: corners centimetres apart)
+                    // has nothing for a drop to land on in its middle, so liquid went through clothes to the body under
+                    // them. Points are laid across each triangle too, each one moving with its three corners.
+                    var tri = MdlRigger.MeshIndices(data, 0, layout.Mesh);
+                    for(int t = 0; t + 2 < tri.Length; t += 3)
+                    {
+                        int ia = tri[t], ib = tri[t + 1], ic = tri[t + 2];
+                        if(ia >= vc || ib >= vc || ic >= vc || !vOk[ia] || !vOk[ib] || !vOk[ic])
+                            continue;
+                        Vector3 A = vP[ia], B = vP[ib], C = vP[ic];
+                        float longest = MathF.Max(Vector3.Distance(A, B), MathF.Max(Vector3.Distance(B, C), Vector3.Distance(C, A)));
+                        if(longest < Fill * 1.6f)
+                            continue;
+                        int steps = Math.Min((int)MathF.Ceiling(longest / Fill), 24);
+                        var face = Vector3.Cross(B - A, C - A);
+                        for(int i = 0; i <= steps; i++)
+                            for(int j = 0; j + i <= steps; j++)
+                            {
+                                int k = steps - i - j;
+                                if(i == steps || j == steps || k == steps)
+                                    continue;
+                                float wa = i / (float)steps, wb = j / (float)steps, wc = k / (float)steps;
+                                var p = A * wa + B * wb + C * wc;
+                                var cellKey = ((int)MathF.Floor(p.X / Spacing), (int)MathF.Floor(p.Y / Spacing), (int)MathF.Floor(p.Z / Spacing));
+                                if(!seen.TryAdd(cellKey, pos.Count))
+                                    continue;
+                                var n = vN[ia] * wa + vN[ib] * wb + vN[ic] * wc;
+                                if(n.LengthSquared() < 1e-6f)
+                                    n = face;
+                                n = n.LengthSquared() > 1e-12f ? Vector3.Normalize(n) : Vector3.UnitY;
+                                // (its bones: its corners' shares of theirs, the four strongest)
+                                int have = 0;
+                                for(int cnr = 0; cnr < 3; cnr++)
+                                {
+                                    int vtx = cnr == 0 ? ia : cnr == 1 ? ib : ic;
+                                    float share = cnr == 0 ? wa : cnr == 1 ? wb : wc;
+                                    for(int q = 0; q < 4; q++)
+                                    {
+                                        int slot = vB[vtx * 4 + q];
+                                        float w = vW[vtx * 4 + q] * share;
+                                        if(slot < 0 || w <= 0f)
+                                            continue;
+                                        int at = -1;
+                                        for(int e = 0; e < have; e++)
+                                            if(ms[e] == slot)
+                                                at = e;
+                                        if(at < 0)
+                                        {
+                                            at = have++;
+                                            ms[at] = slot;
+                                            mw[at] = 0f;
+                                        }
+                                        mw[at] += w;
+                                    }
+                                }
+                                bi.Fill(-1);
+                                bw.Clear();
+                                for(int e = 0; e < have; e++)
+                                {
+                                    int weakest = 0;
+                                    for(int q = 1; q < 4; q++)
+                                        if(bw[q] < bw[weakest])
+                                            weakest = q;
+                                    if(mw[e] > bw[weakest])
+                                    {
+                                        bw[weakest] = mw[e];
+                                        bi[weakest] = ms[e];
+                                    }
+                                }
+                                float total = bw[0] + bw[1] + bw[2] + bw[3];
+                                if(total <= 1e-4f)
+                                {
+                                    seen.Remove(cellKey);
+                                    continue;
+                                }
+                                pos.Add(p);
+                                nrm.Add(n);
+                                srcFile.Add(fileIndex);
+                                srcMesh.Add(layout.Mesh);
+                                srcVertex.Add(-1);
+                                srcAt.Add(-1);
+                                srcType.Add(0);
+                                for(int q = 0; q < 4; q++)
+                                {
+                                    bones.Add(bi[q]);
+                                    weights.Add(bw[q] / total);
+                                }
+                                corner.Add(vPoint[ia]); corner.Add(vPoint[ib]); corner.Add(vPoint[ic]);
+                                bary.Add(wa); bary.Add(wb); bary.Add(wc);
+                                between++;
+                            }
                     }
                 }
             }
@@ -409,12 +546,13 @@ public sealed class ClimaxSurface
         {
             fitNote += "refit failed: " + e.Message;
         }
-        Plugin.Log.Information($"Limber: climax skin read: {files.Count} models, {pos.Count} points, reading {readMs} ms, refit {readClock.ElapsedMilliseconds - readMs} ms");
+        Plugin.Log.Information($"Limber: climax skin read: {files.Count} models, {pos.Count} points ({between} between the vertices), reading {readMs} ms, refit {readClock.ElapsedMilliseconds - readMs} ms");
         return new Rest
         {
             Fit = fit, FitNote = fitNote,
             Pos = pos.ToArray(), Nrm = nrm.ToArray(), Bone = bones.ToArray(), Weight = weights.ToArray(), Names = names.ToArray(), Key = key,
             Files = shortNames, SrcFile = srcFile.ToArray(), SrcMesh = srcMesh.ToArray(), SrcVertex = srcVertex.ToArray(), SrcAt = srcAt.ToArray(), SrcType = srcType.ToArray(),
+            Corner = corner.ToArray(), Bary = bary.ToArray(), Inner = Enumerable.Range(0, pos.Count).Where(i => srcVertex[i] < 0).ToArray(),
         };
     }
 

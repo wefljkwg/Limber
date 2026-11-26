@@ -1387,6 +1387,22 @@ public static class MdlRigger
         return result;
     }
 
+    /// <summary>One mesh's triangles: its vertices' numbers, three by three (empty when it can't be read).</summary>
+    public static ushort[] MeshIndices(byte[] file, int lod, int mesh)
+    {
+        var m = Parse(file);
+        if (lod >= m.LodCount || mesh < 0 || mesh >= m.Meshes.Count)
+            return [];
+        var me = m.Meshes[mesh];
+        long start = (long)m.IndexOffset[lod] + me.StartIndex * 2L;
+        if (start < 0 || start + me.IndexCount * 2L > file.Length)
+            return [];
+        var result = new ushort[me.IndexCount];
+        for (int i = 0; i < result.Length; i++)
+            result[i] = BitConverter.ToUInt16(file, (int)start + i * 2);
+        return result;
+    }
+
     /// <summary>Each mesh's bone table (by mesh index).</summary>
     public static int[] MeshBoneTables(byte[] file) => Parse(file).Meshes.Select(x => x.BoneTable).ToArray();
 
