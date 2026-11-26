@@ -1969,6 +1969,9 @@ public sealed class Plugin : IDalamudPlugin
             {
                 // climax times: the longest frame and the longest step of the liquid since last asked
                 string t = $"  longest frame {Limber.Gpu.EffectRenderer.LqWorstMs:0.0} ms; liquid step {Limber.Rig.ClimaxService.StepMs:0.00} ms lately, longest {Limber.Rig.ClimaxService.StepWorstMs:0.0} ms; flying {_climax.Flying}, landed {_climax.Landed}";
+                t += $"\n  frames {Limber.Gpu.EffectRenderer.VolFrames}, not in the layers {Limber.Gpu.EffectRenderer.VolMissG}, not drawn after lighting {Limber.Gpu.EffectRenderer.VolMissC}; cameras apart by up to {Limber.Gpu.EffectRenderer.VolShift:0.0} px";
+                Limber.Gpu.EffectRenderer.VolFrames = Limber.Gpu.EffectRenderer.VolMissG = Limber.Gpu.EffectRenderer.VolMissC = 0;
+                Limber.Gpu.EffectRenderer.VolShift = 0;
                 Limber.Gpu.EffectRenderer.LqWorstMs = 0;
                 Limber.Rig.ClimaxService.StepWorstMs = 0;
                 return t;

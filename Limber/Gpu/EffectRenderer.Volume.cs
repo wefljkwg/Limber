@@ -511,6 +511,9 @@ GOut PsDecal(VOut i)
     private static uint _volDecalMask = 0xFFFFFFFF;
     /// <summary>Written into the game's own layers before it lights the picture (else: drawn on the lit picture).</summary>
     public static bool VolDecal = true;
+    /// <summary>Research: frames with liquid, frames it wasn't put in the game's layers, frames it wasn't drawn after its lighting; the largest shift between the two cameras (pixels).</summary>
+    public static int VolFrames, VolMissG, VolMissC;
+    public static float VolShift;
     /// <summary>Research: the material layer under the liquid (its three numbers, how much), and which of them are written (bits: 1 red, 2 green, 4 blue).</summary>
     public static float VolMatR = 0.647f, VolMatG = 0.2f, VolMatB = 0.6f, VolMatA = 1f;
     public static uint VolMatMask = 0;
@@ -1360,6 +1363,27 @@ GOut PsDecal(VOut i)
             if(control == null)
                 return;
             var vpm = control->ViewProjectionMatrix;
+            // (research: how far the game's own camera for this picture puts the liquid from where this one does)
+            try
+            {
+                var cmr = FFXIVClientStructs.FFXIV.Client.Graphics.Scene.CameraManager.Instance();
+                if(cmr != null && cmr->CurrentCamera != null && cmr->CurrentCamera->RenderCamera != null && n > 0)
+                {
+                    var rcam = cmr->CurrentCamera->RenderCamera;
+                    var rvp = *(Matrix4x4*)&rcam->ViewMatrix * rcam->ProjectionMatrix;
+                    var probe = _volSorted[0];
+                    var pa = Vector4.Transform(new Vector4(probe.X, probe.Y, probe.Z, 1), vpm);
+                    var pb = Vector4.Transform(new Vector4(probe.X, probe.Y, probe.Z, 1), rvp);
+                    if(pa.W > 1e-4f && pb.W > 1e-4f)
+                    {
+                        float dx = (pa.X / pa.W - pb.X / pb.W) * td.Width * 0.5f, dy = (pa.Y / pa.W - pb.Y / pb.W) * td.Height * 0.5f;
+                        VolShift = MathF.Max(VolShift, MathF.Sqrt(dx * dx + dy * dy));
+                    }
+                }
+            }
+            catch
+            {
+            }
             if(!Matrix4x4.Invert(vpm, out var ivp))
                 return;
             Vector3 Un(float x, float y, float z)

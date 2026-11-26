@@ -209,6 +209,12 @@ Out PsLiquid(float4 pos : SV_Position)
     /// <summary>When the picture is finished: the next frame starts.</summary>
     public static void LiquidFrame()
     {
+        if(_volBlobs > 0)
+        {
+            VolFrames++;
+            if(_gDoneFrame != _lqFrame) VolMissG++;
+            if(_volDoneFrame != _lqFrame) VolMissC++;
+        }
         _lqFrame++;
         _lqDraws = _lqDrawsNow;
         long tick = System.Diagnostics.Stopwatch.GetTimestamp();
