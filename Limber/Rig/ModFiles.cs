@@ -53,8 +53,7 @@ public static class ModFiles
                 failed++;
             }
         }
-        string first = on.Count > 0 ? Path.Combine(root, on[0].Dir) : "";
-        note = $"{on.Count} mods on, {result.Count} files{(failed > 0 ? $", {failed} mods unreadable" : "")} (root {root}; first {first}: folder {Directory.Exists(first)}, default {File.Exists(Path.Combine(first, "default_mod.json"))}, groups {(Directory.Exists(first) ? Directory.GetFiles(first, "group_*.json").Length : -1)})";
+        note = $"{on.Count} mods on, {result.Count} files{(failed > 0 ? $", {failed} mods unreadable" : "")}";
         return result;
     }
 
@@ -64,6 +63,19 @@ public static class ModFiles
         var docs = new List<JsonDocument>();
         try
         {
+            // (two ways a mod keeps its options: everything in meta.json, as the mod manager now writes them, or a
+            // default_mod.json and a group_*.json per group, as it used to)
+            var groups = new List<JsonElement>();
+            string meta = Path.Combine(modDir, "meta.json");
+            if (File.Exists(meta))
+            {
+                var d = JsonDocument.Parse(File.ReadAllText(meta));
+                docs.Add(d);
+                if (d.RootElement.TryGetProperty("DefaultData", out var dd) && dd.ValueKind == JsonValueKind.Object)
+                    parts.Add((int.MinValue, dd));
+                if (d.RootElement.TryGetProperty("Groups", out var gs) && gs.ValueKind == JsonValueKind.Array)
+                    groups.AddRange(gs.EnumerateArray());
+            }
             string def = Path.Combine(modDir, "default_mod.json");
             if (File.Exists(def))
             {
@@ -75,7 +87,10 @@ public static class ModFiles
             {
                 var d = JsonDocument.Parse(File.ReadAllText(file));
                 docs.Add(d);
-                var g = d.RootElement;
+                groups.Add(d.RootElement);
+            }
+            foreach (var g in groups)
+            {
                 string name = g.TryGetProperty("Name", out var n) ? n.GetString() ?? "" : "";
                 if (!chosen.TryGetValue(name, out var picked) || picked.Count == 0)
                     continue;
