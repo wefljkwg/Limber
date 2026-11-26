@@ -455,7 +455,8 @@ GOut PsDecal(VOut i)
     public static float VolAirGap = 0.02f;
     // The raised body on the film: from how far out of the thing it shows (m; 0: no raised body), how round it stands
     // where much has gathered (1: a ball), and how much is "much".
-    public static float VolRaiseFrom = 0.0008f, VolRaiseFlat = 0.85f, VolRaiseAt = 5f;
+    public static float VolRaiseFrom = 0.0008f, VolRaiseFlat = 0.85f, VolRaiseAt = 5f, VolBeadFlat = 0.9f, VolBeadSize = 1.2f;
+    public static int VolLaplaceTimes = 2;
     private static uint _volDecalMask = 0xFFFFFFFF;
     /// <summary>Written into the game's own layers before it lights the picture (else: drawn on the lit picture).</summary>
     public static bool VolDecal = true;
@@ -789,6 +790,9 @@ GOut PsDecal(VOut i)
                 if(n >= _volKey.Length)
                     Array.Resize(ref _volKey, Math.Max(_volKey.Length * 2, n + 1));
                 _volKey[n] = (int)pc.V.X;
+                if(n >= _volBead.Length)
+                    Array.Resize(ref _volBead, Math.Max(_volBead.Length * 2, n + 1));
+                _volBead[n] = pc.V.Y;
             }
             VolAdd(ref n, new Vector3(pc.A.X, pc.A.Y, pc.A.Z), r);
         }
@@ -813,6 +817,12 @@ GOut PsDecal(VOut i)
                 // (with the film for the thin of it, the balls are only the thick of it: standing rounder the more has gathered)
                 float much = Math.Clamp((nr.W - 1f) / MathF.Max(VolRaiseAt, 0.1f), 0f, 1f);
                 flat = Math.Clamp(VolFlat + (VolRaiseFlat - VolFlat) * much * much, 0.15f, 1f);
+                // (the head of a run: a round bead)
+                if(_volBead[i] > 0.5f)
+                {
+                    flat = MathF.Max(flat, VolBeadFlat);
+                    b.W = MathF.Min(b.W * VolBeadSize, VolCell * 0.5f / 1.45f);
+                }
             }
             float k = b.W * sink * flat / len;
             _volBalls[i] = new Vector4(b.X - nr.X * k, b.Y - nr.Y * k, b.Z - nr.Z * k, b.W);
@@ -862,7 +872,7 @@ GOut PsDecal(VOut i)
 
     private static int[] _vjHead = new int[16384], _vjNext = new int[1024];
     private static float[] _veAvg = new float[1024];
-    private static Vector3[] _vePos = new Vector3[1024];
+    private static Vector3[] _vePos = new Vector3[1024], _veOld = new Vector3[1024];
 
     // How much has gathered at each landed ball, evened out over the balls around it (a centimetre or so): where
     // one stood higher than its neighbours for holding a few more drops, the liquid was a heap of lumps.
@@ -875,6 +885,7 @@ GOut PsDecal(VOut i)
         {
             _veAvg = new float[Math.Max(landed, _veAvg.Length * 2)];
             _vePos = new Vector3[_veAvg.Length];
+            _veOld = new Vector3[_veAvg.Length];
         }
         Array.Fill(_vjHead, -1);
         static int H(int x, int y, int z) => (int)((((uint)(x * 73856093)) ^ ((uint)(y * 19349663)) ^ ((uint)(z * 83492791))) & 16383);
@@ -884,6 +895,7 @@ GOut PsDecal(VOut i)
             int h = H((int)MathF.Floor(p.X / cell), (int)MathF.Floor(p.Y / cell), (int)MathF.Floor(p.Z / cell));
             _vjNext[i] = _vjHead[h];
             _vjHead[h] = i;
+            _veOld[i] = new Vector3(p.X, p.Y, p.Z);
         }
         for(int i = 0; i < landed; i++)
         {
@@ -917,11 +929,43 @@ GOut PsDecal(VOut i)
             var to = Vector3.Lerp(new Vector3(b.X, b.Y, b.Z), _vePos[i], VolLaplace);
             _volBalls[i] = new Vector4(to, b.W);
         }
+        // (and again, with the same neighbours: twice round is a good deal smoother than once)
+        for(int pass = 1; pass < VolLaplaceTimes; pass++)
+        {
+            for(int i = 0; i < landed; i++)
+            {
+                var p = _volBalls[i];
+                int cx = (int)MathF.Floor(_veOld[i].X / cell), cy = (int)MathF.Floor(_veOld[i].Y / cell), cz = (int)MathF.Floor(_veOld[i].Z / cell);
+                float wsum = 0f, mx = 0f, my = 0f, mz = 0f;
+                for(int dz = -1; dz <= 1; dz++)
+                for(int dy = -1; dy <= 1; dy++)
+                for(int dx = -1; dx <= 1; dx++)
+                    for(int j = _vjHead[H(cx + dx, cy + dy, cz + dz)]; j >= 0; j = _vjNext[j])
+                    {
+                        var q = _volBalls[j];
+                        float ddx = q.X - p.X, ddy = q.Y - p.Y, ddz = q.Z - p.Z;
+                        float d2 = ddx * ddx + ddy * ddy + ddz * ddz;
+                        if(d2 > cell * cell * 2.25f)
+                            continue;
+                        float w = 1f - d2 / (cell * cell * 2.25f);
+                        wsum += w;
+                        mx += q.X * w; my += q.Y * w; mz += q.Z * w;
+                    }
+                _vePos[i] = wsum > 0f ? new Vector3(mx, my, mz) / wsum : new Vector3(p.X, p.Y, p.Z);
+            }
+            for(int i = 0; i < landed; i++)
+            {
+                var b = _volBalls[i];
+                _volBalls[i] = new Vector4(Vector3.Lerp(new Vector3(b.X, b.Y, b.Z), _vePos[i], VolLaplace), b.W);
+            }
+        }
     }
     private static int[] _vcKey = new int[3072];
     private static Vector4[] _vcSum = new Vector4[1024], _volNrm = new Vector4[4096], _vcNrm = new Vector4[1024];
     private static float[] _vcMax = new float[1024];
     private static int[] _volKey = new int[4096];
+    // (the drop at the head of a run: a bead)
+    private static float[] _volBead = new float[4096], _vcBead = new float[1024];
     public static int VolLandedIn, VolLandedOut;
 
     // Landed drops lying nearly on top of each other made into one ball (many of them cost a lot to draw and add
@@ -940,6 +984,7 @@ GOut PsDecal(VOut i)
             _vcSum = new Vector4[cap];
             _vcNrm = new Vector4[cap];
             _vcMax = new float[cap];
+            _vcBead = new float[cap];
             _vcKey = new int[cap * 3];
         }
         Array.Fill(_vjHead, -1);
@@ -963,12 +1008,14 @@ GOut PsDecal(VOut i)
                 _vcSum[at] = default;
                 _vcNrm[at] = default;
                 _vcMax[at] = 0f;
+                _vcBead[at] = 0f;
                 _vjNext[at] = _vjHead[h];
                 _vjHead[h] = at;
             }
             _vcSum[at] += new Vector4(p.X, p.Y, p.Z, 1f);
             _vcNrm[at] += _volNrm[i];
             _vcMax[at] = MathF.Max(_vcMax[at], p.W);
+            _vcBead[at] = MathF.Max(_vcBead[at], _volBead[i]);
         }
         for(int k = 0; k < made; k++)
         {
@@ -976,6 +1023,7 @@ GOut PsDecal(VOut i)
             // (a little bigger for each one more that's in it: where much has gathered it stands higher)
             _volBalls[k] = new Vector4(sum.X / sum.W, sum.Y / sum.W, sum.Z / sum.W, MathF.Min(_vcMax[k] * (1f + VolGrow * MathF.Min(sum.W - 1f, 5f)), VolCell * 0.5f / 1.45f));
             _volNrm[k] = _vcNrm[k];
+            _volBead[k] = _vcBead[k];
         }
         VolLandedIn = landed;
         VolLandedOut = made;

@@ -582,11 +582,11 @@ public sealed class ClimaxService
     /// <summary>Liquid lying on skin (or the floor): which way is out from it in U (zero if not known).</summary>
     /// <param name="key">Which point of whose skin it's set on (0: none): drops on the same point are drawn as one,
     /// and stay the same ones as she moves.</param>
-    private void AddCoat(Vector3 at, float r, Vector3 normal, float key = 0f)
+    private void AddCoat(Vector3 at, float r, Vector3 normal, float key = 0f, float bead = 0f)
     {
         if(_buildCount >= _build.Length)
             Array.Resize(ref _build, _build.Length * 2);
-        _build[_buildCount++] = new Piece { A = new Vector4(at, r), B = new Vector4(at, -r), U = new Vector4(normal, 0f), V = new Vector4(key, 0f, 0f, 0f) };
+        _build[_buildCount++] = new Piece { A = new Vector4(at, r), B = new Vector4(at, -r), U = new Vector4(normal, 0f), V = new Vector4(key, bead, 0f, 0f) };
     }
 
     private void AddEllipsoid(Vector3 centre, Vector3 ax1, Vector3 ax2, Vector3 ax3)
@@ -2200,7 +2200,7 @@ public sealed class ClimaxService
                     continue;
                 if(landed)
                 {
-                    s.AddCoat(_x[i], r, _wn[i], _state[i] == Stuck && _point[i] >= 0 ? _point[i] + 1 + (int)((_body[i] >> 4) & 0x3F) * 16384 : 0f);
+                    s.AddCoat(_x[i], r, _wn[i], _state[i] == Stuck && _point[i] >= 0 ? _point[i] + 1 + (int)((_body[i] >> 4) & 0x3F) * 131072 : 0f, _size[i] > 1.2f ? 1f : 0f);
                     continue;
                 }
                 // (in the air drawn nearer its real size: at the landed size a rope was as thick as a finger)
