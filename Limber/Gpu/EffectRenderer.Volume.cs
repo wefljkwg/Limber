@@ -169,7 +169,7 @@ float3 WideAt(float2 wp, int2 wh)
 
 struct POut { float4 col : SV_Target0; float depth : SV_Depth; };
 
-static float3 gOutN; static float gOutA; static float gOutGap;
+static float3 gOutN; static float gOutA; static float gOutGap; static bool gOutRaised;
 
 // (what the game's material layer holds for skin, body and face alike)
 bool IsSkin(float4 mat) { return abs(mat.r - 0.647) < 0.04 && abs(mat.b - 0.6) < 0.07; }
@@ -205,7 +205,10 @@ POut Core(VOut i)
     // Translucent, lying on something: no raised surface at all, a film in the thing's own surface whose outline is
     // where the drops' soft reaches, added up, pass a level: drops near each other run together into one flowing shape.
     bool flatOnly = landed && More2b.z > 0.5 && sd < 1e8;
-    if (t0 < sd && !flatOnly)
+    // ...and where it lies thick (a pool, a rope just landed, the bead at the foot of a run) a raised body on top of
+    // that film, drawn after the game has lit the film: its real surface, found as the liquid's in the air is.
+    bool raise = flatOnly && More2b.w > 0.5;
+    if (t0 < sd && (!flatOnly || raise))
     {
         // (already inside the liquid where the line of sight enters this ball: its surface is nearer, another ball's to find)
         if (Field(ro + rd * t0, g) >= iso) discard;
@@ -218,6 +221,8 @@ POut Core(VOut i)
             t += clamp(-fv * 0.8, least, most);
             if (t > end) break;
         }
+        // (hardly standing out of what it lies on: that's the film's)
+        if (raise && hit && sd - ta < Rim2b.w) hit = false;
     }
     // A film: where the liquid's surface dips under what it lies on (the skin the drops are set on is a millimetre
     // or so off the real one in places, and a thin coat would come and go), and a little way round its rims, the
@@ -262,7 +267,7 @@ POut Core(VOut i)
     if (dot(n, V) < 0) n = normalize(n - 2 * dot(n, V) * V * 0.5);
     if (film) { float3 nl = n - nS * dot(n, nS); n = normalize(nS + nl * 0.6); }
     // (translucent, lying on something: a smooth sheet, most of its little humps levelled in the shading)
-    else if (landed && Tint.w < 0.5 && sd < 1e8) n = normalize(lerp(n, nS, More2.w > 0.99 ? 0 : 0.8));
+    else if (landed && Tint.w < 0.5 && sd < 1e8 && !raise) n = normalize(lerp(n, nS, More2.w > 0.99 ? 0 : 0.8));
     float4 clip = mul(float4(p, 1), VP);
     POut o;
     o.depth = film ? zs : clip.z / clip.w;
@@ -334,6 +339,29 @@ POut Core(VOut i)
         if (!landed) milk = Rim2.y * smoothstep(0, 0.0012, thick);
     }
     float alpha = (Tint.w < 0.5 || flatOnly) ? milk : (Tint.w < 1.5 ? smoothstep(0, 0.0022, thick) : smoothstep(0, 0.0007, thick));
+    if (raise && !film)
+    {
+        // (rising out of the film: nothing where it's level with it, all there from a few times that height)
+        float up = smoothstep(Rim2b.w, Rim2b.w * 2.5, gap);
+        float body = Tint.w < 0.5 ? saturate(Rim.y + 0.3 * smoothstep(Rim2b.w * 2.5, Rim2b.w * 6, gap)) : 1;
+        alpha = up * body;
+        glint *= up;
+        // (on a thing that isn't skin the film is drawn here too, not by the game: under the raised part's fading foot it's still there)
+        float4 matR = G1.Load(int3(px, 0));
+        if (!IsSkin(matR) && up < 0.999)
+        {
+            float3 g3;
+            FieldW(ro + rd * (sd - 0.0002), g3, Rim2.z);
+            float tF = gSw - Rim2.w;
+            if (tF > 0)
+            {
+                float upF = Tint.w < 0.5 ? 0 : (Tint.w < 1.5 ? Rim2b.z : 1);
+                float bandF = 1 - smoothstep(Rim.z, Rim.w, tF);
+                alpha = max(alpha, smoothstep(0, Rim.z, tF) * saturate(lerp(lerp(Rim.x, 1, upF), lerp(Rim.y, 1, upF), bandF) + smoothstep(Rim2b.x, Rim2b.y, tF) * Rim2.x));
+            }
+        }
+    }
+    gOutRaised = raise && !film;
     if (film) glint *= alpha;
     alpha *= More.z;
     float3 lit = Tint.rgb * E * shade + float3(1, 0.98, 0.95) * glint * (0.15 + bright);
@@ -362,7 +390,9 @@ POut PsBlob(VOut i)
         // (except on hair: the game doesn't take the hair's colour from its layers, so there the liquid is drawn here)
         // (and on cloth, metal and so on: only skin takes its colour from the layers. Never on the eyes themselves)
         float4 mat = G1.Load(int3(int2(i.pos.xy), 0));
-        if (IsSkin(mat) || mat.b > mat.r + 0.15) discard;
+        if (mat.b > mat.r + 0.15) discard;
+        // (on skin the film is the game's own by now; only what stands out of it is drawn here)
+        if (IsSkin(mat) && !gOutRaised) discard;
     }
     return o;
 }
@@ -423,6 +453,9 @@ GOut PsDecal(VOut i)
     private static uint _volMatW, _volMatH;
     /// <summary>How far behind the liquid a thing may be for the liquid to count as lying on it (metres); further: it's in the air.</summary>
     public static float VolAirGap = 0.02f;
+    // The raised body on the film: from how far out of the thing it shows (m; 0: no raised body), how round it stands
+    // where much has gathered (1: a ball), and how much is "much".
+    public static float VolRaiseFrom = 0.0008f, VolRaiseFlat = 0.85f, VolRaiseAt = 5f;
     private static uint _volDecalMask = 0xFFFFFFFF;
     /// <summary>Written into the game's own layers before it lights the picture (else: drawn on the lit picture).</summary>
     public static bool VolDecal = true;
@@ -775,6 +808,12 @@ GOut PsDecal(VOut i)
             float heap = Math.Clamp((nr.W - 1f) / VolHeapAt, 0f, 1f);
             float sink = VolSinkNow + (VolSinkHeap - VolSinkNow) * heap;
             float flat = Math.Clamp(VolFlat + (VolFlatHeap - VolFlat) * heap, 0.15f, 1f);
+            if(VolDecal && VolRaiseFrom > 0f)
+            {
+                // (with the film for the thin of it, the balls are only the thick of it: standing rounder the more has gathered)
+                float much = Math.Clamp((nr.W - 1f) / MathF.Max(VolRaiseAt, 0.1f), 0f, 1f);
+                flat = Math.Clamp(VolFlat + (VolRaiseFlat - VolFlat) * much * much, 0.15f, 1f);
+            }
             float k = b.W * sink * flat / len;
             _volBalls[i] = new Vector4(b.X - nr.X * k, b.Y - nr.Y * k, b.Z - nr.Z * k, b.W);
             _volAux[i] = new Vector4(nr.X / len, nr.Y / len, nr.Z / len, 1f / flat - 1f);
@@ -1238,10 +1277,10 @@ GOut PsDecal(VOut i)
                 LightDir = new Vector4(Vector3.Normalize(-fwd * 0.6f - rightV * 0.45f + upV * 0.75f), Math.Clamp(VolShade * 2.2f / MathF.Max(look.Softness, 0.3f), 0f, 2.5f)),
                 Right = new Vector4(rightV, VolRatioMax),
                 Up = new Vector4(upV, VolChroma),
-                More2b = new Vector4(VolMilkBright, VolAirGap, VolDecal ? 1 : 0, 0),
+                More2b = new Vector4(VolMilkBright, VolAirGap, VolDecal ? 1 : 0, !decal && VolDecal && VolRaiseFrom > 0f ? 1 : 0),
                 Rim = new Vector4(VolMid, VolRim, VolRimIn, VolRimBand),
                 Rim2 = new Vector4(VolPool, VolAirMilk, VolMetaWide, VolMetaLevel),
-                Rim2b = new Vector4(VolPoolFrom, VolPoolTo, VolOpaqueUp, 0),
+                Rim2b = new Vector4(VolPoolFrom, VolPoolTo, VolOpaqueUp, VolRaiseFrom),
                 Mat = new Vector4(VolMatR, VolMatG, VolMatB, VolMatA),
                 More2 = new Vector4(VolMilkMax, VolMilkAt, VolMilkRim, VolMilkGlint),
                 More = new Vector4(VolFilm, VolSinkNow * VolFlat, Math.Clamp(look.Opacity, 0f, 1f) * (1f - Math.Clamp(look.Transparency, 0f, 1f)), 0.12f * MathF.Max(look.Shine, 0f) / 0.12f),
@@ -1346,5 +1385,3 @@ GOut PsDecal(VOut i)
         }
     }
 }
-// 1795716359
-// 1795716503
