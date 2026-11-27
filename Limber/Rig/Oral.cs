@@ -194,7 +194,10 @@ public sealed unsafe partial class OralService
     private volatile float _shape;       // where in the stroke: 0 = shallowest, 1 = deepest
     private bool _madeGoal;
     private bool _madeHips;
-    private const string Hips = "j_kosi";
+    // (the body's centre, so the hips, the whole back and the head all rise together; the feet stay planted)
+    private const string Hips = "n_hara";
+    private static readonly string[] Feet = ["j_asi_d_l", "j_asi_d_r"];
+    private readonly List<string> _madeFeet = [];
     private Vector3 _animHead;                 // the head as animated (model space), before the hips moved; bone update only
     private bool _hasAnimHead;
     private Vector3 _headNeed, _hipsNow;       // the head's reach (model space), smoothed; the hips' move right now
@@ -404,6 +407,15 @@ public sealed unsafe partial class OralService
             {
                 hips.Enabled = true;
                 hips.KeepPosition();
+                // The feet stay where they are (the knees bend as the hips rise).
+                foreach(var foot in Feet)
+                    if(rig.Find(foot) == null)
+                    {
+                        var f = rig.GetOrAdd(foot);
+                        f.Enabled = true;
+                        f.KeepPosition();
+                        _madeFeet.Add(foot);
+                    }
             }
             goal.KeepPosition();
             if(!goal.LockRotation)
@@ -425,6 +437,9 @@ public sealed unsafe partial class OralService
             rig.Remove(Head);
             if(_madeHips)
                 rig.Remove(Hips);
+            foreach(var foot in _madeFeet)
+                rig.Remove(foot);
+            _madeFeet.Clear();
             _madeHips = false;
             _hasAnimHead = false;
             _headNeed = Vector3.Zero;
