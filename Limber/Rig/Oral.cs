@@ -41,7 +41,7 @@ public sealed class OralSettings
     /// <summary>How much the lips grip and get pulled along with each stroke (0..1).</summary>
     public float LipGrip { get; set; } = 0.5f;
     /// <summary>How far the jaw opens to fit (0..1.5; 1 = just enough).</summary>
-    public float JawOpen { get; set; } = 0.65f;
+    public float JawOpen { get; set; } = 0.8f;
     /// <summary>Cheeks drawn in on the way out (0..1).</summary>
     public float Suction { get; set; } = 0.5f;
     /// <summary>The opening's shape: 1 = a circle round the shaft, 0 = the lips keep their own angles (an oval).</summary>
@@ -148,7 +148,7 @@ public sealed class OralSettings
     /// <summary>How far (degrees) she leans in from the hips towards the partner, the back straight, with Hips pull on.</summary>
     public float Lean { get; set; } = -8f;
     /// <summary>Path: what happens to the teeth.</summary>
-    public OralTeeth Teeth { get; set; } = OralTeeth.Hide;
+    public OralTeeth Teeth { get; set; } = OralTeeth.Leave;
 }
 
 /// <summary>How the mouth and the shaft meet.</summary>
