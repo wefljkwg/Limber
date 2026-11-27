@@ -2214,6 +2214,29 @@ public sealed class Plugin : IDalamudPlugin
                 SaveConfig();
                 return System.FormattableString.Invariant($"  added \"Board\" {F(4):0} x {F(5):0} x {F(6):0} cm at {board.X:0.00} {board.Y:0.00} {board.Z:0.00}");
             }
+            case "anim":
+            {
+                // actor anim INDEX ID|TEXT [frozen] | actor anim INDEX stop | actor anim find TEXT
+                if(a[1] == "find")
+                {
+                    string q = string.Join(' ', a.Skip(2));
+                    return "  " + string.Join("; ", Animations.All.Where(e => e.Key.Contains(q, StringComparison.OrdinalIgnoreCase) || e.Name.Contains(q, StringComparison.OrdinalIgnoreCase)).Take(25).Select(e => $"{e.Id} {e.Key} ({e.Name})"));
+                }
+                var ao = ObjectTable[int.Parse(a[1])];
+                if(ao == null)
+                    return "  not there";
+                if(a[2] == "stop")
+                    return "  " + Animations.Stop(ao.Address, ao.ObjectIndex);
+                ushort id;
+                if(!ushort.TryParse(a[2], out id))
+                {
+                    var e = Animations.All.FirstOrDefault(x => x.Key.Contains(a[2], StringComparison.OrdinalIgnoreCase) || x.Name.Contains(a[2], StringComparison.OrdinalIgnoreCase));
+                    if(e == null)
+                        return "  none found";
+                    id = e.Id;
+                }
+                return "  " + Animations.PlayFrom(ao.Address, ao.ObjectIndex, id, a.Length > 3 && a[3] == "frozen", 1f);
+            }
             case "look":
             {
                 // actor look NAME: an actor with that saved look (Appearance > Looks)
