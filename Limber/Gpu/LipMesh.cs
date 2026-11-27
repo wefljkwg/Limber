@@ -109,6 +109,8 @@ public static unsafe class LipMesh
         public required float[] Radius;         // its thickness there (model metres)
         public float Seal;                      // 0..1: how far lip points reach to close onto it
         public float Smooth = 0.6f;
+        public float Ease = 20f;                // how quickly (per second) the lips take up a new fit
+        public float Margin;                    // model metres the lips sit off the shaft (hides small misfits in motion)
         public float Roll;                      // 0..1: the lips swell and curl outward round the shaft (fuller, rounder)
         public Vector3[]? Surface;              // the shaft's own skin near the mouth (model space): the lips stay outside it             // 0..1: how much the moved skin is relaxed (rounder, no pinches or spikes)
         public float Firmness = 0.7f;           // 0..1: how much the lip moves as a whole (holding its shape)
@@ -837,7 +839,7 @@ public static unsafe class LipMesh
                 // On the shaft's surface (a hair inside it with Lip seal: sealed, no gap), at its own depth on the ring.
                 var radial = MathF.Cos(w.Theta[i]) * frame.OpenWidth * side + MathF.Sin(w.Theta[i]) * frame.OpenHeight * up;
                 // On the shaft's surface, never inside it (the seal closes the lips onto it, not into it).
-                target[i] = c + radial * r * 1.0f;
+                target[i] = c + radial * (r + frame.Margin * scale);
                 radialAt[i] = Vector3.Normalize(radial);
                 // Shrinkwrap onto the shaft's real skin (its own mesh, not a round tube): out to the furthest skin point
                 // in this direction near this depth, plus a hair, so the lip lies on it and never cuts into it.
@@ -1087,7 +1089,7 @@ public static unsafe class LipMesh
                         want[g] += push[g];
             }
         }
-        float ease = MathF.Min(1f, dt * 20f);
+        float ease = MathF.Min(1f, dt * MathF.Max(1f, frame.Ease));
         for(int g = 0; g < n; g++)
         {
             var o = points[g].RestOffset + (want[g] - points[g].RestOffset) * ease;

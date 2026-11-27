@@ -134,6 +134,10 @@ public sealed class OralSettings
     public float LipRoll { get; set; } = 0.6f;
     /// <summary>Frames the lips' fit is led by (+) or held back by (-), against the shaft's motion relative to the head.</summary>
     public float LipLead { get; set; }
+    /// <summary>How quickly the lips take up a new fit (per second).</summary>
+    public float LipEase { get; set; } = 20f;
+    /// <summary>How far (metres) the lips sit off the shaft.</summary>
+    public float LipMargin { get; set; }
     /// <summary>Lip mesh: the lips wrap onto the shaft's own skin (its real shape) instead of a round tube.</summary>
     public bool LipSkinWrap { get; set; } = true;
     /// <summary>Path: how far in front of the lips the face reaches (nose, chin): the deepest stroke stops that far from the partner's body (model metres).</summary>
@@ -2220,6 +2224,8 @@ public sealed unsafe partial class OralService
             Seal = Math.Clamp(s.LipSeal, 0f, 1f) * blend,
             Smooth = Math.Clamp(s.LipSmooth, 0f, 1f),
             Roll = Math.Clamp(s.LipRoll, 0f, 1.5f),
+            Ease = Math.Clamp(s.LipEase, 1f, 200f),
+            Margin = Math.Clamp(s.LipMargin, 0f, 0.005f),
             Firmness = Math.Clamp(s.LipFirmness, 0f, 1f),
             Forward = (0.001f + 0.005f * Math.Clamp(s.Pout, 0f, 1.5f)) * blend,
             OpenWidth = Math.Clamp(s.OpenSize, 0.5f, 2f) * Math.Clamp(s.OpenWidth, 0.5f, 2f),
