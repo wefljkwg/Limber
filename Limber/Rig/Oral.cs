@@ -1024,6 +1024,7 @@ public sealed unsafe partial class OralService
             return null;
         return Vector3.Normalize(l - f);
     }
+    public static string LipBoneNote = "";
     private Vector3[]? _lineInHead;        // last frame's shaft line in the head's space (for LipLead)
     private volatile Vector3[]? _shaftSkinWorld;
     private volatile Vector3[]? _shaftSkinNormalWorld; // their normals (world), for the lips to collide with // the shaft's own skin points (world), for the lips to wrap onto
@@ -2174,6 +2175,8 @@ public sealed unsafe partial class OralService
                 skinning[i] = Matrix4x4.Identity;
                 continue;
             }
+            if(bones[i] == "j_f_dmlip_01_l" || bones[i] == "j_f_ago")
+                LipBoneNote = (bones[i] == "j_f_ago" ? "" : LipBoneNote + "; ") + $"{bones[i]} at hand {giver.ModelToWorldPoint(frame.Position).X:0.0000} {giver.ModelToWorldPoint(frame.Position).Y:0.0000} {giver.ModelToWorldPoint(frame.Position).Z:0.0000}";
             var now = Matrix4x4.CreateScale(size) * Matrix4x4.CreateFromQuaternion(frame.Rotation) * Matrix4x4.CreateTranslation(frame.Position);
             skinning[i] = _lipRestInverse[i] * now;
         }

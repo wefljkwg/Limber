@@ -2506,7 +2506,7 @@ public sealed class Plugin : IDalamudPlugin
                         .Select(p => $"{p.Name} {p.GetValue(os)}"));
                 if(w == "aim")
                     return $"  head sent to {_oral.HeadTargetWorld.X:0.000} {_oral.HeadTargetWorld.Y:0.000} {_oral.HeadTargetWorld.Z:0.000}; hips moved {_oral.HipsMoved.X:0.000} {_oral.HipsMoved.Y:0.000} {_oral.HipsMoved.Z:0.000}; neck fix {_oral.NeckFix.X:0.000} {_oral.NeckFix.Y:0.000} {_oral.NeckFix.Z:0.000}";
-                return $"  oral {(os.Enabled ? "on" : "off")}: {os.Giver} (#{os.GiverIndex}) on {os.Receiver} (#{os.ReceiverIndex}); {_oral.Status}\n  shaft: {_oral.ShaftInfo} {_oral.GirthInfo}\n  mouth: {_oral.MouthBones}\n  lip mesh: {Limber.Gpu.LipMesh.Status}\n  measure: {_oral.MeasureNote}; body {_oral.BodyGap * 100f:0.0} cm from the tip";
+                return $"  oral {(os.Enabled ? "on" : "off")}: {os.Giver} (#{os.GiverIndex}) on {os.Receiver} (#{os.ReceiverIndex}); {_oral.Status}\n  shaft: {_oral.ShaftInfo} {_oral.GirthInfo}\n  mouth: {_oral.MouthBones}\n  lip mesh: {Limber.Gpu.LipMesh.Status}\n  lip bones: {Limber.Rig.OralService.LipBoneNote}\n  measure: {_oral.MeasureNote}; body {_oral.BodyGap * 100f:0.0} cm from the tip";
             }
             case "hair":
                 // actor hair on|off: the Oral giver's hair shown or shrunk away (research pictures of the mouth)
