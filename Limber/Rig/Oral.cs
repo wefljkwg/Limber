@@ -1025,6 +1025,8 @@ public sealed unsafe partial class OralService
         return Vector3.Normalize(l - f);
     }
     public static string LipBoneNote = "";
+    public static string JawNote = "";
+    private float _jawExtra;               // model metres the jaw opens past the shaft's thickness, for the lower lip
     private Vector3[]? _lineInHead;        // last frame's shaft line in the head's space (for LipLead)
     private volatile Vector3[]? _shaftSkinWorld;
     private volatile Vector3[]? _shaftSkinNormalWorld; // their normals (world), for the lips to collide with // the shaft's own skin points (world), for the lips to wrap onto
@@ -1815,6 +1817,19 @@ public sealed unsafe partial class OralService
             // down by the shaft's whole thickness, less the little the upper lip lifts.
             if(wrapped)
                 need = MathF.Max(0f, 2f * tall - UpperLipLift - gap) * Math.Clamp(s.JawOpen, 0f, 1.5f);
+            // The jaw lowers further while the lower lip has to be stretched down round the shaft: otherwise the lip
+            // is pulled down off the chin and hangs over it. Wound up slowly until the lip sits on the shaft with
+            // little left to push (about a mm), and let go slowly when it's no longer needed.
+            if(wrapped)
+            {
+                bool fresh = Environment.TickCount64 - Limber.Gpu.LipMesh.LowerLipPushAt < 500;
+                float push = fresh ? Limber.Gpu.LipMesh.LowerLipPush : 0f;
+                _jawExtra = Math.Clamp(_jawExtra + (push - 0.001f * scale) * 0.08f, 0f, 0.02f * scale);
+                need += _jawExtra;
+                JawNote = $"jaw opens {_jawExtra * 1000f / scale:0.0} mm extra for the lower lip (lip pushed {push * 1000f:0.0} mm)";
+            }
+            else
+                _jawExtra = 0f;
             float arm = Vector3.Distance(pivot.Position, l);
             if(need > 0f && arm > 1e-3f)
             {

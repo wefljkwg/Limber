@@ -1400,6 +1400,9 @@ public static unsafe class LipMesh
     private static float wallGuess(float r) => r;
     public static int LastPushed, LastPushedLower, LastPushedUpper;
     public static string LastNote = "";
+    /// <summary>Model metres the lower lip was pushed down out of the shaft (average over the lip), and when.</summary>
+    public static volatile float LowerLipPush;
+    public static long LowerLipPushAt;
     [ThreadStatic] private static List<float>? _pushNearT;
 
     // Every face point (but the inside of the mouth) out of the shaft, onto its own skin: in the point's direction
@@ -1411,7 +1414,7 @@ public static unsafe class LipMesh
         var near = _pushNearT ??= new List<float>();
         var surf = frame.Surface;
         int pushed = 0, lower = 0, upper = 0, skInterior = 0, skTeeth = 0, skTip = 0, skFar = 0;
-        float mostLower = 0f;
+        float mostLower = 0f, sumLower = 0f;
         const float Hair = 0.0004f;
         for(int g = 0; g < points.Length; g++)
         {
@@ -1483,11 +1486,18 @@ public static unsafe class LipMesh
             {
                 local[g] += add;
                 pushed++;
-                if(p.Side < 0) { lower++; mostLower = MathF.Max(mostLower, wall + Hair - dist); }
+                if(p.Side < 0) { lower++; mostLower = MathF.Max(mostLower, wall + Hair - dist); if(p.Mask > 0.5f) sumLower += wall + Hair - dist; }
                 else if(p.Side > 0) upper++;
             }
         }
         LastPushed = pushed;
+        // (how far the lower lip itself had to be pushed down, on average: Oral opens the jaw by it)
+        int lipCount = 0;
+        for(int g = 0; g < points.Length; g++)
+            if(points[g].Side < 0 && points[g].Mask > 0.5f)
+                lipCount++;
+        LowerLipPush = lipCount > 0 ? sumLower / lipCount : 0f;
+        LowerLipPushAt = Environment.TickCount64;
         LastNote = $"lower lip: pushed up to {mostLower * 1000f:0.0} mm; skipped {skInterior} as inside the mouth, {skTeeth} as teeth, {skTip} past the tip, {skFar} far off";
         LastPushedLower = lower;
         LastPushedUpper = upper;
