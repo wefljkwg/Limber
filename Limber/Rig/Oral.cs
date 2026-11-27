@@ -1271,8 +1271,8 @@ public sealed unsafe partial class OralService
                 if(move.Y > allowed)
                 {
                     move.Y = allowed;
-                    float h = a.Y + move.Y - knee.Y;
-                    float reach = MathF.Sqrt(MathF.Max(0f, thigh * thigh - h * h));
+                    float hh = a.Y + move.Y - knee.Y;
+                    float reach = MathF.Sqrt(MathF.Max(0f, thigh * thigh - hh * hh));
                     if(flat.LengthSquared() > 1e-10f && reach > flat.Length())
                     {
                         var back = flat / flat.Length() * reach;
