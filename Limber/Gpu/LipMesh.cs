@@ -1359,8 +1359,10 @@ public static unsafe class LipMesh
                 // Settled back toward the face's own shape (the moved lip skin keeps a share of its move, the more
                 // the smoother): carried whole, the lips stood out round the shaft as a long funnel. Whatever this
                 // leaves inside the shaft is put back on its surface afterwards (Write).
+                // (only the move forward, along the face: the opening itself, the lower lip down round the shaft, is
+                // kept whole; settled too, the lower lip was pulled back up into the middle of the shaft)
                 float w = 0.6f * amount;
-                next[g] = local[g] * (1f - w);
+                next[g] = new Vector3(local[g].X, local[g].Y, local[g].Z * (1f - w));
             }
             Array.Copy(next, local, n);
         }
@@ -1395,6 +1397,7 @@ public static unsafe class LipMesh
         PushOut(points, local, wrap, frame, touching);
     }
 
+    private static float wallGuess(float r) => r;
     public static int LastPushed, LastPushedLower, LastPushedUpper;
     public static string LastNote = "";
     [ThreadStatic] private static List<float>? _pushNearT;
@@ -1428,6 +1431,25 @@ public static unsafe class LipMesh
             float dist = away.Length();
             if(dist > r * 1.7f) { if(lowLip) skFar++; continue; }
             var dir = dist > 1e-6f ? away / dist : Vector3.Normalize(Vector3.Cross(a, Vector3.UnitX));
+            // (a lip point well inside goes out on its own lip's side: the lower lip down under the shaft, the upper
+            // lip up over it; pushed out whichever way it happened to lie, the lower lip was stretched across the shaft)
+            if(p.Side != 0 && dist < wallGuess(r) * 0.7f)
+            {
+                var faceUp = Vector3.TransformNormal(Vector3.UnitY, b);
+                var side = faceUp - a * Vector3.Dot(faceUp, a);
+                if(side.LengthSquared() > 1e-10f)
+                {
+                    side = Vector3.Normalize(side) * p.Side;
+                    // (blended toward it the deeper the point is)
+                    float deep = 1f - dist / (wallGuess(r) * 0.7f);
+                    var blend = Vector3.Normalize(dir * (1f - deep) + side * deep);
+                    if(Vector3.Dot(blend, side) > 0f)
+                    {
+                        dir = blend;
+                        dist = MathF.Max(0f, Vector3.Dot(away, dir));
+                    }
+                }
+            }
             float wall = r;
             if(surf is { Length: > 0 })
             {
