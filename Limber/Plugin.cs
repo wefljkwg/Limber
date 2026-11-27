@@ -2240,6 +2240,11 @@ public sealed class Plugin : IDalamudPlugin
                     return "  not there";
                 if(a[2] == "stop")
                     return "  " + Animations.Stop(ao.Address, ao.ObjectIndex);
+                if(a[2] == "pause" || a[2] == "resume")
+                {
+                    Animations.SetSpeed(ao.Address, ao.ObjectIndex, a[2] == "pause" ? 0f : 1f);
+                    return "  " + a[2] + "d";
+                }
                 ushort id;
                 if(!ushort.TryParse(a[2], out id))
                 {
