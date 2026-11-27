@@ -1006,9 +1006,11 @@ public static unsafe class LipMesh
                     Closest(frame.Shaft, frame.Radius, goal, out c, out r, out a);
                     var v = goal - c;
                     var across = v - a * Vector3.Dot(v, a);
-                    float len = across.Length(), keep = r * 0.8f;
-                    if(len > keep)
-                        goal -= across * (1f - keep / len);
+                    // (only the front teeth, the ones that could show between the lips: the back ones stay where they
+                    // are, behind the cheeks; drawn all the way in they pulled long shards across the mouth)
+                    float len = across.Length(), keep = r * 0.8f, reach = r * 1.8f;
+                    if(len > keep && len < reach)
+                        goal -= across * ((1f - keep / len) * Math.Clamp((reach - len) / (reach - r * 1.3f), 0f, 1f));
                 }
                 b.M41 = b.M42 = b.M43 = 0f;
                 b.M44 = 1f;
