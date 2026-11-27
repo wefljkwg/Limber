@@ -190,6 +190,9 @@ public sealed unsafe partial class OralService
 
         var bottom = giver.WorldToModelPoint(shaft.Points[0]);
         var onShaft = giver.WorldToModelPoint(shaft.At(fromTip).Point);
+        // (aimed along the shaft's own straight line as posed now, not along last frame's bend)
+        if(_axisNow is { } axisNow)
+            onShaft = giver.WorldToModelPoint(shaft.Points[0] + axisNow * MathF.Max(0.01f, length - fromTip));
         // (outside the mouth the shaft lies straight from its base to the lips: that far from the base)
         float outside = MathF.Max(0.005f, (length - fromTip) / unit);
         var lipsHeld = held.PointFromLocal(path.E);

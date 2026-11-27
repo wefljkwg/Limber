@@ -675,6 +675,7 @@ public sealed unsafe partial class OralService
             Status = "Can't see the partner's skeleton.";
             return false;
         }
+        _axisNow = AxisNow(sk);
         if(_settings().MeasureShaft && TryMeasuredShaft(sk, out shaft))
             return true;
         var points = new List<Vector3>(ShaftBones.Length + 1);
@@ -980,6 +981,29 @@ public sealed unsafe partial class OralService
     }
 
     private readonly ClimaxSurface _partnerSkin = new();
+    private Vector3? _axisNow; // the shaft's own straight line as posed now (world, base -> tip), before any bend of Oral's
+
+    // The shaft's direction from its bones as the partner is posed this frame (not as last frame was drawn, which
+    // carries the bend into the mouth: aiming at that kept her head low and the shaft bent down into it).
+    private Vector3? AxisNow(in ActorSkeleton sk)
+    {
+        Vector3? first = null, last = null;
+        foreach(var name in ShaftBones)
+        {
+            Vector3 at;
+            if(sk.TryFindExtraBone(name, _cache, out int part, out int pb))
+                at = sk.ModelToWorldPoint(sk.GetPartialFrame(part, pb).Position);
+            else if(sk.Info.IndexOf(name) is int b and >= 0)
+                at = sk.ModelToWorldPoint(sk.GetModelFrame(b).Position);
+            else
+                continue;
+            first ??= at;
+            last = at;
+        }
+        if(first is not { } f || last is not { } l || Vector3.DistanceSquared(f, l) < 1e-6f)
+            return null;
+        return Vector3.Normalize(l - f);
+    }
     private volatile float _bodyFromTip = -1f; // world metres from the shaft's tip back to the partner's body above it (-1: unknown)
     private int[]? _shaftSet;
     private bool[]? _isShaft;
