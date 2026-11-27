@@ -676,7 +676,11 @@ public static unsafe class LipMesh
             // (also anything behind the lips inside the mouth's own opening, whichever way it faces, and the teeth and
             // tongue: pushed out of the shaft as it moved, those came out round the lips as shards)
             float ex = (p.Rest.X - centre.X) / half, ey = (p.Rest.Y - centre.Y) / (half * 0.7f);
-            w.Interior[g] = behind && (Vector3.Dot(p.RestNormal, Vector3.Normalize(radial)) < -0.2f || ex * ex + ey * ey < 1f || p.Inside >= 0.3f);
+            // (but never the lips themselves or the skin of the corners: the lower lip and the corners sit a little
+            // behind the upper lip on the face, and counted as "inside" they went into the shaft unchecked)
+            float facing = Vector3.Dot(p.RestNormal, Vector3.Normalize(radial));
+            w.Interior[g] = p.Inside >= 0.3f
+                || (behind && p.Mask < 0.3f && (facing < -0.2f || (ex * ex + ey * ey < 0.8f && p.RestNormal.Z < 0.2f && facing < 0.3f)));
         }
 
         // The lip band: the lips themselves (mostly lip) carried round with their own lip's rim, interpolated between
@@ -1371,7 +1375,7 @@ public static unsafe class LipMesh
         for(int g = 0; g < points.Length; g++)
         {
             var p = points[g];
-            if(touching[g] || p.Mask <= 0.05f || p.Inside >= 0.3f || (wrap.Interior.Length > g && wrap.Interior[g]))
+            if(touching[g] || p.Inside >= 0.3f || (wrap.Interior.Length > g && wrap.Interior[g]))
                 continue;
             var at = SkinAt(p, p.Rest + local[g], frame.Skinning, out var b);
             if(!Closest(frame.Shaft, frame.Radius, at, out var c, out float r, out var a))
