@@ -2399,7 +2399,7 @@ public sealed class Plugin : IDalamudPlugin
                 }
                 if(a.Length > 1 && ObjectTable[int.Parse(a[1])] is { } oa)
                     return $"  {Limber.Rig.OwnModels.Make(oa, LimberTab.ReadModelFile)}: {Limber.Rig.OwnModels.Note}";
-                return $"  {Limber.Rig.OwnModels.Count} actor(s) with their own models: {string.Join(", ", _spawner.Made.Where(Limber.Rig.OwnModels.Has).Select(i => "#" + i))}; {Limber.Rig.OwnModels.Note}";
+                return $"  (mods looked at in {Limber.Rig.OwnModels.LastLookMs:0.0} ms) {Limber.Rig.OwnModels.Count} actor(s) with their own models: {string.Join(", ", _spawner.Made.Where(Limber.Rig.OwnModels.Has).Select(i => "#" + i))}; {Limber.Rig.OwnModels.Note}";
             }
             case "board":
             {

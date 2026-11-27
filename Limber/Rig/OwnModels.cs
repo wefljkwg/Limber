@@ -24,6 +24,50 @@ public static class OwnModels
         public long Made;
         public nint Draw;        // its draw object once it's been drawn with its own models (0: not settled yet)
         public int Models;
+        public Guid Real;        // its own (real) collection, whose mods' animations it was given
+        public string PlayedKey = ""; // those animations as they were then (to notice a mod turned on or off)
+    }
+
+    private static long _nextModLook;
+    public static double LastLookMs;
+    private static System.Threading.Tasks.Task<Dictionary<ushort, string>>? _modLook;
+
+    // What a collection's mods put in place for animations and effects, as one string (sorted), to compare.
+    private static string PlayedKeyOf(Guid collection)
+    {
+        var map = ModFiles.Effective(collection, ModFiles.Played, out _);
+        return string.Join("\n", map.OrderBy(kv => kv.Key, StringComparer.OrdinalIgnoreCase).Select(kv => kv.Key + "=" + kv.Value));
+    }
+
+    // Every few seconds (in the background): has a mod been turned on or off (or changed) in an actor's own collection
+    // since its copies were made? Then they're made again, so it plays the animations its mods give it now.
+    private static void LookForModChanges(long now)
+    {
+        if (_modLook is { IsCompleted: true } done)
+        {
+            _modLook = null;
+            try
+            {
+                foreach (var (index, key) in done.Result)
+                    if (Own.TryGetValue(index, out var s) && key != s.PlayedKey)
+                    {
+                        Plugin.Log.Information($"Limber: own models: {s.Name}'s mods changed: made again");
+                        Drop(index, true);
+                    }
+            }
+            catch { }
+        }
+        if (_modLook != null || now < _nextModLook || Own.Count == 0)
+            return;
+        _nextModLook = now + 4000;
+        // (the mod manager is asked here, on the game's thread; only reading the mods' files goes on in the background)
+        var look = Own.Where(kv => kv.Value.Real != Guid.Empty).Select(kv => (kv.Key, kv.Value.Real)).ToList();
+        var sw = System.Diagnostics.Stopwatch.StartNew();
+        var keys = new Dictionary<ushort, string>();
+        foreach (var (index, real) in look)
+            try { keys[index] = PlayedKeyOf(real); } catch { }
+        LastLookMs = sw.Elapsed.TotalMilliseconds;
+        _modLook = System.Threading.Tasks.Task.FromResult(keys);
     }
 
     private static readonly Dictionary<ushort, State> Own = new();
@@ -111,11 +155,15 @@ public static class OwnModels
             // list of what it was drawn with doesn't have them, and with its own collection it played the game's own:
             // modded emotes and paired animations came out as the originals)
             string played = "";
+            Guid realOf = Guid.Empty;
+            string playedKey = "";
             try
             {
                 var (valid, _, (realCollection, _)) = pi.GetIpcSubscriber<int, (bool, bool, (Guid, string))>("Penumbra.GetCollectionForObject.V5").InvokeFunc(index);
                 if (valid && realCollection != Guid.Empty)
                 {
+                    realOf = realCollection;
+                    try { playedKey = PlayedKeyOf(realCollection); } catch { }
                     int more = 0;
                     foreach (var (game, target) in ModFiles.Effective(realCollection, ModFiles.Played, out played))
                         if (redirects.TryAdd(game, target))
@@ -150,7 +198,7 @@ public static class OwnModels
                 try { Directory.Delete(dir, true); } catch { }
                 return false;
             }
-            Own[index] = new State { Collection = collection, Dir = dir, Name = actor.Name.TextValue, Made = Environment.TickCount64, Models = models };
+            Own[index] = new State { Collection = collection, Dir = dir, Name = actor.Name.TextValue, Made = Environment.TickCount64, Models = models, Real = realOf, PlayedKey = playedKey };
             Appearance.Redraw(index);
             Note = $"{actor.Name}: {models} model file(s) of its own ({redirects.Count} files in all{played}).";
             Plugin.Log.Information("Limber: own models: " + Note);
@@ -233,6 +281,8 @@ public static class OwnModels
     public static void Update(bool wanted, IReadOnlyList<ushort> added, IReadOnlyList<IGameObject> physics, Func<ushort, IGameObject?> at, Func<string, byte[]?> readGameFile)
     {
         long now = Environment.TickCount64;
+        if (wanted)
+            LookForModChanges(now);
         unsafe
         {
             foreach (var (index, s) in Own.ToList())
