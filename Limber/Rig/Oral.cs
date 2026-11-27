@@ -95,7 +95,7 @@ public sealed class OralSettings
     public bool ShowGuide { get; set; }
 
     /// <summary>Read the shaft's shape from the partner's model (experimental; off: its bones and the Thickness slider).</summary>
-    public bool MeasureShaft { get; set; }
+    public bool MeasureShaft { get; set; } = true;
     /// <summary>Which way the racial refit is read (-1 = not at all; 0..3: the four ways it might be stored).</summary>
     public int FitVariant { get; set; }
 

@@ -143,10 +143,13 @@ public sealed class OralTab
                 "Moves the head and its mouth together (the lips keep their place on the face), if the mouth sits to one side of the shaft.");
             changed |= Slider("Head + mouth up / down", "mm", () => s.HeadMouthUp * 1000f, v => s.HeadMouthUp = v / 1000f, -30f, 30f, "%.1f",
                 "Moves the head and its mouth together (the lips keep their place on the face), if the mouth sits high or low.");
-            changed |= Slider("Head only left / right", "mm", () => s.OffsetRight * 1000f, v => s.OffsetRight = v / 1000f, -30f, 30f, "%.1f",
-                "Moves the head while the mouth stays on the shaft (the lips reach over to it): for a head that sits off to one side.");
-            changed |= Slider("Head only up / down", "mm", () => s.OffsetUp * 1000f, v => s.OffsetUp = v / 1000f, -30f, 30f, "%.1f",
-                "Moves the head while the mouth stays on the shaft (the lips reach over to it): for a head that sits high or low.");
+            // (the "Head only" nudges are gone: they made up for the shaft measured from its bones; kept at 0)
+            if(s.OffsetRight != 0f || s.OffsetUp != 0f)
+            {
+                s.OffsetRight = 0f;
+                s.OffsetUp = 0f;
+                changed = true;
+            }
         }
 
         // ---- Mouth (the lips' live mesh)
@@ -232,33 +235,21 @@ public sealed class OralTab
         // ---- The shaft
         if(Section("Shaft", false))
         {
-            changed |= Slider("Thickness", "cm", () => s.Thickness * 200f, v => s.Thickness = v / 200f, 1f, 8f, "%.1f",
-                "The shaft's thickness (across), when it isn't read from the model.");
+            if(!s.MeasureShaft)
+                changed |= Slider("Thickness", "cm", () => s.Thickness * 200f, v => s.Thickness = v / 200f, 1f, 8f, "%.1f",
+                    "The shaft's thickness (across), when it isn't read from the model.");
             changed |= Slider("Lip tightness", "mm", () => -s.Tightness * 1000f, v => s.Tightness = -v / 1000f, -6f, 6f, "%.1f",
                 "Makes the shaft count as thinner (higher) or thicker (lower) where the lips hold it.");
             bool measure = s.MeasureShaft;
-            if(ImGui.Checkbox("Read the shaft from the model (experimental)###oral_measure", ref measure))
+            if(ImGui.Checkbox("Read the shaft from the partner's model###oral_measure", ref measure))
             {
                 s.MeasureShaft = measure;
                 changed = true;
             }
-            Tooltip("Off (recommended for now): the shaft follows its bones, as thick as the Thickness slider says. "
-                + "On: its shape is read from the partner's model (still being worked on; can be wrong on some bodies).");
-            if(s.MeasureShaft)
-            {
-                if(_oral.ShaftInfo.Length > 0)
-                    ImGui.TextDisabled(_oral.ShaftInfo);
-                string[] fits = ["Not refitted", "Refit A", "Refit B", "Refit C", "Refit D"];
-                int fit = Math.Clamp(s.FitVariant + 1, 0, fits.Length - 1);
-                ImGui.SetNextItemWidth(Limber.UI.Fit.Fixed(160f * ImGuiHelpers.GlobalScale));
-                if(ImGui.Combo("Refit (testing)###oral_fit", ref fit, fits, fits.Length))
-                {
-                    s.FitVariant = fit - 1;
-                    changed = true;
-                }
-                Tooltip("With Show the shaft on, pink dots show the shaft's vertices as Limber reads them. Pick the option where "
-                    + "the dots sit right on the real shaft.");
-            }
+            Tooltip("On (recommended): the shaft's real length, line and thickness are read from the partner's skin as the "
+                + "game draws it (whatever model is on). Off: it follows its bones, as thick as the Thickness slider says.");
+            if(s.MeasureShaft && _oral.GirthInfo.Length > 0)
+                ImGui.TextDisabled(_oral.GirthInfo);
         }
 
         // ---- The older lip-bone way (only when the live mesh is off)
