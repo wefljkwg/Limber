@@ -834,7 +834,9 @@ public static unsafe class LipMesh
         if(open > 0f)
             for(int i = 0; i < m; i++)
             {
-                float at = ringAlong + w.Behind[i] * scale + frame.Forward + frame.Drag;
+                // (tucked a little way into the mouth, behind the outer lip: the lip's outside touches the shaft at the
+                // front and the inside of the lip runs on along the shaft out of sight, never in it)
+                float at = ringAlong + w.Behind[i] * scale - 0.0025f * scale + frame.Drag;
                 if(!Closest(frame.Shaft, frame.Radius, core + axisOut * at, out var c, out float r, out var a))
                     continue;
                 var outward = -a;
@@ -846,7 +848,7 @@ public static unsafe class LipMesh
                 // The touching surfaces (the inside of the lips) a hair inside the shaft's surface: hidden by it, so the
                 // lips' outsides meet the shaft in a clean line. On the surface exactly, the inside of the lips showed
                 // round the shaft in shards whenever the drawn shaft was a mm off the fit (in motion).
-                float sink = 0.0022f * scale;
+                float sink = -0.0003f * scale; // (a hair outside the surface)
                 target[i] = c + radial * (r - sink + frame.Margin * scale);
                 radialAt[i] = Vector3.Normalize(radial);
                 // Shrinkwrap onto the shaft's real skin (its own mesh, not a round tube): out to the furthest skin point
