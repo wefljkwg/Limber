@@ -838,8 +838,11 @@ public static unsafe class LipMesh
                 var up = Vector3.Cross(outward, side);
                 // On the shaft's surface (a hair inside it with Lip seal: sealed, no gap), at its own depth on the ring.
                 var radial = MathF.Cos(w.Theta[i]) * frame.OpenWidth * side + MathF.Sin(w.Theta[i]) * frame.OpenHeight * up;
-                // On the shaft's surface, never inside it (the seal closes the lips onto it, not into it).
-                target[i] = c + radial * (r + frame.Margin * scale);
+                // The touching surfaces (the inside of the lips) a hair inside the shaft's surface: hidden by it, so the
+                // lips' outsides meet the shaft in a clean line. On the surface exactly, the inside of the lips showed
+                // round the shaft in shards whenever the drawn shaft was a mm off the fit (in motion).
+                float sink = 0.0012f * scale;
+                target[i] = c + radial * (r - sink + frame.Margin * scale);
                 radialAt[i] = Vector3.Normalize(radial);
                 // Shrinkwrap onto the shaft's real skin (its own mesh, not a round tube): out to the furthest skin point
                 // in this direction near this depth, plus a hair, so the lip lies on it and never cuts into it.
@@ -866,7 +869,7 @@ public static unsafe class LipMesh
                         _wrapNear.Sort();
                         float most = _wrapNear[(int)((_wrapNear.Count - 1) * 0.85f)];
                         float nowOut = Vector3.Dot(target[i] - c, dirOut);
-                        float wantOut = MathF.Min(most + 0.0008f * scale, nowOut + MathF.Min(0.003f * scale, r * 0.25f));
+                        float wantOut = MathF.Min(most - sink, nowOut + MathF.Min(0.003f * scale, r * 0.25f));
                         if(wantOut > nowOut)
                             target[i] += dirOut * (wantOut - nowOut);
                     }
