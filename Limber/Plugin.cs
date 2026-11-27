@@ -2438,7 +2438,7 @@ public sealed class Plugin : IDalamudPlugin
                 if(a[1] == "find")
                 {
                     string q = string.Join(' ', a.Skip(2));
-                    return "  " + string.Join("; ", Animations.All.Where(e => e.Key.Contains(q, StringComparison.OrdinalIgnoreCase) || e.Name.Contains(q, StringComparison.OrdinalIgnoreCase)).Take(25).Select(e => $"{e.Id} {e.Key} ({e.Name})"));
+                    return "  " + string.Join("; ", Animations.All.Where(e => e.Id.ToString() == q || e.Key.Contains(q, StringComparison.OrdinalIgnoreCase) || e.Name.Contains(q, StringComparison.OrdinalIgnoreCase)).Take(25).Select(e => $"{e.Id} {e.Key} ({e.Name})"));
                 }
                 var ao = ObjectTable[int.Parse(a[1])];
                 if(ao == null)
