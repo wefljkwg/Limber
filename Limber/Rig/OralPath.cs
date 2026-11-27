@@ -222,7 +222,7 @@ public sealed unsafe partial class OralService
             turnShare = 1f - most / phi;
         var rotation = Quaternion.Normalize(Quaternion.Slerp(held.Rotation, full, turnShare));
         // Pitch on top (head angle + the nod; a big shaft tips the chin up), as in Classic.
-        float pitch = (s.HeadAngle + _nod - Math.Clamp(s.ChinUp, 0f, 40f) * _bigness * blend) * MathF.PI / 180f;
+        float pitch = (s.HeadAngle + _nod - Math.Clamp(s.ChinUp, 0f, 40f) * _bigSteady * blend) * MathF.PI / 180f;
         if(pitch != 0f)
         {
             var side = Norm(Vector3.Cross(Vector3.Transform(path.LocalUp, rotation), Vector3.Transform(path.LocalForward, rotation)));

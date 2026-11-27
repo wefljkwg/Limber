@@ -202,7 +202,7 @@ public sealed unsafe partial class OralService
     private readonly List<string> _madeFeet = [];
     private Vector3 _animHead;                 // the head as animated (model space), before the hips moved; bone update only
     private bool _hasAnimHead;
-    private Vector3 _headNeed, _hipsNow;       // the head's reach (model space), smoothed; the hips' move right now
+    private Vector3 _headNeed, _headNeedSlow, _hipsNow;       // the head's reach (model space), smoothed; the hips' move right now
 
     // The stroke generator (framework thread).
     private double _phase;
@@ -448,6 +448,7 @@ public sealed unsafe partial class OralService
             _steadyDir = null;
             _steadyRot = null;
             _headNeed = Vector3.Zero;
+            _headNeedSlow = Vector3.Zero;
             _hipsNow = Vector3.Zero;
             if(rig.Goals.Count == 0)
                 _rigs.RemoveRig(_giver);
@@ -963,6 +964,7 @@ public sealed unsafe partial class OralService
             reach = Vector3.Zero;
         // (the body carries the stroke: the hips follow the head's reach closely, the neck only takes up what's left)
         _headNeed = Vector3.Lerp(_headNeed, reach, 0.6f);
+        _headNeedSlow = Vector3.Lerp(_headNeedSlow, reach, 0.02f);
         return target;
     }
 
@@ -977,7 +979,12 @@ public sealed unsafe partial class OralService
         _hasAnimHead = true;
         var now = giver.GetModelFrame(k);
         float pull = Math.Clamp(_settings().HipsPull, 0f, 1f) * Smoother(_blend);
-        var need = _headNeed;
+        var need = _headNeedSlow;
+        // The stroke itself (the head's reach now, less its average): carried by the body along a smooth line,
+        // forward and back with a little rise, never the sudden lift of swinging round the knees.
+        var stroke = (_headNeed - _headNeedSlow) * pull;
+        stroke.Y = 0.35f * MathF.Max(0f, Vector2.Dot(new Vector2(stroke.X, stroke.Z),
+            Vector2.Normalize(new Vector2(_headNeedSlow.X, _headNeedSlow.Z) + new Vector2(1e-6f, 1e-6f))));
         // She leans in from the hips (the back kept straight): that brings the head part of the way already.
         var flatNeed = new Vector3(need.X, 0f, need.Z);
         var towards = flatNeed.LengthSquared() > 1e-6f ? Vector3.Normalize(flatNeed) : Vector3.UnitZ;
@@ -1018,6 +1025,7 @@ public sealed unsafe partial class OralService
             if(move.Y > most)
                 move.Y = most;
         }
+        move += stroke;
         if(!MathUtil.IsFinite(move))
             return null;
         _hipsNow = move;
@@ -1059,7 +1067,7 @@ public sealed unsafe partial class OralService
         var rotation = Quaternion.Normalize(MathUtil.AlignFrames(nowForward, nowUp, forward, Norm(up)) * held.Rotation);
         // Pitch on top (head angle + the nod), round the head's own side axis.
         // (a big shaft tips the chin up: the head tilts back to take it straighter)
-        float pitch = (s.HeadAngle + _nod - Math.Clamp(s.ChinUp, 0f, 40f) * _bigness * blend) * MathF.PI / 180f;
+        float pitch = (s.HeadAngle + _nod - Math.Clamp(s.ChinUp, 0f, 40f) * _bigSteady * blend) * MathF.PI / 180f;
         if(pitch != 0f)
         {
             var side = Norm(Vector3.Cross(Vector3.Transform(localUp, rotation), Vector3.Transform(localForward, rotation)));
@@ -1339,6 +1347,7 @@ public sealed unsafe partial class OralService
         // up and fills the cheeks out.
         float bigNow = Math.Clamp((radius * Math.Clamp(s.OpenSize, 0.5f, 2f) * Math.Clamp(s.OpenHeight, 0.5f, 2f) - 0.016f) / 0.014f, 0f, 1f);
         _bigness += (bigNow - _bigness) * 0.1f;
+        _bigSteady += (bigNow - _bigSteady) * 0.01f;
 
         // Only once the lips have got there (the head may still be on its way, or out of reach).
         var mouth = Vector3.Zero;
@@ -1732,6 +1741,7 @@ public sealed unsafe partial class OralService
     private Matrix4x4[] _lipRestInverse = [];
     private float _jawGap; // how far the jaw bone drops the lower lip this frame (model metres)
     private float _bigness; // 0..1: how big the shaft is for the mouth (eased)
+    private float _bigSteady; // the same over a few strokes (for the head's tilt: it doesn't change with every stroke)
     private const float UpperLipLift = 0.004f; // how far the upper lip lifts round the shaft (model metres)
     private long _nextLipTry;
     private string _lipTried = ""; // the face model the lips' live mesh last tried to start on
