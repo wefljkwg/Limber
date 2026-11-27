@@ -2639,6 +2639,11 @@ public sealed class Plugin : IDalamudPlugin
 
     public void Dispose()
     {
+        // The scene kept for after the reload first, while everything is still as it was (animations, Move character, Oral).
+        // (own model copies dropped before: with its temporary collection gone the actor's own collection is what's kept)
+        try { Limber.Rig.OwnModels.DropAll(false); } catch { }
+        try { SaveActorsForReload(); } catch(Exception e) { Log.Warning(e, "Limber: couldn't keep the actors through the reload"); }
+        try { SavePosesForReload(); } catch(Exception e) { Log.Warning(e, "Limber: couldn't keep the poses through the reload"); }
         try
         {
             _config.WaitForSave(); // (a write still going on a worker thread finishes first)
@@ -2694,8 +2699,6 @@ public sealed class Plugin : IDalamudPlugin
         _retarget.Stop();
         // (first: with its temporary collection gone the actor's own collection is what's read and kept)
         try { Limber.Rig.OwnModels.DropAll(false); } catch { }
-        try { SaveActorsForReload(); } catch { }
-        try { SavePosesForReload(); } catch(Exception e) { Log.Warning(e, "Limber: couldn't keep the poses through the reload"); }
         _spawner.Dispose();
         Framework.Update -= OnFrameworkUpdate;
         _dataset.Stop();
