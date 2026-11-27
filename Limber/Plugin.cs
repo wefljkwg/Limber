@@ -973,6 +973,8 @@ public sealed class Plugin : IDalamudPlugin
     // Characters the camera is right up against don't fade out, and characters out of view stay drawn (their pose,
     // physics and effects keep going, and they're there the moment the camera turns back). Only characters that are
     // meant to be seen (nothing hidden on purpose).
+    private const int CameraTooClose = 0x8;
+
     private unsafe void KeepCharactersDrawn()
     {
         if(!_config.KeepCharactersDrawn || !_config.PluginEnabled)
@@ -982,10 +984,15 @@ public sealed class Plugin : IDalamudPlugin
             if(o is not Dalamud.Game.ClientState.Objects.Types.ICharacter || o.Address == 0)
                 continue;
             var c = (FFXIVClientStructs.FFXIV.Client.Game.Character.Character*)o.Address;
-            if(c->GameObject.DrawObject == null || (int)c->GameObject.RenderFlags != 0)
+            if(c->GameObject.DrawObject == null || Limber.Rig.ActorVisibility.IsHidden(o.Address))
                 continue;
-            if(Limber.Rig.ActorVisibility.IsHidden(o.Address))
+            // (the game hides a character the camera is inside or right up against with render flag 0x8; anything else
+            // set means it's hidden on purpose)
+            int flags = *(int*)&c->GameObject.RenderFlags;
+            if((flags & ~CameraTooClose) != 0)
                 continue;
+            if((flags & CameraTooClose) != 0)
+                *(int*)&c->GameObject.RenderFlags = flags & ~CameraTooClose;
             if(c->Alpha < 1f)
                 c->Alpha = 1f;
             if(!c->GameObject.DrawObject->IsVisible)
