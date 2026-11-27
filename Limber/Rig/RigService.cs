@@ -445,6 +445,10 @@ public sealed unsafe class RigService : IDisposable
         {
             int index = info.IndexOf(goal.Bone);
             goal.SortDepth = index >= 0 ? info.Depths[index] : int.MaxValue;
+            // (a bone that carries the whole body with it goes first, so the pinned feet and hands are placed after
+            // the body has moved, and stay where they're pinned)
+            if(goal.BodyFollow > 0f && goal.Solve == GoalSolve.Chain && index >= 0)
+                goal.SortDepth = 0;
             _sortedGoals.Add(goal);
         }
         // (bones held on to another bone of the same character go after the rest, so the bone they hold has
