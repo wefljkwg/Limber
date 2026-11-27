@@ -1347,7 +1347,11 @@ public static unsafe class LipMesh
                 var nb = points[g].Neighbours;
                 if(nb.Length == 0 || !wasMoved[g])
                     continue;
+                if(touching[g])
+                    continue;
                 var avg = Vector3.Zero;
+                foreach(int k in nb)
+                    avg += local[k];
                 avg /= nb.Length;
                 if(touching[g])
                     continue; // (the lips on the shaft stay on it: relaxing a ring pulls it in, into the shaft)
