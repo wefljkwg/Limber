@@ -772,7 +772,8 @@ public static unsafe class LipMesh
     // Every frame: the touching points onto the shaft (round it, on one flat ring, as far as the shaft is in), the
     // rest by the smooth solve (a few steps from last frame's answer), pushed forward a little; in the rest space
     // (like a blend shape), eased in time.
-    private static float _offMost, _tipMost = -1f;
+    private static float _offMost, _tipMost = -1f, _bigMost;
+    private static string _bigNote = "";
     [ThreadStatic] private static List<float>? _wrapNearT;
     private static List<float> _wrapNear => _wrapNearT ??= new List<float>();
 
@@ -1091,6 +1092,18 @@ public static unsafe class LipMesh
             points[g].RestOffset = MathUtil.IsFinite(o) && o.LengthSquared() < 0.05f * 0.05f ? o : Vector3.Zero;
             points[g].Offset = Vector3.Zero;
         }
+        // (what moved furthest, for the status: where the ragged bits come from)
+        for(int g = 0; g < n; g++)
+        {
+            float len = points[g].RestOffset.Length();
+            if(len > _bigMost)
+            {
+                _bigMost = len;
+                var d = points[g].Rest - w.Centre;
+                string kind = Array.IndexOf(w.Inner, g) >= 0 ? "touching" : Array.IndexOf(w.Band, g) >= 0 ? "lip band" : w.Interior[g] ? "inside" : "free";
+                _bigNote = $"{len * 1000f:0.0} mm, {kind}, lip {points[g].Mask:0.00}, teeth {points[g].Inside:0.00}, at {d.X * 1000f:0} {d.Y * 1000f:0} {d.Z * 1000f:0} mm from the mouth";
+            }
+        }
         w.Open = open;
         w.Radius = radius / scale;
         w.Error = err;
@@ -1099,9 +1112,9 @@ public static unsafe class LipMesh
         {
             _nextStatus = now + 400;
             Status = _baseStatus + (open > 0.05f
-                ? $" Now: shaft {w.Radius * 200f:0.0} cm thick, opened {open * 100f:0}%, mouth off the shaft up to {_offMost * 1000f:0.0} mm, tip in {-_tipMost * 1000f:0} mm at least."
+                ? $" Now: shaft {w.Radius * 200f:0.0} cm thick, opened {open * 100f:0}%, mouth off the shaft up to {_offMost * 1000f:0.0} mm, tip in {-_tipMost * 1000f:0} mm at least; moved most: {_bigNote}."
                 : " Now: closed (no shaft in the mouth).");
-            _offMost = 0f; _tipMost = -1f;
+            _offMost = 0f; _tipMost = -1f; _bigMost = 0f;
         }
     }
 
