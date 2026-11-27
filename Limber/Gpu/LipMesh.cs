@@ -867,7 +867,7 @@ public static unsafe class LipMesh
                             continue;
                         var across = v - a * ax;
                         float len = across.Length();
-                        if(len < 1e-5f || len > r * 1.6f || Vector3.Dot(across, dirOut) < len * 0.94f) // within ~20° of this direction
+                        if(len < 1e-5f || len > r * 1.8f || Vector3.Dot(across, dirOut) < len * 0.94f) // within ~20° of this direction
                             continue;
                         _wrapNear.Add(Vector3.Dot(across, dirOut));
                     }
@@ -876,7 +876,7 @@ public static unsafe class LipMesh
                         _wrapNear.Sort();
                         float most = _wrapNear[(int)((_wrapNear.Count - 1) * 0.85f)];
                         float nowOut = Vector3.Dot(target[i] - c, dirOut);
-                        float wantOut = MathF.Min(most - sink, nowOut + MathF.Min(0.003f * scale, r * 0.25f));
+                        float wantOut = MathF.Min(most - sink, nowOut + r * 0.6f);
                         if(wantOut > nowOut)
                             target[i] += dirOut * (wantOut - nowOut);
                     }
@@ -1411,7 +1411,9 @@ public static unsafe class LipMesh
         for(int g = 0; g < points.Length; g++)
         {
             var p = points[g];
-            if(touching[g] || p.Inside >= 0.3f || (wrap.Interior.Length > g && wrap.Interior[g]))
+            // (the lips' touching edge too: the underside of the shaft bulges past the round tube they're fitted to,
+            // and the lower lip's edge was left inside it)
+            if(p.Inside >= 0.3f || (wrap.Interior.Length > g && wrap.Interior[g]))
                 continue;
             var at = SkinAt(p, p.Rest + local[g], frame.Skinning, out var b);
             if(!Closest(frame.Shaft, frame.Radius, at, out var c, out float r, out var a))
@@ -1422,7 +1424,7 @@ public static unsafe class LipMesh
             var away = at - c;
             away -= a * Vector3.Dot(away, a);
             float dist = away.Length();
-            if(dist > r * 1.4f)
+            if(dist > r * 1.7f)
                 continue;
             var dir = dist > 1e-6f ? away / dist : Vector3.Normalize(Vector3.Cross(a, Vector3.UnitX));
             float wall = r;
@@ -1437,7 +1439,7 @@ public static unsafe class LipMesh
                         continue;
                     var across = v - a * ax;
                     float len = across.Length();
-                    if(len < 1e-5f || len > r * 1.6f || Vector3.Dot(across, dir) < len * 0.94f)
+                    if(len < 1e-5f || len > r * 1.8f || Vector3.Dot(across, dir) < len * 0.94f)
                         continue;
                     near.Add(Vector3.Dot(across, dir));
                 }
