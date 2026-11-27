@@ -2289,7 +2289,44 @@ public sealed class Plugin : IDalamudPlugin
                     pose.Bones[name] = new Limber.Rig.FkBoneSettings { Rotation = rot, Enabled = true };
                     n++;
                 }
-                return $"  {who}: {n} bones held straight";
+                // (and the first bone turned so the straightened shaft points straight ahead, level, not up)
+                int ia = sk.Info.IndexOf(prefix + "a");
+                string note = "";
+                if(ia >= 0)
+                {
+                    var p = System.Numerics.Vector3.Zero;
+                    var R = System.Numerics.Quaternion.Identity;
+                    int cur = ia;
+                    for(char ch = 'b'; ch <= 'f'; ch++)
+                    {
+                        int c = sk.Info.IndexOf(prefix + ch);
+                        if(c < 0 || sk.Info.ParentOf(c) != cur || !sk.TryGetReferenceLocal(c, out var lp, out var lr))
+                            break;
+                        p += System.Numerics.Vector3.Transform(lp, R);
+                        R = System.Numerics.Quaternion.Normalize(R * lr);
+                        cur = c;
+                    }
+                    if(p.LengthSquared() > 1e-8f)
+                    {
+                        var dirA = System.Numerics.Vector3.Normalize(p);
+                        var af = sk.GetModelFrame(ia);
+                        int parent = sk.Info.ParentOf(ia);
+                        var pf = parent >= 0 ? sk.GetModelFrame(parent).Rotation : System.Numerics.Quaternion.Identity;
+                        var now = System.Numerics.Vector3.Transform(dirA, af.Rotation);
+                        float pitch = a.Length > 4 ? float.Parse(a[4], System.Globalization.CultureInfo.InvariantCulture) * MathF.PI / 180f : 0f;
+                        var want = System.Numerics.Vector3.Normalize(new System.Numerics.Vector3(0, MathF.Sin(pitch), MathF.Cos(pitch)));
+                        var axis = System.Numerics.Vector3.Cross(now, want);
+                        float dot = Math.Clamp(System.Numerics.Vector3.Dot(now, want), -1f, 1f);
+                        var delta = axis.LengthSquared() > 1e-10f ? System.Numerics.Quaternion.CreateFromAxisAngle(System.Numerics.Vector3.Normalize(axis), MathF.Acos(dot)) : System.Numerics.Quaternion.Identity;
+                        var local = System.Numerics.Quaternion.Normalize(System.Numerics.Quaternion.Inverse(pf) * (delta * af.Rotation));
+                        pose.Bones[prefix + "a"] = new Limber.Rig.FkBoneSettings { Rotation = local, Enabled = true };
+                        note = $", the first turned {MathF.Acos(dot) * 180f / MathF.PI:0}° to point ahead";
+                    }
+                }
+                // (no dynamic bones on it while it's posed)
+                if(_config.Ik.DynamicBones != null && _config.Ik.DynamicBones.TryGetValue(who, out var dyn))
+                    dyn.Enabled = false;
+                return $"  {who}: {n} bones held straight{note}; dynamic bones off";
             }
             case "at":
             {
