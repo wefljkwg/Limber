@@ -708,6 +708,7 @@ public sealed unsafe partial class OralService
     private Skinning? _skinning; // bone update thread only
     private ShaftVertices? _skinningFailed;
     public volatile string ShaftInfo = "";
+    public volatile string MeasureNote = "";
 
     // The body id (101 = Midlander man ... 1801 = Viera woman) a character is drawn with.
     private static ushort BodyId(nint character)
@@ -888,7 +889,10 @@ public sealed unsafe partial class OralService
         shaft = default;
         var vertices = _shaftVertices;
         if(vertices == null || ReferenceEquals(_skinningFailed, vertices))
+        {
+            MeasureNote = vertices == null ? "no vertices read" : "skinning failed";
             return false;
+        }
         if(_skinning == null || !ReferenceEquals(_skinning.From, vertices))
         {
             _skinning = BuildSkinning(sk, vertices);
@@ -949,7 +953,10 @@ public sealed unsafe partial class OralService
                 line.Add(sk.WorldToModelPoint(f.Position));
         int k2 = line.Count;
         if(k2 < 2)
+        {
+            MeasureNote = "no shaft bones";
             return false;
+        }
         var along = new float[k2];
         for(int i = 1; i < k2; i++)
             along[i] = along[i - 1] + Vector3.Distance(line[i - 1], line[i]);
@@ -976,6 +983,12 @@ public sealed unsafe partial class OralService
         var sorted = (float[])place.Clone();
         Array.Sort(sorted);
         float start = sorted[(int)(n * 0.01f)], end = sorted[Math.Min(n - 1, (int)(n * 0.985f))];
+        {
+            var lo = new Vector3(float.MaxValue); var hi = new Vector3(float.MinValue);
+            foreach(var p in posed) { lo = Vector3.Min(lo, p); hi = Vector3.Max(hi, p); }
+            MeasureNote = $"{n} points from {lo.X:0.000},{lo.Y:0.000},{lo.Z:0.000} to {hi.X:0.000},{hi.Y:0.000},{hi.Z:0.000}; "
+                + $"line {line[0].X:0.000},{line[0].Y:0.000},{line[0].Z:0.000} to {line[^1].X:0.000},{line[^1].Y:0.000},{line[^1].Z:0.000}; along {start:0.000}..{end:0.000}";
+        }
         if(end - start < 0.01f)
             return false;
         // Slices: each one's middle and thickness (the middle of its points' distances, so a stray one doesn't count).
@@ -1008,6 +1021,7 @@ public sealed unsafe partial class OralService
             centres.Add(c);
             radii.Add(distances[distances.Count / 2]);
         }
+        MeasureNote += $"; slices {centres.Count}";
         if(centres.Count < 4)
             return false;
         // The very tip: just past the last slice, rounded off.
