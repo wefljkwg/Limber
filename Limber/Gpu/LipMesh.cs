@@ -844,10 +844,10 @@ public static unsafe class LipMesh
                             continue;
                         most = MathF.Max(most, Vector3.Dot(across, dirOut));
                     }
-                    float want = most + 0.0012f * scale;
-                    float now = Vector3.Dot(target[i] - c, dirOut);
-                    if(most > 0f && want > now)
-                        target[i] += dirOut * (want - now);
+                    float wantOut = most + 0.0012f * scale;
+                    float nowOut = Vector3.Dot(target[i] - c, dirOut);
+                    if(most > 0f && wantOut > nowOut)
+                        target[i] += dirOut * (wantOut - nowOut);
                 }
                 // (along the ring the way "across the mouth" goes: to the face's right on both lips)
                 tangentAt[i] = (w.Theta[i] >= 0f ? 1f : -1f) * (MathF.Sin(w.Theta[i]) * side - MathF.Cos(w.Theta[i]) * up);
