@@ -2214,6 +2214,19 @@ public sealed class Plugin : IDalamudPlugin
                 SaveConfig();
                 return System.FormattableString.Invariant($"  added \"Board\" {F(4):0} x {F(5):0} x {F(6):0} cm at {board.X:0.00} {board.Y:0.00} {board.Z:0.00}");
             }
+            case "gear":
+            {
+                // actor gear INDEX SLOT VALUE [SLOT VALUE...]: slots 0 head .. 7 wrists, 8 right ring, 9 left ring; value in hex (id + variant << 16)
+                var go = ObjectTable[int.Parse(a[1])];
+                if(go == null)
+                    return "  not there";
+                var look = Appearance.Read(go.Address, go.ObjectIndex);
+                if(look == null)
+                    return "  can't read its look";
+                for(int k = 2; k + 1 < a.Length; k += 2)
+                    look.Gear[int.Parse(a[k])] = ulong.Parse(a[k + 1], System.Globalization.NumberStyles.HexNumber);
+                return "  " + Appearance.Apply(go.Address, go.ObjectIndex, look, customize: false, gear: true, weapons: false);
+            }
             case "anim":
             {
                 // actor anim INDEX ID|TEXT [frozen] | actor anim INDEX stop | actor anim find TEXT
