@@ -41,6 +41,7 @@ public static unsafe class LipMesh
         public int[] Bone = [];
         public float[] Weight = [];
         public float Mask;          // how much of it is lip (0..1)
+        public float Inside;        // how much of it is teeth / tongue (0..1)
         public int Side;            // +1 upper lip, -1 lower lip, 0 neither (corners, skin)
         public int[] Neighbours = [];
         public Vector3 Offset;      // shown offset (posed model space)
@@ -410,6 +411,7 @@ public static unsafe class LipMesh
                     pointRegion.Add(false);
                 }
                 pointOf[v] = g;
+                points[g].Inside = MathF.Max(points[g].Inside, Math.Clamp(insideW[v], 0f, 1f));
                 members[g].Add(v);
                 pointInner[g] |= inner[v];
                 pointRegion[g] |= region[v];
@@ -969,6 +971,49 @@ public static unsafe class LipMesh
             float cheek = frame.CheekPuff * open * w.CheekWeight[g];
             want[g] += new Vector3(cheek, 0f, pout * w.PoutWeight[g] + 0.4f * MathF.Abs(cheek));
         }
+        // Teeth and tongue never show: wherever the shaft is in the mouth they're drawn in to inside it (hidden by it),
+        // and never further out than just behind the lips. (Fading in with the mouth's opening.)
+        var tucked = new bool[n];
+        if(open > 0f && frame.Shaft.Length >= 2)
+        {
+            var tip = frame.Shaft[^1];
+            var tipDir = frame.Shaft[^1] - frame.Shaft[^2];
+            tipDir = tipDir.LengthSquared() > 1e-12f ? Vector3.Normalize(tipDir) : -axisOut;
+            for(int g = 0; g < n; g++)
+            {
+                var p = points[g];
+                if(p.Inside < 0.5f)
+                    continue;
+                var at = SkinAt(p, p.Rest + want[g], frame.Skinning, out var b);
+                if(!Closest(frame.Shaft, frame.Radius, at, out var c, out float r, out var a))
+                    continue;
+                var goal = at;
+                // (behind the lips: the ring is at "ringAlong" along axisOut from the mouth's core)
+                float alongOut = Vector3.Dot(goal - core, axisOut);
+                float most = ringAlong - 0.004f * scale;
+                if(alongOut > most)
+                    goal -= axisOut * (alongOut - most);
+                if(Vector3.Dot(goal - tip, tipDir) < -0.002f * scale)
+                {
+                    Closest(frame.Shaft, frame.Radius, goal, out c, out r, out a);
+                    var v = goal - c;
+                    var across = v - a * Vector3.Dot(v, a);
+                    float len = across.Length(), keep = r * 0.8f;
+                    if(len > keep)
+                        goal -= across * (1f - keep / len);
+                }
+                b.M41 = b.M42 = b.M43 = 0f;
+                b.M44 = 1f;
+                if(!Matrix4x4.Invert(b, out var inv))
+                    continue;
+                var add = Vector3.TransformNormal((goal - at) * open * Math.Clamp((p.Inside - 0.5f) * 4f, 0f, 1f), inv);
+                if(MathUtil.IsFinite(add) && add.LengthSquared() < 0.04f * 0.04f)
+                {
+                    want[g] += add;
+                    tucked[g] = true;
+                }
+            }
+        }
         // No clipping: anything of the face (nose, chin, cheeks, the inside of the mouth) that would end up inside the
         // shaft is pushed out onto its surface, and the push spread a little onto its neighbours (a smooth dent or
         // bulge, no spikes). Twice, as a push can move a neighbour in.
@@ -986,7 +1031,7 @@ public static unsafe class LipMesh
                 bool anyHit = false;
                 for(int g = 0; g < n; g++)
                 {
-                    if(isInner[g] || w.Interior[g])
+                    if(isInner[g] || w.Interior[g] || tucked[g])
                         continue;
                     var p = points[g];
                     var at = SkinAt(p, p.Rest + want[g], frame.Skinning, out var b);
