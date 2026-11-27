@@ -188,6 +188,8 @@ public sealed class OralTab
                 changed |= Slider("Smoothing", "", () => s.LipSmooth * 100f, v => s.LipSmooth = v / 100f, 0f, 100f, "%.0f%%",
                     "Relaxes the lips and the skin round them after they're wrapped on (like a corrective smooth): rounder, "
                     + "with no pinches, spikes or hard facets. 0%: as wrapped.");
+                changed |= Slider("Lip roll", "", () => s.LipRoll * 100f, v => s.LipRoll = v / 100f, 0f, 150f, "%.0f%%",
+                    "The lips swell and curl outward round the shaft (fuller and rounder, like real lips pressed round it). 0%: pressed flat.");
                 changed |= Slider("Lip seal", "", () => s.LipSeal * 100f, v => s.LipSeal = v / 100f, 0f, 100f, "%.0f%%",
                     "How tightly the lips press on the shaft.");
                 changed |= Slider("Pout", "", () => s.Pout * 100f, v => s.Pout = v / 100f, 0f, 100f, "%.0f%%",

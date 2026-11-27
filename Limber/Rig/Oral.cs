@@ -130,6 +130,8 @@ public sealed class OralSettings
     public bool Paused { get; set; }
     /// <summary>Lip mesh: how much the moved lips and skin are relaxed (rounder, no pinches, spikes or facets).</summary>
     public float LipSmooth { get; set; } = 0.6f;
+    /// <summary>Lip mesh: how far the lips swell and curl outward round the shaft (0..1.5).</summary>
+    public float LipRoll { get; set; } = 0.6f;
     /// <summary>How much of the head's reach the hips make up instead (0..1): they rise and come towards the partner,
     /// so the back and neck don't have to curl as far.</summary>
     public float HipsPull { get; set; } = 1f;
@@ -1934,6 +1936,7 @@ public sealed unsafe partial class OralService
             Radius = radii,
             Seal = Math.Clamp(s.LipSeal, 0f, 1f) * blend,
             Smooth = Math.Clamp(s.LipSmooth, 0f, 1f),
+            Roll = Math.Clamp(s.LipRoll, 0f, 1.5f),
             Firmness = Math.Clamp(s.LipFirmness, 0f, 1f),
             Forward = (0.001f + 0.005f * Math.Clamp(s.Pout, 0f, 1.5f)) * blend,
             OpenWidth = Math.Clamp(s.OpenSize, 0.5f, 2f) * Math.Clamp(s.OpenWidth, 0.5f, 2f),

@@ -107,7 +107,8 @@ public static unsafe class LipMesh
         public required Vector3[] Shaft;        // the shaft's middle, base -> tip (model space)
         public required float[] Radius;         // its thickness there (model metres)
         public float Seal;                      // 0..1: how far lip points reach to close onto it
-        public float Smooth = 0.6f;             // 0..1: how much the moved skin is relaxed (rounder, no pinches or spikes)
+        public float Smooth = 0.6f;
+        public float Roll;                      // 0..1: the lips swell and curl outward round the shaft (fuller, rounder)             // 0..1: how much the moved skin is relaxed (rounder, no pinches or spikes)
         public float Firmness = 0.7f;           // 0..1: how much the lip moves as a whole (holding its shape)
         public float Forward = 0.003f;          // how far the lips push out round the shaft (model metres)
         public float JawGap;                    // how far the jaw bone already drops the lower lip (model metres)
@@ -850,6 +851,15 @@ public static unsafe class LipMesh
                 ax = Vector3.Normalize(ax);
                 var o = points[g].Rest - restAnchor;
                 var goal = anchor + (tan * o.X + rad * (o.Y * w.BandSide[k]) + ax * o.Z) * scale;
+                // Lip roll: the lip near the shaft swells out from it and curls outward (towards the base), most at the
+                // rim and fading over the lip's width, so the lip looks full and round instead of pressed flat.
+                if(frame.Roll > 0f)
+                {
+                    float fromRim = o.Length();
+                    float near = MathF.Exp(-fromRim / 0.005f);
+                    float roll = Math.Clamp(frame.Roll, 0f, 1.5f);
+                    goal += (rad * (0.0022f * roll * near) + ax * (0.003f * roll * near * MathF.Min(1f, fromRim / 0.0015f))) * scale;
+                }
                 var cur = SkinAt(points[g], points[g].Rest, frame.Skinning, out var bm);
                 bm.M41 = bm.M42 = bm.M43 = 0f;
                 bm.M44 = 1f;
