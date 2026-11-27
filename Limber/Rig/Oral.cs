@@ -1209,6 +1209,7 @@ public sealed unsafe partial class OralService
     // natural way under the head: the head above the neck's base, the neck leaning forward only Neck lean degrees.
     // Whatever the reach, the body does it, not a neck bent flat or kinked.
     private Vector3 _neckFix;
+    private Vector3 _towards = Vector3.UnitZ; // which way she faces the shaft (model space, level)
     private void KeepNeckNatural(in ActorSkeleton giver, OralSettings s)
     {
         if(!_madeHips)
@@ -1225,12 +1226,16 @@ public sealed unsafe partial class OralService
         float len = d.Length();
         if(len < 1e-4f)
             return;
-        var flat = new Vector3(d.X, 0f, d.Z);
-        var forward = flat.LengthSquared() > 1e-8f ? Vector3.Normalize(flat) : Vector3.UnitZ;
+        // (forward: the way she faces the shaft, not the way the neck happens to lean: a neck bent sideways must not
+        // carry her body off sideways)
+        var forward = _towards;
         float tilt = Math.Clamp(s.NeckLean, 0f, 70f) * MathF.PI / 180f;
         var natural = (Vector3.UnitY * MathF.Cos(tilt) + forward * MathF.Sin(tilt)) * len;
-        // (where the neck's base should be for the head where it is; the body is moved by a share of the difference)
+        // (where the neck's base should be for the head where it is; the body is moved by a share of the difference,
+        // forward/back and up/down only)
         var fix = (head - natural) - neck;
+        var side = Vector3.Cross(Vector3.UnitY, forward);
+        fix -= side * Vector3.Dot(fix, side);
         _neckFix += fix * 0.08f * Smoother(_blend);
         float most = 0.2f;
         if(_neckFix.Length() > most)
@@ -1257,7 +1262,8 @@ public sealed unsafe partial class OralService
             Vector2.Normalize(new Vector2(_headNeedSlow.X, _headNeedSlow.Z) + new Vector2(1e-6f, 1e-6f))));
         // She leans in from the hips (the back kept straight): that brings the head part of the way already.
         var flatNeed = new Vector3(need.X, 0f, need.Z);
-        var towards = flatNeed.LengthSquared() > 1e-6f ? Vector3.Normalize(flatNeed) : Vector3.UnitZ;
+        var towards = flatNeed.LengthSquared() > 1e-4f ? Vector3.Normalize(flatNeed) : Vector3.UnitZ;
+        _towards = Vector3.Normalize(Vector3.Lerp(_towards, towards, 0.05f));
         var lean = Quaternion.CreateFromAxisAngle(Vector3.Normalize(Vector3.Cross(Vector3.UnitY, towards)),
             Math.Clamp(_settings().Lean, -10f, 45f) * MathF.PI / 180f * Smoother(_blend));
         var leanHead = Vector3.Transform(_animHead - now.Position, lean) + now.Position - _animHead;
