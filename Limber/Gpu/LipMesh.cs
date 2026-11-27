@@ -669,7 +669,11 @@ public static unsafe class LipMesh
             var radial = new Vector3(p.Rest.X - centre.X, p.Rest.Y - centre.Y, 0f);
             if(radial.LengthSquared() < 1e-12f)
                 continue;
-            w.Interior[g] = Vector3.Dot(p.RestNormal, Vector3.Normalize(radial)) < -0.2f && p.Rest.Z < w.RingZ - 0.003f * scale;
+            bool behind = p.Rest.Z < w.RingZ - 0.003f * scale;
+            // (also anything behind the lips inside the mouth's own opening, whichever way it faces, and the teeth and
+            // tongue: pushed out of the shaft as it moved, those came out round the lips as shards)
+            float ex = (p.Rest.X - centre.X) / half, ey = (p.Rest.Y - centre.Y) / (half * 0.7f);
+            w.Interior[g] = behind && (Vector3.Dot(p.RestNormal, Vector3.Normalize(radial)) < -0.2f || ex * ex + ey * ey < 1f || p.Inside >= 0.3f);
         }
 
         // The lip band: the lips themselves (mostly lip) carried round with their own lip's rim, interpolated between
@@ -1061,7 +1065,7 @@ public static unsafe class LipMesh
                     Array.Copy(push, spread, n);
                     for(int g = 0; g < n; g++)
                     {
-                        if(hit[g] || isInner[g])
+                        if(hit[g] || isInner[g] || w.Interior[g] || tucked[g])
                             continue;
                         var nb = points[g].Neighbours;
                         if(nb.Length == 0)
