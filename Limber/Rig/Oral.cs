@@ -41,7 +41,7 @@ public sealed class OralSettings
     /// <summary>How much the lips grip and get pulled along with each stroke (0..1).</summary>
     public float LipGrip { get; set; } = 0.5f;
     /// <summary>How far the jaw opens to fit (0..1.5; 1 = just enough).</summary>
-    public float JawOpen { get; set; } = 1f;
+    public float JawOpen { get; set; } = 0.65f;
     /// <summary>Cheeks drawn in on the way out (0..1).</summary>
     public float Suction { get; set; } = 0.5f;
     /// <summary>The opening's shape: 1 = a circle round the shaft, 0 = the lips keep their own angles (an oval).</summary>
@@ -551,6 +551,7 @@ public sealed unsafe partial class OralService
         _holding = false;
         _hasAnimHead = false;
         _steadyDir = null;
+        _reach = 0f;
         _steadyRot = null;
         _headNeed = Vector3.Zero;
         _headNeedSlow = Vector3.Zero;

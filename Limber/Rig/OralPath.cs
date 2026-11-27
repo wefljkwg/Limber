@@ -156,6 +156,7 @@ public sealed unsafe partial class OralService
 
     // ---- Posing stage: where the head goes (only a share of the way)
 
+    private float _reach;
     private Vector3? _steadyDir;
     private Quaternion? _steadyRot;
     private long _steadyTicks;
@@ -185,8 +186,13 @@ public sealed unsafe partial class OralService
         // Nor so deep that her face goes into the partner's body: the lips stop the face's reach in front of it.
         if(_bodyFromTip > 0f)
             limit = MathF.Min(limit, MathF.Max(0f, _bodyFromTip - Math.Clamp(s.FaceGap, 0f, 0.05f) * unit));
-        bool limited = fromTip > limit;
-        fromTip = Math.Clamp(fromTip, 0f, limit);
+        // The stroke's depths are spread over the depth there is (the shaft, or less where the mouth or her face stops
+        // it), not cut off at it: cut off, every deep stroke ran into a wall and sat still there, a jolt each time.
+        // (that depth followed slowly, so it doesn't jitter)
+        float reach = MathF.Min(length, limit);
+        _reach = _reach <= 0f ? reach : _reach + (reach - _reach) * 0.05f;
+        fromTip = Math.Clamp(_depth * _reach, 0f, limit);
+        bool limited = _depth > 0.98f && reach < length;
 
         var bottom = giver.WorldToModelPoint(shaft.Points[0]);
         var onShaft = giver.WorldToModelPoint(shaft.At(fromTip).Point);
