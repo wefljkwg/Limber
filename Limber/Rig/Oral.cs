@@ -1716,7 +1716,7 @@ public sealed unsafe partial class OralService
             // (the live-mesh mouth opens as tall as its Size and Height sliders say)
             // (the jaw opens for the shaft's thickness over a few strokes, not every slice of it: it doesn't flap with the
             // stroke; quicker to open further than to close)
-            _jawRadius += (radius - _jawRadius) * (radius > _jawRadius ? 0.2f : 0.02f);
+            _jawRadius += (radius - _jawRadius) * (radius > _jawRadius ? 0.25f : 0.08f);
             float jr = _jawRadius;
             float tall = wrapped ? jr * Math.Clamp(s.OpenSize, 0.5f, 2f) * Math.Clamp(s.OpenHeight, 0.5f, 2f) : jr;
             float need = (2f * (tall + lipDepth * scale) - gap) * Math.Clamp(s.JawOpen, 0f, 1.5f);
