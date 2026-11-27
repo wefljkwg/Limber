@@ -1,4 +1,4 @@
-using System;
+﻿using System;
 using System.Collections.Generic;
 using System.Linq;
 using System.Numerics;
@@ -107,6 +107,7 @@ public static unsafe class LipMesh
         public required Vector3[] Shaft;        // the shaft's middle, base -> tip (model space)
         public required float[] Radius;         // its thickness there (model metres)
         public float Seal;                      // 0..1: how far lip points reach to close onto it
+        public float Smooth = 0.6f;             // 0..1: how much the moved skin is relaxed (rounder, no pinches or spikes)
         public float Firmness = 0.7f;           // 0..1: how much the lip moves as a whole (holding its shape)
         public float Forward = 0.003f;          // how far the lips push out round the shaft (model metres)
         public float JawGap;                    // how far the jaw bone already drops the lower lip (model metres)
@@ -1183,6 +1184,63 @@ public static unsafe class LipMesh
         return best < float.MaxValue;
     }
 
+    // The moved skin relaxed (like Blender's Corrective Smooth after a Shrinkwrap): first any point far out from its
+    // neighbours (a spike or a pinch) is pulled back towards them, then a few passes of each moved point towards its
+    // neighbours' average. The points touching the shaft move least, so the lips stay on it.
+    private static void Relax(Point[] points, Vector3[] local, Wrap? wrap, float amount)
+    {
+        amount = Math.Clamp(amount, 0f, 1f);
+        if(amount <= 0f)
+            return;
+        int n = points.Length;
+        var touching = new bool[n];
+        if(wrap != null)
+            foreach(int g in wrap.Inner)
+                touching[g] = true;
+        var next = new Vector3[n];
+        // Spikes and pinches: at most this far (model metres) from the neighbours' average.
+        const float MostApart = 0.0025f;
+        for(int g = 0; g < n; g++)
+        {
+            next[g] = local[g];
+            var nb = points[g].Neighbours;
+            if(nb.Length == 0 || local[g].LengthSquared() < 1e-12f)
+                continue;
+            var avg = Vector3.Zero;
+            foreach(int k in nb)
+                avg += local[k];
+            avg /= nb.Length;
+            var d = local[g] - avg;
+            if(d.Length() > MostApart)
+                next[g] = avg + Vector3.Normalize(d) * MostApart;
+        }
+        Array.Copy(next, local, n);
+        int passes = 1 + (int)MathF.Round(amount * 5f);
+        for(int pass = 0; pass < passes; pass++)
+        {
+            for(int g = 0; g < n; g++)
+            {
+                next[g] = local[g];
+                var nb = points[g].Neighbours;
+                if(nb.Length == 0)
+                    continue;
+                var avg = Vector3.Zero;
+                bool moved = local[g].LengthSquared() > 1e-12f;
+                foreach(int k in nb)
+                {
+                    avg += local[k];
+                    moved |= local[k].LengthSquared() > 1e-12f;
+                }
+                if(!moved)
+                    continue;
+                avg /= nb.Length;
+                float w = (touching[g] ? 0.25f : 0.6f) * amount;
+                next[g] = Vector3.Lerp(local[g], avg, w);
+            }
+            Array.Copy(next, local, n);
+        }
+    }
+
     // The offsets back into the model's rest space (what the vertex buffer holds), normals turned to match.
     private static void Write(State state, nint buffer, Frame? frame)
     {
@@ -1214,8 +1272,15 @@ public static unsafe class LipMesh
                     local[g] = Vector3.TransformNormal(p.Offset, inverse);
                 }
                 any = true;
-                var at = p.Rest + local[g];
-                foreach(var v in p.Members)
+            }
+            if(any)
+                Relax(points, local, mesh.Wrap, frame.Smooth);
+            for(int g = 0; g < points.Length; g++)
+            {
+                if(local[g].LengthSquared() < 1e-12f)
+                    continue;
+                var at = points[g].Rest + local[g];
+                foreach(var v in points[g].Members)
                 {
                     int pa = layout.PositionAt + v * layout.PositionStride;
                     if(pa + 12 <= state.Work.Length)
@@ -1232,6 +1297,23 @@ public static unsafe class LipMesh
                 int a = t[i], b = t[i + 1], c = t[i + 2];
                 var face = Vector3.Cross(points[b].Rest + local[b] - points[a].Rest - local[a], points[c].Rest + local[c] - points[a].Rest - local[a]);
                 turned[a] += face; turned[b] += face; turned[c] += face;
+            }
+            // (the moved skin's normals averaged with their neighbours': rounder shading, no facets)
+            if(frame.Smooth > 0f)
+            {
+                var soft = new Vector3[points.Length];
+                for(int pass = 0; pass < 2; pass++)
+                {
+                    for(int g = 0; g < points.Length; g++)
+                    {
+                        var sum = turned[g].LengthSquared() > 1e-20f ? Vector3.Normalize(turned[g]) : Vector3.Zero;
+                        foreach(int nb in points[g].Neighbours)
+                            if(turned[nb].LengthSquared() > 1e-20f)
+                                sum += Vector3.Normalize(turned[nb]) * frame.Smooth;
+                        soft[g] = sum;
+                    }
+                    (turned, soft) = (soft, turned);
+                }
             }
             for(int g = 0; g < points.Length; g++)
             {

@@ -185,6 +185,9 @@ public sealed class OralTab
                     s.OpenSize = s.OpenHeight = s.OpenWidth = 1f;
                     changed = true;
                 }
+                changed |= Slider("Smoothing", "", () => s.LipSmooth * 100f, v => s.LipSmooth = v / 100f, 0f, 100f, "%.0f%%",
+                    "Relaxes the lips and the skin round them after they're wrapped on (like a corrective smooth): rounder, "
+                    + "with no pinches, spikes or hard facets. 0%: as wrapped.");
                 changed |= Slider("Lip seal", "", () => s.LipSeal * 100f, v => s.LipSeal = v / 100f, 0f, 100f, "%.0f%%",
                     "How tightly the lips press on the shaft.");
                 changed |= Slider("Pout", "", () => s.Pout * 100f, v => s.Pout = v / 100f, 0f, 100f, "%.0f%%",
