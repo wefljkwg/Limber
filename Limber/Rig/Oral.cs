@@ -132,6 +132,8 @@ public sealed class OralSettings
     public float LipSmooth { get; set; } = 0.6f;
     /// <summary>Lip mesh: how far the lips swell and curl outward round the shaft (0..1.5).</summary>
     public float LipRoll { get; set; } = 0.6f;
+    /// <summary>Lip mesh: the lips wrap onto the shaft's own skin (its real shape) instead of a round tube.</summary>
+    public bool LipSkinWrap { get; set; } = true;
     /// <summary>Path: how far in front of the lips the face reaches (nose, chin): the deepest stroke stops that far from the partner's body (model metres).</summary>
     public float FaceGap { get; set; } = 0.012f;
     /// <summary>How much of each stroke the neck does (the head and nose moving in and out on their own); the body does the rest.</summary>
@@ -2160,7 +2162,7 @@ public sealed unsafe partial class OralService
         }
         // The shaft's own skin round the mouth (giver model space), for the lips to wrap onto (only the measured shaft).
         Vector3[]? surface = null;
-        if(shaft.Measured && _shaftSkinWorld is { } skinWorld)
+        if(s.LipSkinWrap && shaft.Measured && _shaftSkinWorld is { } skinWorld)
         {
             var near = new List<Vector3>(skinWorld.Length);
             foreach(var p in skinWorld)
