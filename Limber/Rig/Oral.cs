@@ -144,7 +144,7 @@ public sealed class OralSettings
     /// <summary>How far (degrees) she leans in from the hips towards the partner, the back straight, with Hips pull on.</summary>
     public float Lean { get; set; } = 12f;
     /// <summary>Path: what happens to the teeth.</summary>
-    public OralTeeth Teeth { get; set; } = OralTeeth.Tuck;
+    public OralTeeth Teeth { get; set; } = OralTeeth.Hide;
 }
 
 /// <summary>How the mouth and the shaft meet.</summary>
