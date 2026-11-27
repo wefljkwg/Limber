@@ -1124,7 +1124,7 @@ public static unsafe class LipMesh
         {
             _nextStatus = now + 400;
             Status = _baseStatus + (open > 0.05f
-                ? $" Now: shaft {w.Radius * 200f:0.0} cm thick, opened {open * 100f:0}%, mouth off the shaft up to {_offMost * 1000f:0.0} mm, tip in {-_tipMost * 1000f:0} mm at least; moved most: {_bigNote}."
+                ? $" Now: shaft {w.Radius * 200f:0.0} cm thick, opened {open * 100f:0}%, mouth off the shaft up to {_offMost * 1000f:0.0} mm, tip in {-_tipMost * 1000f:0} mm at least; moved most: {_bigNote}; kept out of the shaft: {LastPushed} points ({LastPushedUpper} upper lip, {LastPushedLower} lower lip)."
                 : " Now: closed (no shaft in the mouth).");
             _offMost = 0f; _tipMost = -1f; _bigMost = 0f;
         }
@@ -1372,66 +1372,8 @@ public static unsafe class LipMesh
         var touching = new bool[points.Length];
         foreach(int g in wrap.Inner)
             touching[g] = true;
-        for(int g = 0; g < points.Length; g++)
-        {
-            var p = points[g];
-            if(touching[g] || p.Inside >= 0.3f || (wrap.Interior.Length > g && wrap.Interior[g]))
-                continue;
-            var at = SkinAt(p, p.Rest + local[g], frame.Skinning, out var b);
-            if(!Closest(frame.Shaft, frame.Radius, at, out var c, out float r, out var a))
-                continue;
-            // (only round the shaft's side, not past its tip)
-            if(Vector3.Dot(at - frame.Shaft[^1], frame.Shaft[^1] - frame.Shaft[^2]) > 0f)
-                continue;
-            Vector3 push;
-            if(frame.Surface is { Length: > 0 } surf && frame.SurfaceNormals is { } sn && sn.Length == surf.Length)
-            {
-                // Against the shaft's own skin (its vertices and normals, as Climax's liquid collides): the nearest
-                // skin point; behind its surface (along its normal) means inside: out onto it, plus a hair.
-                int best = -1;
-                float bestD = (0.012f) * (0.012f);
-                for(int i = 0; i < surf.Length; i++)
-                {
-                    float d2 = Vector3.DistanceSquared(at, surf[i]);
-                    if(d2 < bestD && sn[i].LengthSquared() > 0.5f)
-                    {
-                        bestD = d2;
-                        best = i;
-                    }
-                }
-                if(best < 0)
-                    continue;
-                // (the two nearest points' planes averaged would be smoother; the nearest one's is enough at 7 mm apart)
-                float depth = Vector3.Dot(at - surf[best], sn[best]);
-                const float Hair = 0.0004f;
-                if(depth >= Hair)
-                    continue;
-                // (and only when also inside the round tube's outer reach: not a point beside the shaft that's merely
-                // behind a far skin point's plane)
-                var away = at - c;
-                away -= a * Vector3.Dot(away, a);
-                if(away.Length() > r * 1.25f)
-                    continue;
-                push = sn[best] * (Hair - depth);
-            }
-            else
-            {
-                var away = at - c;
-                away -= a * Vector3.Dot(away, a);
-                float dist = away.Length();
-                if(dist >= r || dist < 1e-6f)
-                    continue;
-                push = away / dist * (r - dist);
-            }
-            b.M41 = b.M42 = b.M43 = 0f;
-            b.M44 = 1f;
-            if(!Matrix4x4.Invert(b, out var inv))
-                continue;
-            var add = Vector3.TransformNormal(push, inv);
-            if(MathUtil.IsFinite(add) && add.LengthSquared() < 0.02f * 0.02f)
-                local[g] += add;
-        }
-        // (and no lone point left standing out from its neighbours: the lips' corners made little spikes)
+        // Pushed out, then lone spikes smoothed, then pushed out again (the smoothing can pull a point back in).
+        PushOut(points, local, wrap, frame, touching);
         var next = (Vector3[])local.Clone();
         for(int g = 0; g < points.Length; g++)
         {
@@ -1448,6 +1390,79 @@ public static unsafe class LipMesh
                 next[g] = avg + Vector3.Normalize(d) * MostApart;
         }
         Array.Copy(next, local, local.Length);
+        PushOut(points, local, wrap, frame, touching);
+    }
+
+    public static int LastPushed, LastPushedLower, LastPushedUpper;
+    [ThreadStatic] private static List<float>? _pushNearT;
+
+    // Every face point (but the inside of the mouth) out of the shaft, onto its own skin: in the point's direction
+    // round the shaft, the skin's own distance from the middle there (its vertices near that spot, as Climax's liquid
+    // reads them), and the point out to it if it's nearer the middle than that. Deep inside counts too (a point near
+    // the middle is far from any skin vertex, and the nearest-vertex test let it be).
+    private static void PushOut(Point[] points, Vector3[] local, Wrap wrap, Frame frame, bool[] touching)
+    {
+        var near = _pushNearT ??= new List<float>();
+        var surf = frame.Surface;
+        int pushed = 0, lower = 0, upper = 0;
+        const float Hair = 0.0004f;
+        for(int g = 0; g < points.Length; g++)
+        {
+            var p = points[g];
+            if(touching[g] || p.Inside >= 0.3f || (wrap.Interior.Length > g && wrap.Interior[g]))
+                continue;
+            var at = SkinAt(p, p.Rest + local[g], frame.Skinning, out var b);
+            if(!Closest(frame.Shaft, frame.Radius, at, out var c, out float r, out var a))
+                continue;
+            // (only round the shaft's side, not past its tip)
+            if(Vector3.Dot(at - frame.Shaft[^1], frame.Shaft[^1] - frame.Shaft[^2]) > 0f)
+                continue;
+            var away = at - c;
+            away -= a * Vector3.Dot(away, a);
+            float dist = away.Length();
+            if(dist > r * 1.4f)
+                continue;
+            var dir = dist > 1e-6f ? away / dist : Vector3.Normalize(Vector3.Cross(a, Vector3.UnitX));
+            float wall = r;
+            if(surf is { Length: > 0 })
+            {
+                near.Clear();
+                foreach(var q in surf)
+                {
+                    var v = q - c;
+                    float ax = Vector3.Dot(v, a);
+                    if(MathF.Abs(ax) > 0.005f)
+                        continue;
+                    var across = v - a * ax;
+                    float len = across.Length();
+                    if(len < 1e-5f || len > r * 1.6f || Vector3.Dot(across, dir) < len * 0.94f)
+                        continue;
+                    near.Add(Vector3.Dot(across, dir));
+                }
+                if(near.Count >= 2)
+                {
+                    near.Sort();
+                    wall = near[(int)((near.Count - 1) * 0.85f)];
+                }
+            }
+            if(dist >= wall + Hair)
+                continue;
+            b.M41 = b.M42 = b.M43 = 0f;
+            b.M44 = 1f;
+            if(!Matrix4x4.Invert(b, out var inv))
+                continue;
+            var add = Vector3.TransformNormal(dir * (wall + Hair - dist), inv);
+            if(MathUtil.IsFinite(add) && add.LengthSquared() < 0.025f * 0.025f)
+            {
+                local[g] += add;
+                pushed++;
+                if(p.Side < 0) lower++;
+                else if(p.Side > 0) upper++;
+            }
+        }
+        LastPushed = pushed;
+        LastPushedLower = lower;
+        LastPushedUpper = upper;
     }
 
     // The offsets back into the model's rest space (what the vertex buffer holds), normals turned to match.
@@ -1483,10 +1498,7 @@ public static unsafe class LipMesh
                 any = true;
             }
             if(any)
-            {
                 Relax(points, local, mesh.Wrap, frame.Smooth);
-                KeepOutOfShaft(points, local, mesh.Wrap, frame);
-            }
             // The nose isn't reshaped: above the upper lip the skin's moves fade out (gone by the nose's base), so the
             // nose keeps its shape and only moves with the head.
             if(any && mesh.Wrap is { } wrapNow)
@@ -1512,6 +1524,9 @@ public static unsafe class LipMesh
                     }
                 }
             }
+            // (after the nose and chin fades: those mustn't pull a point back into the shaft)
+            if(any)
+                KeepOutOfShaft(points, local, mesh.Wrap, frame);
             for(int g = 0; g < points.Length; g++)
             {
                 if(local[g].LengthSquared() < 1e-12f)
