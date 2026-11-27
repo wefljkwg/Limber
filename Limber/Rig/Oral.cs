@@ -1834,7 +1834,9 @@ public sealed unsafe partial class OralService
         float grip = Math.Clamp(s.LipGrip, 0f, 1f), slip = Math.Clamp(s.GripSlip, 0.001f, 0.02f) * scale;
         if(_pathActive)
             drag = _pushPull;
-        _centreGrip = gripping && shaped ? Grip(-1, centre, axis, slip, giver, partner) * grip : 0f;
+        // (The live lip mesh takes only the smooth push / pull: the grip's hold-then-slip jumped the lips a few mm at
+        // every slip and pulled the inside of the mouth out round the shaft.)
+        _centreGrip = 0f;
         if(fit > 0f)
         {
             // The mouth's centre again now the jaw is open (across the shaft only).
