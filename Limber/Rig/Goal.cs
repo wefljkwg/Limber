@@ -1,4 +1,4 @@
-using Limber.Core;
+﻿using Limber.Core;
 using System.Numerics;
 
 namespace Limber.Rig;
@@ -40,6 +40,7 @@ public sealed class Goal
     public string? UpperBone { get; set; }      // TwoBone only
     public string? MiddleBone { get; set; }     // TwoBone only
     public int ChainLength { get; set; } = 2;   // Chain only
+    public float BodyFollow { get; set; }       // Chain only: share of the reach the whole body (n_hara) carries (0..1)
     public Vector3? BendHint { get; set; }      // TwoBone: which way the joint bends when the limb is straight (model space)
 
     public GoalSpace Space { get; set; } = GoalSpace.FollowBody;
@@ -105,6 +106,7 @@ public sealed class Goal
         UpperBone = UpperBone,
         MiddleBone = MiddleBone,
         ChainLength = ChainLength,
+        BodyFollow = BodyFollow,
         BendHint = BendHint,
         Space = Space,
         HomeSpace = HomeSpace,

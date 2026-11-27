@@ -1,4 +1,4 @@
-using Dalamud.Plugin.Services;
+﻿using Dalamud.Plugin.Services;
 using Limber.Core;
 using System;
 using System.Collections.Generic;
@@ -880,6 +880,16 @@ public sealed unsafe class RigService : IDisposable
                 // Only bend the joints above when the bone has somewhere to go: a bone that's just being turned
                 // (head, neck) turns on its own, without dragging the chest and shoulders around.
                 bool solved = true;
+                // Body follows: the whole body (from its centre, n_hara: hips, spine, chest, head together) is carried
+                // a share of the way to the target first; the bending joints do the rest. Feet held by their own
+                // handles stay put (the legs bend to them).
+                if(goal.BodyFollow > 0f && !_heldBones.Contains("n_hara"))
+                {
+                    int centre = info.IndexOf("n_hara");
+                    var off = target.Position - skeleton.GetModelPosition(bone);
+                    if(centre >= 0 && MathUtil.IsFinite(off))
+                        skeleton.SetModelPosition(centre, skeleton.GetModelPosition(centre) + off * Math.Clamp(goal.BodyFollow, 0f, 1f));
+                }
                 if(Vector3.Distance(skeleton.GetModelPosition(bone), target.Position) > 0.0005f)
                 {
                     Solver.CollectChain(info, bone, Math.Max(1, goal.ChainLength), _joints);

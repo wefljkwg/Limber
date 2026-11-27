@@ -1,4 +1,4 @@
-using System;
+﻿using System;
 using System.Collections.Generic;
 using System.Linq;
 using System.Numerics;
@@ -55,6 +55,7 @@ public sealed class SavedGoal
     public string? UpperBone { get; set; }
     public string? MiddleBone { get; set; }
     public int ChainLength { get; set; } = 2;
+    public float BodyFollow { get; set; }
     public float[]? BendHint { get; set; }
     public GoalSpace Space { get; set; }
     public GoalSpace HomeSpace { get; set; }
@@ -80,6 +81,7 @@ public sealed class SavedGoal
             UpperBone = g.UpperBone,
             MiddleBone = g.MiddleBone,
             ChainLength = g.ChainLength,
+            BodyFollow = g.BodyFollow,
             BendHint = g.BendHint is { } b ? [b.X, b.Y, b.Z] : null,
             Space = g.Space,
             HomeSpace = g.HomeSpace,
@@ -105,6 +107,7 @@ public sealed class SavedGoal
             UpperBone = UpperBone,
             MiddleBone = MiddleBone,
             ChainLength = ChainLength,
+            BodyFollow = BodyFollow,
             BendHint = BendHint is { Length: 3 } b ? new Vector3(b[0], b[1], b[2]) : null,
             Space = Space,
             HomeSpace = HomeSpace,

@@ -1042,6 +1042,18 @@ public sealed partial class LimberTab
                     _rigs.Checkpoint();
                 if(lengthChanged)
                     goal.ChainLength = Math.Clamp(length, 1, 8);
+                if(goal.Bone is "j_kao" or "j_kubi" or "j_sebo_c" or "j_sebo_b")
+                {
+                    float follow = goal.BodyFollow * 100f;
+                    ImGui.SetNextItemWidth(Limber.UI.Fit.Fixed(130f * ImGuiHelpers.GlobalScale));
+                    bool followChanged = ImGui.SliderFloat("Body follows###limber_body_follows", ref follow, 0f, 100f, "%.0f%%");
+                    if(ImGui.IsItemActivated())
+                        _rigs.Checkpoint();
+                    if(followChanged)
+                        goal.BodyFollow = Math.Clamp(follow / 100f, 0f, 1f);
+                    if(ImGui.IsItemHovered())
+                        ImGui.SetTooltip("Dragging this bone carries the whole body (hips, spine, chest) this share of the way; the bending bones do the rest. Pin the feet to keep them on the ground.");
+                }
             }
         }
     }
