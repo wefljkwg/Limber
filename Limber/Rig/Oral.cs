@@ -887,6 +887,18 @@ public sealed unsafe partial class OralService
     private bool TryMeasuredShaft(ActorSkeleton sk, out Shaft shaft)
     {
         shaft = default;
+        // The partner's skin as Climax reads it (every model they have on, skinned the way it's drawn): its points on
+        // the shaft bones are the shaft, wherever the model puts it.
+        var skinNow = _partnerSkin.Get(_receiver, sk, Environment.TickCount64);
+        if(skinNow != null && _partnerSkin.PointsOn(_receiver, IsShaftBone) is { Length: >= 40 } on)
+        {
+            var fromSkin = new List<Vector3>(on.Length);
+            foreach(int i in on)
+                if(i < skinNow.Count && (skinNow.Valid.Length <= i || skinNow.Valid[i]))
+                    fromSkin.Add(sk.WorldToModelPoint(skinNow.Pos[i]));
+            if(fromSkin.Count >= 40 && MeasureSlices(sk, fromSkin.ToArray(), "skin", out shaft))
+                return true;
+        }
         var vertices = _shaftVertices;
         if(vertices == null || ReferenceEquals(_skinningFailed, vertices))
         {
@@ -945,7 +957,17 @@ public sealed unsafe partial class OralService
         for(int i = 0; i < dots.Length; i++)
             dots[i] = sk.ModelToWorldPoint(posed[(int)((long)i * n / dots.Length)]);
         GuideDots = dots;
+        return MeasureSlices(sk, posed, "model", out shaft);
+    }
 
+    private readonly ClimaxSurface _partnerSkin = new();
+    private static bool IsShaftBone(string name) => name.StartsWith("iv_ochinko", StringComparison.Ordinal);
+
+    // The shaft measured from its points (model space): slices along its bones, each slice's middle and thickness.
+    private bool MeasureSlices(ActorSkeleton sk, Vector3[] posed, string from, out Shaft shaft)
+    {
+        shaft = default;
+        int n = posed.Length;
         // The bones' line as drawn (model space), to measure along.
         var line = new List<Vector3>(ShaftBones.Length);
         foreach(var name in ShaftBones)
@@ -1021,7 +1043,7 @@ public sealed unsafe partial class OralService
             centres.Add(c);
             radii.Add(distances[distances.Count / 2]);
         }
-        MeasureNote += $"; slices {centres.Count}";
+        MeasureNote += $"; slices {centres.Count} (from the {from})";
         if(centres.Count < 4)
             return false;
         // The very tip: just past the last slice, rounded off.

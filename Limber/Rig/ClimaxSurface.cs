@@ -1,4 +1,5 @@
 ﻿using System;
+using System.Runtime.CompilerServices;
 using System.Collections.Concurrent;
 using System.Collections.Generic;
 using System.Linq;
@@ -140,6 +141,37 @@ public sealed class ClimaxSurface
         Skin(person, rest, sk);
         FitNote = rest.FitNote;
         return person.Frame;
+    }
+
+    private readonly ConditionalWeakTable<object, int[]> _weightedCache = new();
+
+    /// <summary>The points (indices into this frame's Pos) mostly weighted to bones <paramref name="want"/> picks
+    /// (e.g. a shaft's), for whoever was last read with <see cref="Get"/>; null until that character's skin is read.</summary>
+    public int[]? PointsOn(nint address, Func<string, bool> want, float least = 0.5f)
+    {
+        if(!_people.TryGetValue(address, out var person) || person.Rest is not { } rest)
+            return null;
+        if(_weightedCache.TryGetValue(rest, out var cached))
+            return cached;
+        var takes = new bool[rest.Names.Length];
+        for(int s = 0; s < takes.Length; s++)
+            takes[s] = want(rest.Names[s]);
+        var list = new List<int>();
+        for(int i = 0; i < rest.Pos.Length; i++)
+        {
+            float w = 0f;
+            for(int k = 0; k < 4; k++)
+            {
+                int b = rest.Bone[i * 4 + k];
+                if(b >= 0 && takes[b])
+                    w += rest.Weight[i * 4 + k];
+            }
+            if(w >= least)
+                list.Add(i);
+        }
+        var result = list.ToArray();
+        _weightedCache.Add(rest, result);
+        return result;
     }
 
     /// <summary>Characters no longer around let go of.</summary>
