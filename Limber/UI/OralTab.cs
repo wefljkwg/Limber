@@ -131,6 +131,8 @@ public sealed class OralTab
                 + "have to hunch over to reach (0%: only the head and neck reach).");
             changed |= Slider("Lean in", "°", () => s.Lean, v => s.Lean = v, -10f, 45f, "%.0f",
                 "With Hips pull: how far she leans in from the hips towards the partner, her back kept straight.");
+            changed |= Slider("Most lean", "°", () => s.MostLean, v => s.MostLean = v, 0f, 60f, "%.0f",
+                "Where her hips can't reach any further, she leans in up to this much more (back straight); past that her neck reaches.");
             changed |= Slider("Neck lean", "°", () => s.NeckLean, v => s.NeckLean = v, 0f, 70f, "%.0f",
                 "How far forward her neck leans under her head (0°: straight up). Her body moves to keep it so, so the neck "
                 + "never bends flat or kinks to reach.");

@@ -138,6 +138,8 @@ public sealed class OralSettings
     public float NeckStroke { get; set; } = 0.25f;
     /// <summary>How far forward her neck leans under her head (degrees from upright): her body is moved to keep it so.</summary>
     public float NeckLean { get; set; } = 35f;
+    /// <summary>The most she leans in beyond Lean in where her hips can't reach (degrees); past that her neck reaches.</summary>
+    public float MostLean { get; set; } = 10f;
     /// <summary>How much of the head's reach the hips make up instead (0..1): they rise and come towards the partner,
     /// so the back and neck don't have to curl as far.</summary>
     public float HipsPull { get; set; } = 1f;
@@ -1314,7 +1316,7 @@ public sealed unsafe partial class OralService
             var flatLeft = new Vector2(need.X - move.X, need.Z - move.Z);
             float left = Vector2.Dot(flatLeft, new Vector2(towards.X, towards.Z)) * pull;
             float arm = MathF.Max(0.2f, Vector3.Distance(_animHead, now.Position));
-            float extra = left > 0f ? MathF.Min(MathF.Atan2(left, arm), 40f * MathF.PI / 180f) : 0f;
+            float extra = left > 0f ? MathF.Min(MathF.Atan2(left, arm), Math.Clamp(_settings().MostLean, 0f, 60f) * MathF.PI / 180f) : 0f;
             _extraLean += (extra - _extraLean) * 0.05f;
             if(_extraLean > 1e-4f)
                 lean = Quaternion.Normalize(Quaternion.CreateFromAxisAngle(Vector3.Normalize(Vector3.Cross(Vector3.UnitY, towards)), _extraLean) * lean);
