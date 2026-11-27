@@ -558,6 +558,7 @@ public static unsafe class Animations
     private static readonly string[] ResidentFiles = ["idle", "move_a", "move_b"];
 
     private static nint _swapAddress;
+    private static ushort _zone;
 
     private static string SwapResident(nint address, ushort index, ushort own, ushort raceBody)
     {
@@ -699,12 +700,34 @@ public static unsafe class Animations
     // (framework) Kept on: written again if the game set it back, and on the new model after a redraw.
     private static void KeepPaths()
     {
+        // (a new zone: every character back on its own race's animations. Kept on across it, the player left a house
+        // still walking and standing like another race, with nothing on the page to say so)
+        ushort zone = Plugin.ClientState.TerritoryType;
+        if(zone != _zone)
+        {
+            bool had = Paths.Count > 0 || _swapCollection != Guid.Empty;
+            _zone = zone;
+            if(had)
+            {
+                ClearRace();
+                var me = Plugin.ObjectTable.LocalPlayer;
+                if(me != null)
+                    Appearance.RedrawNative(me.ObjectIndex);
+                Plugin.Log.Information("Limber: animations: new zone, every character back on its own race's animations");
+            }
+        }
         foreach(var (address, d) in Paths.ToArray())
         {
             var c = Get(address, d.Index);
             if(c == null)
             {
                 Paths.Remove(address);
+                // (gone: its base animations' swap too, else it stays in its collection)
+                if(_swapAddress == address)
+                {
+                    ClearSwap();
+                    _swapAddress = 0;
+                }
                 continue;
             }
             var human = HumanOf(c);

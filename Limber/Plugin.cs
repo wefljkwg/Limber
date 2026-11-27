@@ -1903,6 +1903,15 @@ public sealed class Plugin : IDalamudPlugin
                 var byExt = got.Keys.GroupBy(k => System.IO.Path.GetExtension(k).ToLowerInvariant()).OrderByDescending(g => g.Count()).Take(12).Select(g => $"{g.Key} {g.Count()}");
                 return $"  {cname} ({valid}): {mnote}; " + string.Join(", ", byExt) + "\n  " + string.Join("\n  ", got.Take(8).Select(kv => kv.Key + " -> " + kv.Value));
             }
+            case "ownrace":
+            {
+                // climax ownrace: every character back on its own race's animations (and the player drawn again)
+                Limber.Rig.Animations.ClearRace();
+                var me = ObjectTable.LocalPlayer;
+                if(me != null)
+                    Limber.Rig.Appearance.RedrawNative(me.ObjectIndex);
+                return "  every character back on its own race's animations";
+            }
             case "drawnmode":
                 // climax drawnmode N [LAG]: bones for the liquid (0 bone update, 1 last drawn, 2 corrected) and which hand-over is drawn (0 latest, 1 the one before)
                 Limber.Rig.ClimaxSurface.DrawnMode = int.Parse(a[1]);
