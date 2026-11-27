@@ -1391,6 +1391,23 @@ public static unsafe class LipMesh
             if(MathUtil.IsFinite(add) && add.LengthSquared() < 0.02f * 0.02f)
                 local[g] += add;
         }
+        // (and no lone point left standing out from its neighbours: the lips' corners made little spikes)
+        var next = (Vector3[])local.Clone();
+        for(int g = 0; g < points.Length; g++)
+        {
+            var nb = points[g].Neighbours;
+            if(touching[g] || nb.Length < 2 || points[g].Mask <= 0f || local[g].LengthSquared() < 1e-12f)
+                continue;
+            var avg = Vector3.Zero;
+            foreach(int k in nb)
+                avg += local[k];
+            avg /= nb.Length;
+            var d = local[g] - avg;
+            const float MostApart = 0.0018f;
+            if(d.Length() > MostApart)
+                next[g] = avg + Vector3.Normalize(d) * MostApart;
+        }
+        Array.Copy(next, local, local.Length);
     }
 
     // The offsets back into the model's rest space (what the vertex buffer holds), normals turned to match.
