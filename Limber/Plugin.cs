@@ -2482,6 +2482,24 @@ public sealed class Plugin : IDalamudPlugin
                 // actor hair on|off: the Oral giver's hair shown or shrunk away (research pictures of the mouth)
                 Limber.Rig.OralService.HideHairForShots = a.Length > 1 && a[1] == "off";
                 return "  hair " + (Limber.Rig.OralService.HideHairForShots ? "hidden" : "shown");
+            case "fields":
+            {
+                // actor fields WORD: FFXIVClientStructs fields / methods with WORD in the name on the character and draw object types
+                string word = a.Length > 1 ? a[1] : "Alpha";
+                var types = new[] { typeof(FFXIVClientStructs.FFXIV.Client.Game.Character.Character), typeof(FFXIVClientStructs.FFXIV.Client.Game.Object.GameObject),
+                    typeof(FFXIVClientStructs.FFXIV.Client.Graphics.Scene.CharacterBase), typeof(FFXIVClientStructs.FFXIV.Client.Graphics.Scene.DrawObject),
+                    typeof(FFXIVClientStructs.FFXIV.Client.Graphics.Scene.Object), typeof(FFXIVClientStructs.FFXIV.Client.Graphics.Scene.Human) };
+                var sb = new System.Text.StringBuilder();
+                foreach(var t in types)
+                    foreach(var m in t.GetMembers(System.Reflection.BindingFlags.Public | System.Reflection.BindingFlags.NonPublic | System.Reflection.BindingFlags.Instance | System.Reflection.BindingFlags.Static | System.Reflection.BindingFlags.DeclaredOnly))
+                        if(m.Name.Contains(word, StringComparison.OrdinalIgnoreCase))
+                        {
+                            string off = m is System.Reflection.FieldInfo fi && fi.GetCustomAttributes(typeof(System.Runtime.InteropServices.FieldOffsetAttribute), false) is { Length: > 0 } at
+                                ? " @0x" + ((System.Runtime.InteropServices.FieldOffsetAttribute)at[0]).Value.ToString("X") + " " + fi.FieldType.Name : "";
+                            sb.Append($"  {t.Name}.{m.Name} ({m.MemberType}){off}\n");
+                        }
+                return sb.Length == 0 ? "  none" : sb.ToString();
+            }
             case "hud":
                 // actor hud on|off: the game's HUD shown or hidden (for clean pictures)
                 Limber.Rig.CameraRig.SetHud(a[1] != "off");
