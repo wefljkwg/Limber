@@ -2505,6 +2505,18 @@ public sealed class Plugin : IDalamudPlugin
                 // actor hair on|off: the Oral giver's hair shown or shrunk away (research pictures of the mouth)
                 Limber.Rig.OralService.HideHairForShots = a.Length > 1 && a[1] == "off";
                 return "  hair " + (Limber.Rig.OralService.HideHairForShots ? "hidden" : "shown");
+            case "drawn":
+            {
+                // actor drawn INDEX: what decides whether the character is drawn (alpha, render flags, visible, transparency)
+                var o = ObjectTable[int.Parse(a[1])];
+                if(o == null)
+                    return "  not there";
+                var c = (FFXIVClientStructs.FFXIV.Client.Game.Character.Character*)o.Address;
+                var d = c->GameObject.DrawObject;
+                var cb = (FFXIVClientStructs.FFXIV.Client.Graphics.Scene.CharacterBase*)d;
+                return $"  alpha {c->Alpha:0.000}, render flags 0x{(int)c->GameObject.RenderFlags:X}, visibility byte {c->GameObject.Visibility}, "
+                    + (d == null ? "no draw object" : $"draw visible {d->IsVisible}, flags 0x{*(byte*)((byte*)d + 0x88):X2} 0x{*(byte*)((byte*)d + 0x89):X2}, transparency {cb->GetTransparency():0.000}, delta {cb->TransparencyDelta:0.000}");
+            }
             case "fields":
             {
                 // actor fields WORD: FFXIVClientStructs fields / methods with WORD in the name on the character and draw object types
