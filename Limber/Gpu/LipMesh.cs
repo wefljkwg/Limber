@@ -766,6 +766,9 @@ public static unsafe class LipMesh
     // Every frame: the touching points onto the shaft (round it, on one flat ring, as far as the shaft is in), the
     // rest by the smooth solve (a few steps from last frame's answer), pushed forward a little; in the rest space
     // (like a blend shape), eased in time.
+    [ThreadStatic] private static List<float>? _wrapNearT;
+    private static List<float> _wrapNear => _wrapNearT ??= new List<float>();
+
     private static void FitWrap(Mesh mesh, Frame frame, float dt)
     {
         var points = mesh.Points;
@@ -830,24 +833,31 @@ public static unsafe class LipMesh
                 // in this direction near this depth, plus a hair, so the lip lies on it and never cuts into it.
                 if(frame.Surface is { Length: > 0 } surf)
                 {
+                    // (a high share of the skin points in this direction, not the single furthest: one stray point
+                    // must not lift the lip off into a flap; and never more than a few mm past the round tube)
                     var dirOut = radialAt[i];
-                    float most = 0f;
+                    _wrapNear.Clear();
                     foreach(var q in surf)
                     {
                         var v = q - c;
                         float ax = Vector3.Dot(v, a);
-                        if(MathF.Abs(ax) > 0.004f * scale)
+                        if(MathF.Abs(ax) > 0.005f * scale)
                             continue;
                         var across = v - a * ax;
                         float len = across.Length();
-                        if(len < 1e-5f || Vector3.Dot(across, dirOut) < len * 0.94f) // within ~20° of this direction
+                        if(len < 1e-5f || len > r * 1.6f || Vector3.Dot(across, dirOut) < len * 0.94f) // within ~20° of this direction
                             continue;
-                        most = MathF.Max(most, Vector3.Dot(across, dirOut));
+                        _wrapNear.Add(Vector3.Dot(across, dirOut));
                     }
-                    float wantOut = most + 0.0012f * scale;
-                    float nowOut = Vector3.Dot(target[i] - c, dirOut);
-                    if(most > 0f && wantOut > nowOut)
-                        target[i] += dirOut * (wantOut - nowOut);
+                    if(_wrapNear.Count >= 3)
+                    {
+                        _wrapNear.Sort();
+                        float most = _wrapNear[(int)((_wrapNear.Count - 1) * 0.85f)];
+                        float nowOut = Vector3.Dot(target[i] - c, dirOut);
+                        float wantOut = MathF.Min(most + 0.0008f * scale, nowOut + MathF.Min(0.003f * scale, r * 0.25f));
+                        if(wantOut > nowOut)
+                            target[i] += dirOut * (wantOut - nowOut);
+                    }
                 }
                 // (along the ring the way "across the mouth" goes: to the face's right on both lips)
                 tangentAt[i] = (w.Theta[i] >= 0f ? 1f : -1f) * (MathF.Sin(w.Theta[i]) * side - MathF.Cos(w.Theta[i]) * up);
