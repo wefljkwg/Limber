@@ -1282,6 +1282,21 @@ public static unsafe class LipMesh
             }
             if(any)
                 Relax(points, local, mesh.Wrap, frame.Smooth);
+            // The nose isn't reshaped: above the upper lip the skin's moves fade out (gone by the nose's base), so the
+            // nose keeps its shape and only moves with the head.
+            if(any && mesh.Wrap is { } wrapNow)
+            {
+                float scaleRest = MathF.Max(0.5f, wrapNow.Half / 0.016f);
+                float from = wrapNow.Centre.Y + 0.008f * scaleRest, to = wrapNow.Centre.Y + 0.013f * scaleRest;
+                for(int g = 0; g < points.Length; g++)
+                {
+                    float y = points[g].Rest.Y;
+                    if(y <= from || local[g].LengthSquared() < 1e-12f)
+                        continue;
+                    float keep = Math.Clamp((to - y) / (to - from), 0f, 1f);
+                    local[g] *= keep * keep * (3f - 2f * keep);
+                }
+            }
             for(int g = 0; g < points.Length; g++)
             {
                 if(local[g].LengthSquared() < 1e-12f)
