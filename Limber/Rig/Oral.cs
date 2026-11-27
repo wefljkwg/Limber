@@ -389,6 +389,10 @@ public sealed unsafe partial class OralService
     // as it was before Oral steered it (put back exactly when it stops). Nothing else of the pose is touched.
     private Goal? _headBefore;          // the user's head goal as it was (null: Oral added the head goal itself)
     private bool _holding;
+    /// <summary>Research: where the head was sent (world), and how far the hips moved (model).</summary>
+    public volatile object? HeadTargetWorldBox;
+    public Vector3 HeadTargetWorld { get => HeadTargetWorldBox is Vector3 v ? v : default; set => HeadTargetWorldBox = value; }
+    public Vector3 HipsMoved => _hipsNow;
     // Oral's own goals as it set them (once placed): one the user has since moved, turned or attached is theirs from then on.
     private readonly Dictionary<string, (Frame Local, GoalSpace Space, string? Parent)> _madeAs = new();
 
@@ -1042,6 +1046,8 @@ public sealed unsafe partial class OralService
         if(bone != Head)
             return null;
         var target = HeadTargetCore(held, giver);
+        if(target is { } tw)
+            HeadTargetWorld = Vector3.Transform(tw.Position, giver.ModelToWorld);
         // How far the head has to reach from where the animation has it (the hips make up a share of that).
         var reach = target is { } t && _hasAnimHead ? t.Position - _animHead : Vector3.Zero;
         if(!MathUtil.IsFinite(reach))

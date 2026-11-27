@@ -2414,6 +2414,8 @@ public sealed class Plugin : IDalamudPlugin
                 else if(w == "get")
                     return "  " + string.Join(", ", typeof(Limber.Rig.OralSettings).GetProperties().Where(p => p.PropertyType.IsPrimitive || p.PropertyType.IsEnum || p.PropertyType == typeof(string))
                         .Select(p => $"{p.Name} {p.GetValue(os)}"));
+                if(w == "aim")
+                    return $"  head sent to {_oral.HeadTargetWorld.X:0.000} {_oral.HeadTargetWorld.Y:0.000} {_oral.HeadTargetWorld.Z:0.000}; hips moved {_oral.HipsMoved.X:0.000} {_oral.HipsMoved.Y:0.000} {_oral.HipsMoved.Z:0.000}";
                 return $"  oral {(os.Enabled ? "on" : "off")}: {os.Giver} (#{os.GiverIndex}) on {os.Receiver} (#{os.ReceiverIndex}); {_oral.Status}\n  shaft: {_oral.ShaftInfo} {_oral.GirthInfo}\n  mouth: {_oral.MouthBones}";
             }
             case "goal":
