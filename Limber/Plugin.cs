@@ -2515,7 +2515,7 @@ public sealed class Plugin : IDalamudPlugin
                 var d = c->GameObject.DrawObject;
                 var cb = (FFXIVClientStructs.FFXIV.Client.Graphics.Scene.CharacterBase*)d;
                 return $"  alpha {c->Alpha:0.000}, render flags 0x{(int)c->GameObject.RenderFlags:X}, visibility byte {c->GameObject.Visibility}, "
-                    + (d == null ? "no draw object" : $"draw visible {d->IsVisible}, flags 0x{*(byte*)((byte*)d + 0x88):X2} 0x{*(byte*)((byte*)d + 0x89):X2}, transparency {cb->GetTransparency():0.000}, delta {cb->TransparencyDelta:0.000}");
+                    + (d == null ? "no draw object" : $"draw visible {d->IsVisible}, flags 0x{*(byte*)((byte*)d + 0x88):X2} 0x{*(byte*)((byte*)d + 0x89):X2}, transparency {cb->GetTransparency():0.000}");
             }
             case "fields":
             {
