@@ -1501,7 +1501,7 @@ public static unsafe class LipMesh
         float down = 0f;
         for(int g = 0; g < points.Length; g++)
             if(points[g].Side < 0 && points[g].Mask > 0.5f)
-                down += MathF.Max(0f, -local[g].Y);
+                down += -local[g].Y;
         LowerLipPush = lipCount > 0 ? down / lipCount : 0f;
         LowerLipPushAt = Environment.TickCount64;
         LastNote = $"lower lip: pushed up to {mostLower * 1000f:0.0} mm; skipped {skInterior} as inside the mouth, {skTeeth} as teeth, {skTip} past the tip, {skFar} far off";
