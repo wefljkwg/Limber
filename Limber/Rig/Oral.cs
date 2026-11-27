@@ -129,6 +129,8 @@ public sealed class OralSettings
     /// <summary>How much of the head's reach the hips make up instead (0..1): they rise and come towards the partner,
     /// so the back and neck don't have to curl as far.</summary>
     public float HipsPull { get; set; } = 0.4f;
+    /// <summary>How far (degrees) she leans in from the hips towards the partner, the back straight, with Hips pull on.</summary>
+    public float Lean { get; set; } = 12f;
     /// <summary>Path: what happens to the teeth.</summary>
     public OralTeeth Teeth { get; set; } = OralTeeth.Tuck;
 }
@@ -407,6 +409,7 @@ public sealed unsafe partial class OralService
             {
                 hips.Enabled = true;
                 hips.KeepPosition();
+                hips.LockRotation = true;
                 // The feet stay where they are (the knees bend as the hips rise).
                 foreach(var foot in Feet)
                     if(rig.Find(foot) == null)
@@ -972,6 +975,13 @@ public sealed unsafe partial class OralService
         var now = giver.GetModelFrame(k);
         float pull = Math.Clamp(_settings().HipsPull, 0f, 1f) * Smoother(_blend);
         var need = _headNeed;
+        // She leans in from the hips (the back kept straight): that brings the head part of the way already.
+        var flatNeed = new Vector3(need.X, 0f, need.Z);
+        var towards = flatNeed.LengthSquared() > 1e-6f ? Vector3.Normalize(flatNeed) : Vector3.UnitZ;
+        var lean = Quaternion.CreateFromAxisAngle(Vector3.Normalize(Vector3.Cross(Vector3.UnitY, towards)),
+            Math.Clamp(_settings().Lean, -10f, 45f) * MathF.PI / 180f * Smoother(_blend));
+        var leanHead = Vector3.Transform(_animHead - now.Position, lean) + now.Position - _animHead;
+        need -= leanHead;
         var move = new Vector3(need.X, MathF.Max(0f, need.Y), need.Z) * pull;
         // (rising helps more than leaning: a head that has to come down is reached by coming forward instead)
         if(need.Y < 0f)
@@ -1008,7 +1018,7 @@ public sealed unsafe partial class OralService
         if(!MathUtil.IsFinite(move))
             return null;
         _hipsNow = move;
-        return new Frame(now.Position + move, now.Rotation);
+        return new Frame(now.Position + move, Quaternion.Normalize(lean * now.Rotation));
     }
 
     private Frame? HeadTargetCore(Frame held, ActorSkeleton giver)

@@ -124,6 +124,8 @@ public sealed class OralTab
             changed |= Slider("Hips pull", "", () => s.HipsPull * 100f, v => s.HipsPull = v / 100f, 0f, 100f, "%.0f%%",
                 "How much of the way the hips come: they rise and move towards the partner, so her back and neck don't "
                 + "have to hunch over to reach (0%: only the head and neck reach).");
+            changed |= Slider("Lean in", "°", () => s.Lean, v => s.Lean = v, -10f, 45f, "%.0f",
+                "With Hips pull: how far she leans in from the hips towards the partner, her back kept straight.");
             changed |= Slider("Nod", "°", () => s.Nod, v => s.Nod = v, 0f, 15f, "%.0f",
                 "How much the head nods with each stroke.");
             if(s.Style == OralStyle.Classic)
