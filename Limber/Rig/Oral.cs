@@ -136,6 +136,8 @@ public sealed class OralSettings
     public float FaceGap { get; set; } = 0.012f;
     /// <summary>How much of each stroke the neck does (the head and nose moving in and out on their own); the body does the rest.</summary>
     public float NeckStroke { get; set; } = 0.25f;
+    /// <summary>How far forward her neck leans under her head (degrees from upright): her body is moved to keep it so.</summary>
+    public float NeckLean { get; set; } = 35f;
     /// <summary>How much of the head's reach the hips make up instead (0..1): they rise and come towards the partner,
     /// so the back and neck don't have to curl as far.</summary>
     public float HipsPull { get; set; } = 1f;
@@ -550,6 +552,7 @@ public sealed unsafe partial class OralService
         _headNeed = Vector3.Zero;
         _headNeedSlow = Vector3.Zero;
         _extraLean = 0f;
+        _neckFix = Vector3.Zero;
         _hipsNow = Vector3.Zero;
     }
 
@@ -1175,6 +1178,40 @@ public sealed unsafe partial class OralService
 
     // The hips (moved first, before the head): as animated, moved by a share of the head's reach. Mostly up and
     // towards the partner; never down, and never more than about a hand's length.
+    // After posing: where the neck ended up. Her body is moved (through the hips, next frame) until the neck sits the
+    // natural way under the head: the head above the neck's base, the neck leaning forward only Neck lean degrees.
+    // Whatever the reach, the body does it, not a neck bent flat or kinked.
+    private Vector3 _neckFix;
+    private void KeepNeckNatural(in ActorSkeleton giver, OralSettings s)
+    {
+        if(!_madeHips)
+        {
+            _neckFix = Vector3.Zero;
+            return;
+        }
+        int kb = giver.Info.IndexOf("j_kubi"), kh = giver.Info.IndexOf(Head);
+        if(kb < 0 || kh < 0)
+            return;
+        var neck = giver.GetModelFrame(kb).Position;
+        var head = giver.GetModelFrame(kh).Position;
+        var d = head - neck;
+        float len = d.Length();
+        if(len < 1e-4f)
+            return;
+        var flat = new Vector3(d.X, 0f, d.Z);
+        var forward = flat.LengthSquared() > 1e-8f ? Vector3.Normalize(flat) : Vector3.UnitZ;
+        float tilt = Math.Clamp(s.NeckLean, 0f, 70f) * MathF.PI / 180f;
+        var natural = (Vector3.UnitY * MathF.Cos(tilt) + forward * MathF.Sin(tilt)) * len;
+        // (where the neck's base should be for the head where it is; the body is moved by a share of the difference)
+        var fix = (head - natural) - neck;
+        _neckFix += fix * 0.08f * Smoother(_blend);
+        float most = 0.2f;
+        if(_neckFix.Length() > most)
+            _neckFix = _neckFix / _neckFix.Length() * most;
+        if(!MathUtil.IsFinite(_neckFix))
+            _neckFix = Vector3.Zero;
+    }
+
     private Frame? HipsTarget(ActorSkeleton giver)
     {
         int h = giver.Info.IndexOf(Head), k = giver.Info.IndexOf(Hips);
@@ -1257,7 +1294,7 @@ public sealed unsafe partial class OralService
             if(_extraLean > 1e-4f)
                 lean = Quaternion.Normalize(Quaternion.CreateFromAxisAngle(Vector3.Normalize(Vector3.Cross(Vector3.UnitY, towards)), _extraLean) * lean);
         }
-        move += stroke;
+        move += stroke + _neckFix;
         if(!MathUtil.IsFinite(move))
             return null;
         _hipsNow = move;
@@ -1563,6 +1600,7 @@ public sealed unsafe partial class OralService
         var s = _settings();
         if(!ActorSkeleton.TryGet(_giver, _giverIndex, _cache, out var giver) || giver.Info.Count == 0)
             return;
+        KeepNeckNatural(giver, s);
         bool path = s.Style == OralStyle.Path;
         float dt = BoneDt();
         // Path style: the shaft bent onto the mouth's path first (the head is where posing left it), then read again.
