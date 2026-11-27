@@ -1192,7 +1192,11 @@ public sealed unsafe partial class OralService
             return null;
         var target = HeadTargetCore(held, giver);
         if(target is { } tw)
+        {
             HeadTargetWorld = Vector3.Transform(tw.Position, giver.ModelToWorld);
+            _headGoal = tw.Position;
+            _hasHeadGoal = true;
+        }
         // How far the head has to reach from where the animation has it (the hips make up a share of that).
         var reach = target is { } t && _hasAnimHead ? t.Position - _animHead : Vector3.Zero;
         if(!MathUtil.IsFinite(reach))
@@ -1209,7 +1213,9 @@ public sealed unsafe partial class OralService
     // natural way under the head: the head above the neck's base, the neck leaning forward only Neck lean degrees.
     // Whatever the reach, the body does it, not a neck bent flat or kinked.
     private Vector3 _neckFix;
-    private Vector3 _towards = Vector3.UnitZ; // which way she faces the shaft (model space, level)
+    private Vector3 _towards = Vector3.UnitZ;
+    private Vector3 _headGoal;            // the head's target this frame (model space)
+    private bool _hasHeadGoal; // which way she faces the shaft (model space, level)
     private void KeepNeckNatural(in ActorSkeleton giver, OralSettings s)
     {
         if(!_madeHips)
@@ -1221,8 +1227,12 @@ public sealed unsafe partial class OralService
         if(kb < 0 || kh < 0)
             return;
         var neck = giver.GetModelFrame(kb).Position;
-        var head = giver.GetModelFrame(kh).Position;
-        var d = head - neck;
+        // (where the head is meant to be, not where it got to: measured from where it got to, a head that fell short
+        // pulled the body down after it, further each frame)
+        if(!_hasHeadGoal)
+            return;
+        var head = _headGoal;
+        var d = giver.GetModelFrame(kh).Position - neck;
         float len = d.Length();
         if(len < 1e-4f)
             return;
