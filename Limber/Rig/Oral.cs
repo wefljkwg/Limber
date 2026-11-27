@@ -979,6 +979,32 @@ public sealed unsafe partial class OralService
         float most = 0.18f;
         if(move.Length() > most)
             move = move / move.Length() * most;
+        // Kneeling or sitting on the heels, the hips swing up round the knees (the thighs keep their length): rise as
+        // far as coming forward needs, and never further forward than over the knees.
+        int al = giver.Info.IndexOf("j_asi_a_l"), ar = giver.Info.IndexOf("j_asi_a_r");
+        int bl = giver.Info.IndexOf("j_asi_b_l"), br = giver.Info.IndexOf("j_asi_b_r");
+        if(al >= 0 && ar >= 0 && bl >= 0 && br >= 0)
+        {
+            var a = (giver.GetModelFrame(al).Position + giver.GetModelFrame(ar).Position) * 0.5f;
+            var knee = (giver.GetModelFrame(bl).Position + giver.GetModelFrame(br).Position) * 0.5f;
+            float thigh = Vector3.Distance(a, knee);
+            var flat = new Vector2(a.X + move.X - knee.X, a.Z + move.Z - knee.Z);
+            if(flat.Length() > thigh * 0.95f && flat.Length() > 1e-5f)
+            {
+                // (hips further than the thigh reaches from the knee: only as far as it reaches)
+                var keep = flat / flat.Length() * thigh * 0.95f;
+                move.X = keep.X + knee.X - a.X;
+                move.Z = keep.Y + knee.Z - a.Z;
+                flat = keep;
+            }
+            if(knee.Y < a.Y)
+            {
+                float y = knee.Y + MathF.Sqrt(MathF.Max(0f, thigh * thigh - flat.LengthSquared()));
+                move.Y = MathF.Max(move.Y, y - a.Y);
+            }
+            if(move.Y > most)
+                move.Y = most;
+        }
         if(!MathUtil.IsFinite(move))
             return null;
         _hipsNow = move;
