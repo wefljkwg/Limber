@@ -365,6 +365,9 @@ public sealed class OralTab
             "How fast the shaft's bend may change, so it never jumps (lower is smoother but can lag behind the mouth).");
         changed |= Slider("Mouth depth", "", () => s.MouthDepth * 100f, v => s.MouthDepth = v / 100f, 50f, 150f, "%.0f%%",
             "How deep the mouth is, from the lips to the back (100% = about 8 cm on an average face).");
+        changed |= Slider("Face gap", "mm", () => s.FaceGap * 1000f, v => s.FaceGap = v / 1000f, 0f, 40f, "%.0f",
+            "With the shaft read from the model: the deepest strokes stop this far before the partner's body (how far her "
+            + "nose and face reach past her lips), so her face doesn't go into it.");
         bool throat = s.Throat;
         if(ImGui.Checkbox("Down the throat###oral_throat", ref throat))
         {

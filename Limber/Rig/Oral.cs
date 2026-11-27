@@ -132,6 +132,8 @@ public sealed class OralSettings
     public float LipSmooth { get; set; } = 0.6f;
     /// <summary>Lip mesh: how far the lips swell and curl outward round the shaft (0..1.5).</summary>
     public float LipRoll { get; set; } = 0.6f;
+    /// <summary>Path: how far in front of the lips the face reaches (nose, chin): the deepest stroke stops that far from the partner's body (model metres).</summary>
+    public float FaceGap { get; set; } = 0.012f;
     /// <summary>How much of the head's reach the hips make up instead (0..1): they rise and come towards the partner,
     /// so the back and neck don't have to curl as far.</summary>
     public float HipsPull { get; set; } = 1f;
@@ -713,6 +715,7 @@ public sealed unsafe partial class OralService
     private ShaftVertices? _skinningFailed;
     public volatile string ShaftInfo = "";
     public volatile string MeasureNote = "";
+    public float BodyFromTip => _bodyFromTip;
 
     // The body id (101 = Midlander man ... 1801 = Viera woman) a character is drawn with.
     private static ushort BodyId(nint character)
@@ -901,7 +904,10 @@ public sealed unsafe partial class OralService
                 if(i < skinNow.Count && (skinNow.Valid.Length <= i || skinNow.Valid[i]))
                     fromSkin.Add(sk.WorldToModelPoint(skinNow.Pos[i]));
             if(fromSkin.Count >= 40 && MeasureSlices(sk, fromSkin.ToArray(), "skin", out shaft))
+            {
+                BodyFromTip(skinNow, on, shaft);
                 return true;
+            }
         }
         var vertices = _shaftVertices;
         if(vertices == null || ReferenceEquals(_skinningFailed, vertices))
@@ -965,6 +971,53 @@ public sealed unsafe partial class OralService
     }
 
     private readonly ClimaxSurface _partnerSkin = new();
+    private volatile float _bodyFromTip = -1f; // world metres from the shaft's tip back to the partner's body above it (-1: unknown)
+    private int[]? _shaftSet;
+    private bool[]? _isShaft;
+
+    // How far back from the tip the partner's body is, above the shaft (where her nose and face would meet it): the
+    // nearest of their skin points (not the shaft's) close round its base on the upper side. The scrotum below
+    // doesn't count (the chin goes past it).
+    private void BodyFromTip(ClimaxSurface.Frame skin, int[] shaftPoints, Shaft shaft)
+    {
+        if(!ReferenceEquals(_shaftSet, shaftPoints))
+        {
+            _isShaft = new bool[skin.Count];
+            foreach(int i in shaftPoints)
+                if(i < _isShaft.Length)
+                    _isShaft[i] = true;
+            _shaftSet = shaftPoints;
+        }
+        var isShaft = _isShaft!;
+        var bottom = shaft.Points[0];
+        var tip = shaft.Points[^1];
+        float length = shaft.Length;
+        var axis = tip - bottom;
+        if(axis.LengthSquared() < 1e-8f)
+            return;
+        axis = Vector3.Normalize(axis);
+        var up = Vector3.UnitY - axis * axis.Y;
+        up = up.LengthSquared() > 1e-6f ? Vector3.Normalize(up) : Vector3.UnitZ;
+        float best = float.MinValue;
+        for(int i = 0; i < skin.Count; i++)
+        {
+            if(i < isShaft.Length && isShaft[i])
+                continue;
+            if(skin.Valid.Length > i && !skin.Valid[i])
+                continue;
+            var v = skin.Pos[i] - bottom;
+            if(v.LengthSquared() > 0.01f)
+                continue;
+            float along = Vector3.Dot(v, axis);
+            if(along < -0.04f || along > length * 0.6f)
+                continue;
+            var across = v - axis * along;
+            if(across.LengthSquared() > 0.045f * 0.045f || Vector3.Dot(across, up) < 0.005f)
+                continue;
+            best = MathF.Max(best, along);
+        }
+        _bodyFromTip = best > float.MinValue ? MathF.Max(0f, length - best) : -1f;
+    }
     private static bool IsShaftBone(string name) => name.StartsWith("iv_ochinko", StringComparison.Ordinal);
 
     // The shaft measured from its points (model space): slices along its bones, each slice's middle and thickness.

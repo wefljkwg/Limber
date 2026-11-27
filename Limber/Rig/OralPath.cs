@@ -182,6 +182,9 @@ public sealed unsafe partial class OralService
         }
         // Never deeper than the mouth goes (the back of the mouth, or down the throat when that's allowed).
         float limit = MathF.Max(0f, path.Total * unit - 0.004f * unit);
+        // Nor so deep that her face goes into the partner's body: the lips stop the face's reach in front of it.
+        if(_bodyFromTip > 0f)
+            limit = MathF.Min(limit, MathF.Max(0f, _bodyFromTip - Math.Clamp(s.FaceGap, 0f, 0.05f) * unit));
         bool limited = fromTip > limit;
         fromTip = Math.Clamp(fromTip, 0f, limit);
 
