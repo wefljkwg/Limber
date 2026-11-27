@@ -31,7 +31,7 @@ public sealed class OralSettings
     /// <summary>The shaft's thickness (radius, metres) where Limber can't measure it.</summary>
     public float Thickness { get; set; } = 0.017f;
     /// <summary>Head pitch on top of facing along the shaft (degrees; + = chin down).</summary>
-    public float HeadAngle { get; set; }
+    public float HeadAngle { get; set; } = -25f;
     /// <summary>How much the head nods with the strokes (degrees).</summary>
     public float Nod { get; set; }
     /// <summary>How much the head follows the shaft's bend at the lips (0 = only its overall direction).</summary>
@@ -107,11 +107,11 @@ public sealed class OralSettings
     /// <summary>How the two meet: the shaft bending into the mouth (Path), or the head doing all the work (Classic, as before).</summary>
     public OralStyle Style { get; set; } = OralStyle.Path;
     /// <summary>Path: how much of the way the head moves to the shaft (0..1); the shaft bends the rest.</summary>
-    public float HeadShare { get; set; } = 0.9f;
+    public float HeadShare { get; set; } = 1f;
     /// <summary>Path: how much the head turns to face down the shaft (0..1); the shaft bends at the lips for the rest.</summary>
-    public float HeadTurnShare { get; set; } = 0.85f;
+    public float HeadTurnShare { get; set; } = 1f;
     /// <summary>Path: how much the shaft bends onto the mouth's path (0..1).</summary>
-    public float ShaftFollows { get; set; } = 1f;
+    public float ShaftFollows { get; set; } = 0f;
     /// <summary>Path: the most the shaft swings or bends at any joint (degrees); past that the head comes the rest of the way.</summary>
     public float MaxShaftBend { get; set; } = 35f;
     /// <summary>Path: how fast the shaft's tip may move (metres per second), so it never jumps.</summary>
@@ -137,14 +137,14 @@ public sealed class OralSettings
     /// <summary>How much of each stroke the neck does (the head and nose moving in and out on their own); the body does the rest.</summary>
     public float NeckStroke { get; set; } = 0.25f;
     /// <summary>How far forward her neck leans under her head (degrees from upright): her body is moved to keep it so.</summary>
-    public float NeckLean { get; set; } = 35f;
+    public float NeckLean { get; set; } = 30f;
     /// <summary>The most she leans in beyond Lean in where her hips can't reach (degrees); past that her neck reaches.</summary>
-    public float MostLean { get; set; } = 10f;
+    public float MostLean { get; set; } = 12f;
     /// <summary>How much of the head's reach the hips make up instead (0..1): they rise and come towards the partner,
     /// so the back and neck don't have to curl as far.</summary>
     public float HipsPull { get; set; } = 1f;
     /// <summary>How far (degrees) she leans in from the hips towards the partner, the back straight, with Hips pull on.</summary>
-    public float Lean { get; set; } = 12f;
+    public float Lean { get; set; } = -8f;
     /// <summary>Path: what happens to the teeth.</summary>
     public OralTeeth Teeth { get; set; } = OralTeeth.Hide;
 }

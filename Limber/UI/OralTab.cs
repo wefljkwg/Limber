@@ -309,7 +309,7 @@ public sealed class OralTab
     // The quick choices for how the two meet (Path settings only; everything else stays as it is).
     private static readonly (string Name, string Tip, float Head, float Turn, float Shaft)[] Meetings =
     [
-        ("Body leads", "Her body and head come 90% of the way (with Hips pull) and turn 85%; the shaft bends a little for the rest. The default: the shaft stays straight, like the references.", 0.9f, 0.85f, 1f),
+        ("Body leads", "Her body and head come all the way (with Hips pull) and line up with the shaft, which stays straight. The default, like the references.", 1f, 1f, 0f),
         ("Balanced", "The head comes 40% of the way and turns 60%; the shaft bends into the mouth for the rest.", 0.4f, 0.6f, 1f),
         ("Head leads", "The head does most of the moving; the shaft only bends a little.", 0.8f, 0.9f, 1f),
         ("Shaft leads", "The head barely moves; the shaft bends to the mouth (good when the giver's pose matters most).", 0.15f, 0.35f, 1f),
