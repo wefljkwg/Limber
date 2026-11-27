@@ -132,6 +132,8 @@ public sealed class OralSettings
     public float LipSmooth { get; set; } = 0.6f;
     /// <summary>Lip mesh: how far the lips swell and curl outward round the shaft (0..1.5).</summary>
     public float LipRoll { get; set; } = 0.6f;
+    /// <summary>Frames the lips' fit is led by (+) or held back by (-), against the shaft's motion relative to the head.</summary>
+    public float LipLead { get; set; }
     /// <summary>Lip mesh: the lips wrap onto the shaft's own skin (its real shape) instead of a round tube.</summary>
     public bool LipSkinWrap { get; set; } = true;
     /// <summary>Path: how far in front of the lips the face reaches (nose, chin): the deepest stroke stops that far from the partner's body (model metres).</summary>
@@ -1013,6 +1015,7 @@ public sealed unsafe partial class OralService
             return null;
         return Vector3.Normalize(l - f);
     }
+    private Vector3[]? _lineInHead;        // last frame's shaft line in the head's space (for LipLead)
     private volatile Vector3[]? _shaftSkinWorld; // the shaft's own skin points (world), for the lips to wrap onto
     private volatile float _bodyFromTip = -1f; // world metres from the shaft's tip back to the partner's body above it (-1: unknown)
     private int[]? _shaftSet;
@@ -2181,6 +2184,23 @@ public sealed unsafe partial class OralService
             line[i] = giver.WorldToModelPoint(shaft.Points[i]) + shift;
             radii[i] = shaft.Radii != null ? shaft.Radii[i] * unit : fallback * (i == line.Length - 1 ? 0.5f : 1f);
             radii[i] = MathF.Max(0.002f, radii[i] + s.Tightness);
+        }
+        // Led / held back along the shaft's motion relative to the head (the lips are drawn a frame off the fit).
+        if(giver.Info.IndexOf("j_kao") is int kao and >= 0)
+        {
+            var hf = giver.GetModelFrame(kao);
+            var head = Matrix4x4.CreateFromQuaternion(hf.Rotation) * Matrix4x4.CreateTranslation(hf.Position);
+            if(Matrix4x4.Invert(head, out var toHead))
+            {
+                var inHead = new Vector3[line.Length];
+                for(int i = 0; i < line.Length; i++)
+                    inHead[i] = Vector3.Transform(line[i], toHead);
+                float lead = Math.Clamp(s.LipLead, -3f, 3f);
+                if(lead != 0f && _lineInHead is { } before && before.Length == inHead.Length)
+                    for(int i = 0; i < line.Length; i++)
+                        line[i] = Vector3.Transform(inHead[i] + (inHead[i] - before[i]) * lead, head);
+                _lineInHead = inHead;
+            }
         }
         // The shaft's own skin round the mouth (giver model space), for the lips to wrap onto (only the measured shaft).
         Vector3[]? surface = null;
