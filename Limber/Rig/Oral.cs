@@ -1,4 +1,4 @@
-using System;
+﻿using System;
 using System.Collections.Generic;
 using System.Numerics;
 using Dalamud.Game.ClientState.Objects.Types;
@@ -126,6 +126,9 @@ public sealed class OralSettings
     public float GripSlip { get; set; } = 0.006f;
     /// <summary>How many joints above the head bend to bring it to the shaft (1 the neck, 2 and the top of the back, 3 more of the back).</summary>
     public int HeadChain { get; set; } = 2;
+    /// <summary>How much of the head's reach the hips make up instead (0..1): they rise and come towards the partner,
+    /// so the back and neck don't have to curl as far.</summary>
+    public float HipsPull { get; set; } = 0.4f;
     /// <summary>Path: what happens to the teeth.</summary>
     public OralTeeth Teeth { get; set; } = OralTeeth.Tuck;
 }
@@ -190,6 +193,11 @@ public sealed unsafe partial class OralService
     private volatile float _nod;         // degrees right now
     private volatile float _shape;       // where in the stroke: 0 = shallowest, 1 = deepest
     private bool _madeGoal;
+    private bool _madeHips;
+    private const string Hips = "j_kosi";
+    private Vector3 _animHead;                 // the head as animated (model space), before the hips moved; bone update only
+    private bool _hasAnimHead;
+    private Vector3 _headNeed, _hipsNow;       // the head's reach (model space), smoothed; the hips' move right now
 
     // The stroke generator (framework thread).
     private double _phase;
@@ -384,6 +392,19 @@ public sealed unsafe partial class OralService
             // whole upper back curled her into a hunch)
             if(_madeGoal)
                 goal.ChainLength = Math.Clamp(_settings().HeadChain, 1, 4);
+            // The hips: they come part of the way too (Hips pull), unless the Pose page already holds them.
+            var hips = rig.Find(Hips);
+            if(hips == null && _settings().HipsPull > 0f)
+            {
+                hips = rig.GetOrAdd(Hips);
+                hips.Solve = GoalSolve.Rigid;
+                _madeHips = true;
+            }
+            if(_madeHips && hips != null)
+            {
+                hips.Enabled = true;
+                hips.KeepPosition();
+            }
             goal.KeepPosition();
             if(!goal.LockRotation)
             {
@@ -402,6 +423,12 @@ public sealed unsafe partial class OralService
             if(rig == null)
                 return;
             rig.Remove(Head);
+            if(_madeHips)
+                rig.Remove(Hips);
+            _madeHips = false;
+            _hasAnimHead = false;
+            _headNeed = Vector3.Zero;
+            _hipsNow = Vector3.Zero;
             if(rig.Goals.Count == 0)
                 _rigs.RemoveRig(_giver);
         }
@@ -903,8 +930,48 @@ public sealed unsafe partial class OralService
     /// <summary>The head's target (model space) when it's following the shaft; null otherwise.</summary>
     public Frame? HeadTarget(nint address, string bone, Frame held, ActorSkeleton giver)
     {
-        if(!_running || address != _giver || bone != Head)
+        if(!_running || address != _giver)
             return null;
+        if(bone == Hips)
+            return _madeHips ? HipsTarget(giver) : null;
+        if(bone != Head)
+            return null;
+        var target = HeadTargetCore(held, giver);
+        // How far the head has to reach from where the animation has it (the hips make up a share of that).
+        var reach = target is { } t && _hasAnimHead ? t.Position - _animHead : Vector3.Zero;
+        if(!MathUtil.IsFinite(reach))
+            reach = Vector3.Zero;
+        _headNeed = Vector3.Lerp(_headNeed, reach, 0.15f);
+        return target;
+    }
+
+    // The hips (moved first, before the head): as animated, moved by a share of the head's reach. Mostly up and
+    // towards the partner; never down, and never more than about a hand's length.
+    private Frame? HipsTarget(ActorSkeleton giver)
+    {
+        int h = giver.Info.IndexOf(Head), k = giver.Info.IndexOf(Hips);
+        if(h < 0 || k < 0)
+            return null;
+        _animHead = giver.GetModelFrame(h).Position;
+        _hasAnimHead = true;
+        var now = giver.GetModelFrame(k);
+        float pull = Math.Clamp(_settings().HipsPull, 0f, 1f) * Smoother(_blend);
+        var need = _headNeed;
+        var move = new Vector3(need.X, MathF.Max(0f, need.Y), need.Z) * pull;
+        // (rising helps more than leaning: a head that has to come down is reached by coming forward instead)
+        if(need.Y < 0f)
+            move.Y += MathF.Min(-need.Y, new Vector2(need.X, need.Z).Length()) * 0.25f * pull;
+        float most = 0.18f;
+        if(move.Length() > most)
+            move = move / move.Length() * most;
+        if(!MathUtil.IsFinite(move))
+            return null;
+        _hipsNow = move;
+        return new Frame(now.Position + move, now.Rotation);
+    }
+
+    private Frame? HeadTargetCore(Frame held, ActorSkeleton giver)
+    {
         float blend = Smoother(_blend);
         if(blend <= 0f)
             return null;
