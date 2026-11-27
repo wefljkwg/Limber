@@ -405,6 +405,7 @@ public sealed unsafe partial class OralService
     public volatile object? HeadTargetWorldBox;
     public Vector3 HeadTargetWorld { get => HeadTargetWorldBox is Vector3 v ? v : default; set => HeadTargetWorldBox = value; }
     public Vector3 HipsMoved => _hipsNow;
+    public Vector3 NeckFix => _neckFix;
     // Oral's own goals as it set them (once placed): one the user has since moved, turned or attached is theirs from then on.
     private readonly Dictionary<string, (Frame Local, GoalSpace Space, string? Parent)> _madeAs = new();
 
