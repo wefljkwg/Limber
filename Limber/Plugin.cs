@@ -2053,6 +2053,8 @@ public sealed class Plugin : IDalamudPlugin
 
     // The research console's "actor" command: actors added as the Actors page does, and their collection set as the
     // Appearance page's picker does, to test it.
+    private readonly SkeletonInfoCache _fkProbeCache = new();
+
     private string ActorProbe(string[] a)
     {
         string what = a.Length > 0 ? a[0].ToLowerInvariant() : "";
@@ -2211,6 +2213,83 @@ public sealed class Plugin : IDalamudPlugin
                 (_config.Ik.Props ??= new()).Add(board);
                 SaveConfig();
                 return System.FormattableString.Invariant($"  added \"Board\" {F(4):0} x {F(5):0} x {F(6):0} cm at {board.X:0.00} {board.Y:0.00} {board.Z:0.00}");
+            }
+            case "look":
+            {
+                // actor look NAME: an actor with that saved look (Appearance > Looks)
+                string lookName = string.Join(' ', a.Skip(1));
+                var look = (_config.Ik.AppearancePresets ?? new()).Find(l => string.Equals(l.Name, lookName, StringComparison.OrdinalIgnoreCase));
+                if(look == null)
+                    return "  no saved look by that name: " + string.Join(", ", (_config.Ik.AppearancePresets ?? new()).Select(l => l.Name));
+                int made = _spawner.Spawn(me, false, look.Copy());
+                return made < 0 ? "  " + _spawner.LastError : $"  added #{made} with the look {look.Name}";
+            }
+            case "oral":
+            {
+                // actor oral on GIVERINDEX RECEIVERINDEX | off | set FIELD VALUE | get | status
+                var os = _config.Ik.Oral ??= new Limber.Rig.OralSettings();
+                string w = a.Length > 1 ? a[1].ToLowerInvariant() : "status";
+                if(w == "on")
+                {
+                    var g = ObjectTable[int.Parse(a[2])];
+                    var r = ObjectTable[int.Parse(a[3])];
+                    if(g == null || r == null)
+                        return "  not there";
+                    os.Giver = g.Name.TextValue; os.GiverIndex = g.ObjectIndex;
+                    os.Receiver = r.Name.TextValue; os.ReceiverIndex = r.ObjectIndex;
+                    os.Enabled = true;
+                }
+                else if(w == "off")
+                    os.Enabled = false;
+                else if(w == "set")
+                {
+                    var pr = typeof(Limber.Rig.OralSettings).GetProperty(a[2]);
+                    if(pr == null)
+                        return "  no such setting";
+                    object v = pr.PropertyType == typeof(bool) ? a[3] is "on" or "true" or "1"
+                        : pr.PropertyType.IsEnum ? Enum.Parse(pr.PropertyType, a[3], true)
+                        : pr.PropertyType == typeof(int) ? int.Parse(a[3])
+                        : float.Parse(a[3], System.Globalization.CultureInfo.InvariantCulture);
+                    pr.SetValue(os, v);
+                }
+                else if(w == "get")
+                    return "  " + string.Join(", ", typeof(Limber.Rig.OralSettings).GetProperties().Where(p => p.PropertyType.IsPrimitive || p.PropertyType.IsEnum || p.PropertyType == typeof(string))
+                        .Select(p => $"{p.Name} {p.GetValue(os)}"));
+                return $"  oral {(os.Enabled ? "on" : "off")}: {os.Giver} (#{os.GiverIndex}) on {os.Receiver} (#{os.ReceiverIndex}); {_oral.Status}\n  shaft: {_oral.ShaftInfo} {_oral.GirthInfo}\n  mouth: {_oral.MouthBones}";
+            }
+            case "fk":
+            {
+                // actor fk straight INDEX [PREFIX]: the bones whose names start so (iv_ochinko_b.. by default) held at their
+                // rest turn against their parents (a straight shaft); actor fk clear INDEX
+                var o = ObjectTable[int.Parse(a[2])];
+                if(o == null)
+                    return "  not there";
+                var poses = _config.Ik.FkPoses ??= new();
+                string who = o.Name.TextValue;
+                if(a[1] == "clear")
+                {
+                    poses.Remove(who);
+                    return "  cleared";
+                }
+                if(!ActorSkeleton.TryGet(o.Address, o.ObjectIndex, _fkProbeCache, out var sk))
+                    return "  no skeleton";
+                string prefix = a.Length > 3 ? a[3] : "iv_ochinko_";
+                if(!poses.TryGetValue(who, out var pose))
+                    poses[who] = pose = new Limber.Rig.FkPoseSettings();
+                pose.Enabled = true;
+                pose.Layered = false;
+                int n = 0;
+                for(int b = 0; b < sk.Info.Count; b++)
+                {
+                    string name = sk.Info.Names[b];
+                    if(!name.StartsWith(prefix, StringComparison.Ordinal) || name == prefix + "a")
+                        continue;
+                    if(!sk.TryGetReferenceLocal(b, out _, out var rot))
+                        continue;
+                    pose.Bones[name] = new Limber.Rig.FkBoneSettings { Rotation = rot, Enabled = true };
+                    n++;
+                }
+                return $"  {who}: {n} bones held straight";
             }
             case "at":
             {
