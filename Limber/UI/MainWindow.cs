@@ -1425,6 +1425,16 @@ public sealed class MainWindow : Window
                                "Paused during cutscenes.");
 
         ImGui.Spacing();
+        var keepDrawn = Cfg.KeepCharactersDrawn;
+        if (ImGui.Checkbox("Keep characters drawn###limber_keep_drawn", ref keepDrawn))
+        {
+            Cfg.KeepCharactersDrawn = keepDrawn;
+            SaveLocked();
+        }
+        ImGui.TextColored(Dim, "Characters don't fade out when the camera is right up against them, and stay drawn when they're out of view. " +
+                               "Characters you hide on purpose stay hidden.");
+
+        ImGui.Spacing();
         var hideWindow = Cfg.HideWindowWithGameUi;
         if (ImGui.Checkbox("Hide Limber window when UI is hidden###limber_hide_window_ui", ref hideWindow))
         {

@@ -393,7 +393,7 @@ public sealed class Plugin : IDalamudPlugin
             _hook.AddFirst("Limber game physics (pose back after the game's physics)", _gamePhysics.AfterPhysics);
             _hook.AddLast("Limber game physics (end of frame)", _gamePhysics.EndOfFrame);
             _hook.AddLast("Camera props (a monitor's frame drawn from its camera)", Limber.Rig.CameraRig.ApplyView);
-            _hook.Start(("Limber freeze motion", _freeze.RestoreFrame), ("Limber height growth", _sizeChange.UpdateFrame), ("Limber actors", _actors.UpdateFrame), ("Limber animation from another skeleton", _retarget.UpdateFrame), ("Limber breast size", _bust.UpdateFrame), ("Limber body shape", _bodyShape.UpdateFrame), ("the Koikatsu link", _koi.Applier.RunFrame), ("Limber oral (partner)", _oral.UpdatePartner), ("Limber poses", _limberPoses.UpdateFrame), ("Limber FK posing", _fk.UpdateFrame), ("Limber posing", _rigs.UpdateFrame), ("Limber symmetry", _symmetry.UpdateFrame), ("Limber ragdoll", _ragdoll.UpdateFrame), ("Limber twerk", () => { if(_config.ShowTwerk) _twerk.UpdateFrame(); }), ("Limber expansion", _expansion.UpdateFrame), ("Limber stomach bulge (breasts)", Limber.Rig.Bulge.UpdateBreasts), ("Limber dynamic bones", _dynamicBones.UpdateFrame), ("Limber throbbing", _throb.UpdateFrame), ("Limber testicle throbbing", _ballThrob.UpdateFrame), ("Limber look at", _lookAt.UpdateFrame), ("Limber face posing", _facePosing.UpdateFrame), ("Limber ahegao", _ahegao.UpdateFrame), ("Limber oral", _oral.UpdateMouth), ("Limber face morphs (throat)", () => { if(_config.ShowFaceMorphsTab) _faceMorphs.UpdateBones(); }), ("Limber face posing (after Limber Animations)", _facePosing.UpdateFrameAfter),
+            _hook.Start(("Limber freeze motion", _freeze.RestoreFrame), ("Limber height growth", _sizeChange.UpdateFrame), ("Limber actors", _actors.UpdateFrame), ("Limber animation from another skeleton", _retarget.UpdateFrame), ("Limber breast size", _bust.UpdateFrame), ("Limber body shape", _bodyShape.UpdateFrame), ("the Koikatsu link", _koi.Applier.RunFrame), ("Limber oral (partner)", _oral.UpdatePartner), ("Limber poses", _limberPoses.UpdateFrame), ("Limber FK posing", _fk.UpdateFrame), ("Limber posing", _rigs.UpdateFrame), ("Limber keep characters drawn", KeepCharactersDrawn), ("Limber symmetry", _symmetry.UpdateFrame), ("Limber ragdoll", _ragdoll.UpdateFrame), ("Limber twerk", () => { if(_config.ShowTwerk) _twerk.UpdateFrame(); }), ("Limber expansion", _expansion.UpdateFrame), ("Limber stomach bulge (breasts)", Limber.Rig.Bulge.UpdateBreasts), ("Limber dynamic bones", _dynamicBones.UpdateFrame), ("Limber throbbing", _throb.UpdateFrame), ("Limber testicle throbbing", _ballThrob.UpdateFrame), ("Limber look at", _lookAt.UpdateFrame), ("Limber face posing", _facePosing.UpdateFrame), ("Limber ahegao", _ahegao.UpdateFrame), ("Limber oral", _oral.UpdateMouth), ("Limber face morphs (throat)", () => { if(_config.ShowFaceMorphsTab) _faceMorphs.UpdateBones(); }), ("Limber face posing (after Limber Animations)", _facePosing.UpdateFrameAfter),
                 ("Limber props", _props.UpdateFrame),
                 ("Limber soft body", _softBody.UpdateFrame), ("Limber soft body (testicles)", _softBodyTesticles.UpdateFrame),
                 ("Limber soft body (butt)", _softBodyButt.UpdateFrame), ("Limber soft body (belly)", _softBodyBelly.UpdateFrame), ("Limber handle positions", _rigs.SnapshotWatched),
@@ -970,6 +970,29 @@ public sealed class Plugin : IDalamudPlugin
         public DateTime At { get; set; }
         public System.Collections.Generic.List<KeptRig> Rigs { get; set; } = new();
     }
+    // Characters the camera is right up against don't fade out, and characters out of view stay drawn (their pose,
+    // physics and effects keep going, and they're there the moment the camera turns back). Only characters that are
+    // meant to be seen (nothing hidden on purpose).
+    private unsafe void KeepCharactersDrawn()
+    {
+        if(!_config.KeepCharactersDrawn || !_config.PluginEnabled)
+            return;
+        foreach(var o in ObjectTable)
+        {
+            if(o is not Dalamud.Game.ClientState.Objects.Types.ICharacter || o.Address == 0)
+                continue;
+            var c = (FFXIVClientStructs.FFXIV.Client.Game.Character.Character*)o.Address;
+            if(c->GameObject.DrawObject == null || (int)c->GameObject.RenderFlags != 0)
+                continue;
+            if(Limber.Rig.ActorVisibility.IsHidden(o.Address))
+                continue;
+            if(c->Alpha < 1f)
+                c->Alpha = 1f;
+            if(!c->GameObject.DrawObject->IsVisible)
+                c->GameObject.DrawObject->IsVisible = true;
+        }
+    }
+
     private static string KeptPosesPath => System.IO.Path.Combine(PluginInterface.ConfigDirectory.FullName, "poses-on-reload.json");
     private int _posesStage;              // 0: not looked yet, 1: waiting for the characters, 2: done
     private KeptPoses? _posesToRestore;

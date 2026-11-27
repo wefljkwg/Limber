@@ -1,4 +1,4 @@
-using System;
+﻿using System;
 using System.Collections.Generic;
 using Dalamud.Configuration;
 using Limber.Protocol;
@@ -68,6 +68,8 @@ public class Configuration : IPluginConfiguration
 
     /// <summary>Limber's windows hide while the game UI is hidden (the handles have their own setting).</summary>
     public bool HideWindowWithGameUi { get; set; } = false;
+    /// <summary>Characters stay drawn when the camera is right up against them (no fading out) or they're out of view.</summary>
+    public bool KeepCharactersDrawn { get; set; } = true;
 
     // Sync (two players)
     /// <summary>Your relay on your own Cloudflare account, e.g. https://limber-relay.lmb-1a2b3c.workers.dev</summary>
