@@ -124,6 +124,8 @@ public sealed class OralSettings
     public float PushPull { get; set; } = 0.5f;
     /// <summary>Path: how far (metres) a gripping lip stretches with the shaft before it slips.</summary>
     public float GripSlip { get; set; } = 0.006f;
+    /// <summary>How many joints above the head bend to bring it to the shaft (1 the neck, 2 and the top of the back, 3 more of the back).</summary>
+    public int HeadChain { get; set; } = 2;
     /// <summary>Path: what happens to the teeth.</summary>
     public OralTeeth Teeth { get; set; } = OralTeeth.Tuck;
 }
@@ -378,6 +380,10 @@ public sealed unsafe partial class OralService
                 _madeGoal = true;
             }
             goal.Enabled = true;
+            // (how many joints above the head bend to bring it to the shaft: the neck and the top of the back; the
+            // whole upper back curled her into a hunch)
+            if(_madeGoal)
+                goal.ChainLength = Math.Clamp(_settings().HeadChain, 1, 4);
             goal.KeepPosition();
             if(!goal.LockRotation)
             {
