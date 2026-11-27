@@ -1040,12 +1040,29 @@ public sealed unsafe partial class OralService
             foreach(int i in m)
                 c += posed[i];
             c /= m.Count;
+            // Across the shaft (square to its line): the middle and half-width of the slice's points both ways, from
+            // their spread (5% to 95%): right even when one side has more points than the other (the plain average
+            // and the middle distance from it came out a quarter too thin).
+            var axisDir = line[^1] - line[0];
+            axisDir = axisDir.LengthSquared() > 1e-10f ? Vector3.Normalize(axisDir) : Vector3.UnitZ;
+            var uDir = Vector3.Cross(axisDir, MathF.Abs(axisDir.Y) < 0.9f ? Vector3.UnitY : Vector3.UnitX);
+            uDir = Vector3.Normalize(uDir);
+            var vDir = Vector3.Cross(axisDir, uDir);
             distances.Clear();
+            var us = new List<float>(m.Count);
+            var vs = new List<float>(m.Count);
             foreach(int i in m)
-                distances.Add(Vector3.Distance(posed[i], c));
-            distances.Sort();
+            {
+                us.Add(Vector3.Dot(posed[i] - c, uDir));
+                vs.Add(Vector3.Dot(posed[i] - c, vDir));
+            }
+            us.Sort();
+            vs.Sort();
+            float P(List<float> l, float q) => l[Math.Clamp((int)(q * (l.Count - 1)), 0, l.Count - 1)];
+            float u0 = P(us, 0.05f), u1 = P(us, 0.95f), v0 = P(vs, 0.05f), v1 = P(vs, 0.95f);
+            c += uDir * ((u0 + u1) * 0.5f) + vDir * ((v0 + v1) * 0.5f);
             centres.Add(c);
-            radii.Add(distances[distances.Count / 2]);
+            radii.Add(((u1 - u0) + (v1 - v0)) * 0.25f / 0.95f);
         }
         MeasureNote += $"; slices {centres.Count} (from the {from}); radii mm " + string.Join(" ", System.Linq.Enumerable.Select(radii, r => (r * 1000f).ToString("0.0")));
         if(centres.Count < 4)
