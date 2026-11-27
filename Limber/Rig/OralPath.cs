@@ -594,14 +594,11 @@ public sealed unsafe partial class OralService
             float lift = Math.Clamp(radius + 0.003f * scale + 0.007f * scale - MathF.Abs(side), 0f, 0.015f * scale);
             // (the lower teeth go back into the mouth rather than down: pushed down, the gums came out through the
             // skin under the chin; a little smaller too, so they stay behind the lower lip)
-            float back = 0.004f * scale;
-            float shrink = 0.15f * big;
-            if(sign < 0f)
-            {
-                lift = MathF.Min(lift, 0.004f * scale);
-                back = 0.012f * scale;
-                shrink = 0.4f;
-            }
+            // (both rows go back into the mouth more than up or down: lifted far, the upper teeth showed through the
+            // upper lip; pushed down, the lower gums came out under the chin. A little smaller, behind the lips.)
+            lift = MathF.Min(lift, (sign < 0f ? 0.004f : 0.004f) * scale);
+            float back = 0.012f * scale;
+            float shrink = 0.35f;
             // ("axis" here points out of the mouth, toward the shaft's base: back into the mouth is against it)
             var moved = frame.Position + (up * sign * lift - axis * back) * amount;
             // (this bone only: the lower lip can hang from the teeth, and must stay where it is)
