@@ -1338,6 +1338,15 @@ public sealed unsafe partial class OralService
                 lean = Quaternion.Normalize(Quaternion.CreateFromAxisAngle(Vector3.Normalize(Vector3.Cross(Vector3.UnitY, towards)), _extraLean) * lean);
         }
         move += stroke + _neckFix;
+        // (forward/back and up/down only: never off to the side)
+        {
+            var sideAxis = Vector3.Cross(Vector3.UnitY, _towards);
+            if(sideAxis.LengthSquared() > 1e-6f)
+            {
+                sideAxis = Vector3.Normalize(sideAxis);
+                move -= sideAxis * Vector3.Dot(move, sideAxis);
+            }
+        }
         if(!MathUtil.IsFinite(move))
             return null;
         _hipsNow = move;
