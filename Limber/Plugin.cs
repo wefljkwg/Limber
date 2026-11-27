@@ -2409,6 +2409,7 @@ public sealed class Plugin : IDalamudPlugin
                         : pr.PropertyType == typeof(int) ? int.Parse(a[3])
                         : float.Parse(a[3], System.Globalization.CultureInfo.InvariantCulture);
                     pr.SetValue(os, v);
+                    _config.Save(); // (kept like a change on the Oral page)
                 }
                 else if(w == "get")
                     return "  " + string.Join(", ", typeof(Limber.Rig.OralSettings).GetProperties().Where(p => p.PropertyType.IsPrimitive || p.PropertyType.IsEnum || p.PropertyType == typeof(string))

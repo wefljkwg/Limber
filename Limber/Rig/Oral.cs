@@ -389,6 +389,39 @@ public sealed unsafe partial class OralService
     // as it was before Oral steered it (put back exactly when it stops). Nothing else of the pose is touched.
     private Goal? _headBefore;          // the user's head goal as it was (null: Oral added the head goal itself)
     private bool _holding;
+    // Oral's own goals as it set them (once placed): one the user has since moved, turned or attached is theirs from then on.
+    private readonly Dictionary<string, (Frame Local, GoalSpace Space, string? Parent)> _madeAs = new();
+
+    // Whether the user has changed one of Oral's goals (it's theirs now: kept when Oral stops, and through a reload).
+    private bool TakenOver(ActorRig rig, string bone)
+    {
+        var g = rig.Find(bone);
+        if(g == null || !g.HasTarget)
+            return false;
+        if(!_madeAs.TryGetValue(bone, out var was))
+        {
+            _madeAs[bone] = (g.Local, g.Space, g.ParentBone);
+            return false;
+        }
+        return g.Space != was.Space || g.ParentBone != was.Parent
+            || Vector3.DistanceSquared(g.Local.Position, was.Local.Position) > 1e-6f
+            || MathF.Abs(Quaternion.Dot(g.Local.Rotation, was.Local.Rotation)) < 0.99995f;
+    }
+
+    // The user's now: Oral lets them be (and still steers the head while it runs).
+    private void HandOver(ActorRig rig)
+    {
+        if(_madeGoal && TakenOver(rig, Head))
+        {
+            _madeGoal = false;
+            _headBefore = rig.Find(Head)?.Clone();
+        }
+        if(_madeHips && TakenOver(rig, Hips))
+            _madeHips = false;
+        for(int i = _madeFeet.Count - 1; i >= 0; i--)
+            if(TakenOver(rig, _madeFeet[i]))
+                _madeFeet.RemoveAt(i);
+    }
 
     /// <summary>The bones Oral holds on this character itself (not the user's pose).</summary>
     public HashSet<string> OwnGoals(nint address)
@@ -411,10 +444,13 @@ public sealed unsafe partial class OralService
         {
             var rig = _rigs.GetOrCreateRig(address, index, name);
             var goal = rig.Find(Head);
+            if(_holding)
+                HandOver(rig);
             if(!_holding)
             {
                 // Taking hold: remember the user's own head goal as it is.
                 _holding = true;
+                _madeAs.Clear();
                 _headBefore = goal?.Clone();
                 _madeGoal = goal == null;
             }
@@ -471,6 +507,7 @@ public sealed unsafe partial class OralService
             var rig = _rigs.GetRig(_giver);
             if(rig != null)
             {
+                HandOver(rig);
                 if(_madeGoal)
                     rig.Remove(Head);
                 else if(_headBefore != null && rig.Find(Head) is { } head)
