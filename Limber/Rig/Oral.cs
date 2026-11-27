@@ -715,7 +715,7 @@ public sealed unsafe partial class OralService
     private ShaftVertices? _skinningFailed;
     public volatile string ShaftInfo = "";
     public volatile string MeasureNote = "";
-    public float BodyFromTip => _bodyFromTip;
+    public float BodyGap => _bodyFromTip;
 
     // The body id (101 = Midlander man ... 1801 = Viera woman) a character is drawn with.
     private static ushort BodyId(nint character)
