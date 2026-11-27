@@ -841,7 +841,7 @@ public static unsafe class LipMesh
                 // The touching surfaces (the inside of the lips) a hair inside the shaft's surface: hidden by it, so the
                 // lips' outsides meet the shaft in a clean line. On the surface exactly, the inside of the lips showed
                 // round the shaft in shards whenever the drawn shaft was a mm off the fit (in motion).
-                float sink = 0.0012f * scale;
+                float sink = 0.0022f * scale;
                 target[i] = c + radial * (r - sink + frame.Margin * scale);
                 radialAt[i] = Vector3.Normalize(radial);
                 // Shrinkwrap onto the shaft's real skin (its own mesh, not a round tube): out to the furthest skin point
