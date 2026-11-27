@@ -599,8 +599,8 @@ public sealed unsafe partial class OralService
             lift = MathF.Min(lift, (sign < 0f ? 0.004f : 0.004f) * scale);
             float back = 0.012f * scale;
             float shrink = 0.15f * big; // (not much: shrinking collapses the lip vertices that share the teeth's weights)
-            // ("axis" here points into the mouth, toward the shaft's tip)
-            var moved = frame.Position + (up * sign * lift + axis * back) * amount;
+            // ("axis" here points out of the mouth, toward the shaft's base: back into the mouth is against it)
+            var moved = frame.Position + (up * sign * lift - axis * back) * amount;
             // (this bone only: the lower lip can hang from the teeth, and must stay where it is)
             giver.SetPartialPosition(part, b, moved, children: false);
             giver.SetPartialScale(part, b, giver.GetPartialScale(part, b) * (1f - shrink * amount), children: false);
