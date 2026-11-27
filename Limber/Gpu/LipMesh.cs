@@ -1126,7 +1126,7 @@ public static unsafe class LipMesh
         {
             _nextStatus = now + 400;
             Status = _baseStatus + (open > 0.05f
-                ? $" Now: shaft {w.Radius * 200f:0.0} cm thick, opened {open * 100f:0}%, mouth off the shaft up to {_offMost * 1000f:0.0} mm, tip in {-_tipMost * 1000f:0} mm at least; moved most: {_bigNote}; kept out of the shaft: {LastPushed} points ({LastPushedUpper} upper lip, {LastPushedLower} lower lip)."
+                ? $" Now: shaft {w.Radius * 200f:0.0} cm thick, opened {open * 100f:0}%, mouth off the shaft up to {_offMost * 1000f:0.0} mm, tip in {-_tipMost * 1000f:0} mm at least; moved most: {_bigNote}; kept out of the shaft: {LastPushed} points ({LastPushedUpper} upper lip, {LastPushedLower} lower lip); {LastNote}."
                 : " Now: closed (no shaft in the mouth).");
             _offMost = 0f; _tipMost = -1f; _bigMost = 0f;
         }
@@ -1396,6 +1396,7 @@ public static unsafe class LipMesh
     }
 
     public static int LastPushed, LastPushedLower, LastPushedUpper;
+    public static string LastNote = "";
     [ThreadStatic] private static List<float>? _pushNearT;
 
     // Every face point (but the inside of the mouth) out of the shaft, onto its own skin: in the point's direction
@@ -1406,26 +1407,26 @@ public static unsafe class LipMesh
     {
         var near = _pushNearT ??= new List<float>();
         var surf = frame.Surface;
-        int pushed = 0, lower = 0, upper = 0;
+        int pushed = 0, lower = 0, upper = 0, skInterior = 0, skTeeth = 0, skTip = 0, skFar = 0;
+        float mostLower = 0f;
         const float Hair = 0.0004f;
         for(int g = 0; g < points.Length; g++)
         {
             var p = points[g];
             // (the lips' touching edge too: the underside of the shaft bulges past the round tube they're fitted to,
             // and the lower lip's edge was left inside it)
-            if(p.Inside >= 0.3f || (wrap.Interior.Length > g && wrap.Interior[g]))
-                continue;
+            bool lowLip = p.Side < 0 && p.Mask > 0.05f;
+            if(p.Inside >= 0.3f) { if(lowLip) skTeeth++; continue; }
+            if(wrap.Interior.Length > g && wrap.Interior[g]) { if(lowLip) skInterior++; continue; }
             var at = SkinAt(p, p.Rest + local[g], frame.Skinning, out var b);
             if(!Closest(frame.Shaft, frame.Radius, at, out var c, out float r, out var a))
                 continue;
             // (only round the shaft's side, not past its tip)
-            if(Vector3.Dot(at - frame.Shaft[^1], frame.Shaft[^1] - frame.Shaft[^2]) > 0f)
-                continue;
+            if(Vector3.Dot(at - frame.Shaft[^1], frame.Shaft[^1] - frame.Shaft[^2]) > 0f) { if(lowLip) skTip++; continue; }
             var away = at - c;
             away -= a * Vector3.Dot(away, a);
             float dist = away.Length();
-            if(dist > r * 1.7f)
-                continue;
+            if(dist > r * 1.7f) { if(lowLip) skFar++; continue; }
             var dir = dist > 1e-6f ? away / dist : Vector3.Normalize(Vector3.Cross(a, Vector3.UnitX));
             float wall = r;
             if(surf is { Length: > 0 })
@@ -1460,11 +1461,12 @@ public static unsafe class LipMesh
             {
                 local[g] += add;
                 pushed++;
-                if(p.Side < 0) lower++;
+                if(p.Side < 0) { lower++; mostLower = MathF.Max(mostLower, wall + Hair - dist); }
                 else if(p.Side > 0) upper++;
             }
         }
         LastPushed = pushed;
+        LastNote = $"lower lip: pushed up to {mostLower * 1000f:0.0} mm; skipped {skInterior} as inside the mouth, {skTeeth} as teeth, {skTip} past the tip, {skFar} far off";
         LastPushedLower = lower;
         LastPushedUpper = upper;
     }

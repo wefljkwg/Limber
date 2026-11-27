@@ -2175,8 +2175,8 @@ public sealed unsafe partial class OralService
                 skinning[i] = Matrix4x4.Identity;
                 continue;
             }
-            if(bones[i] == "j_f_dmlip_01_l" || bones[i] == "j_f_ago")
-                LipBoneNote = (bones[i] == "j_f_ago" ? "" : LipBoneNote + "; ") + $"{bones[i]} at hand {giver.ModelToWorldPoint(frame.Position).X:0.0000} {giver.ModelToWorldPoint(frame.Position).Y:0.0000} {giver.ModelToWorldPoint(frame.Position).Z:0.0000}";
+            if(bones[i] == "j_f_dmlip_01_l")
+                LipBoneNote = $"{bones[i]} at hand {giver.ModelToWorldPoint(frame.Position).X:0.0000} {giver.ModelToWorldPoint(frame.Position).Y:0.0000} {giver.ModelToWorldPoint(frame.Position).Z:0.0000}";
             var now = Matrix4x4.CreateScale(size) * Matrix4x4.CreateFromQuaternion(frame.Rotation) * Matrix4x4.CreateTranslation(frame.Position);
             skinning[i] = _lipRestInverse[i] * now;
         }
