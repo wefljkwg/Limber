@@ -1824,9 +1824,9 @@ public sealed unsafe partial class OralService
             {
                 bool fresh = Environment.TickCount64 - Limber.Gpu.LipMesh.LowerLipPushAt < 500;
                 float push = fresh ? Limber.Gpu.LipMesh.LowerLipPush : 0f;
-                _jawExtra = Math.Clamp(_jawExtra + (push - 0.001f * scale) * 0.08f, 0f, 0.02f * scale);
+                _jawExtra = Math.Clamp(_jawExtra + (push - 0.0015f * scale) * 0.06f, 0f, 0.025f * scale);
                 need += _jawExtra;
-                JawNote = $"jaw opens {_jawExtra * 1000f / scale:0.0} mm extra for the lower lip (lip pushed {push * 1000f:0.0} mm)";
+                JawNote = $"jaw opens {_jawExtra * 1000f / scale:0.0} mm extra for the lower lip (lip stretched down {push * 1000f:0.0} mm)";
             }
             else
                 _jawExtra = 0f;
