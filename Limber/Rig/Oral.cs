@@ -2164,11 +2164,7 @@ public sealed unsafe partial class OralService
         {
             var near = new List<Vector3>(skinWorld.Length);
             foreach(var p in skinWorld)
-            {
-                var m = giver.WorldToModelPoint(p) + shift;
-                if(Vector3.DistanceSquared(m, axisPoint) < 0.05f * 0.05f)
-                    near.Add(m);
-            }
+                near.Add(giver.WorldToModelPoint(p) + shift);
             surface = near.Count > 0 ? near.ToArray() : null;
         }
         Limber.Gpu.LipMesh.Hand(new Limber.Gpu.LipMesh.Frame
