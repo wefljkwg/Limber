@@ -2274,6 +2274,8 @@ public sealed class Plugin : IDalamudPlugin
                     os.Giver = g.Name.TextValue; os.GiverIndex = g.ObjectIndex;
                     os.Receiver = r.Name.TextValue; os.ReceiverIndex = r.ObjectIndex;
                     os.Enabled = true;
+                    // (the Oral page has to be on for it to run)
+                    _config.ShowOralTab = true;
                 }
                 else if(w == "off")
                     os.Enabled = false;
