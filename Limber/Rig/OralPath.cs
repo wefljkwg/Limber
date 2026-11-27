@@ -602,7 +602,8 @@ public sealed unsafe partial class OralService
                 back = 0.012f * scale;
                 shrink = 0.4f;
             }
-            var moved = frame.Position + (up * sign * lift + axis * back) * amount;
+            // ("axis" here points out of the mouth, toward the shaft's base: back into the mouth is against it)
+            var moved = frame.Position + (up * sign * lift - axis * back) * amount;
             // (this bone only: the lower lip can hang from the teeth, and must stay where it is)
             giver.SetPartialPosition(part, b, moved, children: false);
             giver.SetPartialScale(part, b, giver.GetPartialScale(part, b) * (1f - shrink * amount), children: false);

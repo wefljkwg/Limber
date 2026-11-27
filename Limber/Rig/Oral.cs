@@ -1944,7 +1944,8 @@ public sealed unsafe partial class OralService
                     continue;
                 var frame = giver.GetPartialFrame(part, b);
                 // (this bone only: the lower lip can hang from the lower teeth, and must stay where it is)
-                giver.SetPartialPosition(part, b, frame.Position + axis * 0.012f * scale * blend, children: false);
+                // (into the mouth: "axis" points out of it, toward the shaft's base)
+                giver.SetPartialPosition(part, b, frame.Position - axis * 0.012f * scale * blend, children: false);
                 giver.SetPartialScale(part, b, giver.GetPartialScale(part, b) * (1f - 0.97f * blend), children: false);
             }
         }
