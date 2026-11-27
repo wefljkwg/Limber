@@ -1047,7 +1047,7 @@ public sealed unsafe partial class OralService
             centres.Add(c);
             radii.Add(distances[distances.Count / 2]);
         }
-        MeasureNote += $"; slices {centres.Count} (from the {from})";
+        MeasureNote += $"; slices {centres.Count} (from the {from}); radii mm " + string.Join(" ", System.Linq.Enumerable.Select(radii, r => (r * 1000f).ToString("0.0")));
         if(centres.Count < 4)
             return false;
         // The very tip: just past the last slice, rounded off.
