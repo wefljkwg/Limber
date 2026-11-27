@@ -1227,6 +1227,21 @@ public sealed unsafe partial class OralService
             {
                 float y = knee.Y + MathF.Sqrt(MathF.Max(0f, thigh * thigh - flat.LengthSquared()));
                 move.Y = MathF.Max(move.Y, y - a.Y);
+                // Never so high that her head ends up above the shaft (her neck would then bend forward and down to
+                // reach it): the hips stay lower, further back on the circle round the knees, and she leans in for the rest.
+                float allowed = MathF.Max(0f, need.Y + 0.015f);
+                if(move.Y > allowed)
+                {
+                    move.Y = allowed;
+                    float h = a.Y + move.Y - knee.Y;
+                    float reach = MathF.Sqrt(MathF.Max(0f, thigh * thigh - h * h));
+                    if(flat.LengthSquared() > 1e-10f && reach > flat.Length())
+                    {
+                        var back = flat / flat.Length() * reach;
+                        move.X = back.X + knee.X - a.X;
+                        move.Z = back.Y + knee.Z - a.Z;
+                    }
+                }
             }
             if(move.Y > most)
                 move.Y = most;
@@ -1237,7 +1252,7 @@ public sealed unsafe partial class OralService
             var flatLeft = new Vector2(need.X - move.X, need.Z - move.Z);
             float left = Vector2.Dot(flatLeft, new Vector2(towards.X, towards.Z)) * pull;
             float arm = MathF.Max(0.2f, Vector3.Distance(_animHead, now.Position));
-            float extra = left > 0f ? MathF.Min(MathF.Atan2(left, arm), 25f * MathF.PI / 180f) : 0f;
+            float extra = left > 0f ? MathF.Min(MathF.Atan2(left, arm), 40f * MathF.PI / 180f) : 0f;
             _extraLean += (extra - _extraLean) * 0.05f;
             if(_extraLean > 1e-4f)
                 lean = Quaternion.Normalize(Quaternion.CreateFromAxisAngle(Vector3.Normalize(Vector3.Cross(Vector3.UnitY, towards)), _extraLean) * lean);
