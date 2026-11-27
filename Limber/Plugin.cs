@@ -2249,7 +2249,7 @@ public sealed class Plugin : IDalamudPlugin
     // Appearance page's picker does, to test it.
     private readonly SkeletonInfoCache _fkProbeCache = new();
 
-    private string ActorProbe(string[] a)
+    private unsafe string ActorProbe(string[] a)
     {
         string what = a.Length > 0 ? a[0].ToLowerInvariant() : "";
         var me = ObjectTable.LocalPlayer;
