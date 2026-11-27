@@ -948,6 +948,116 @@ public sealed class Plugin : IDalamudPlugin
         public bool GPose { get; set; }
         public System.Collections.Generic.List<KeptActor> Actors { get; set; } = new();
     }
+    // ---- IK poses (held, pinned and attached bones) kept through a plugin reload, by character name
+    // (FK poses are kept in the settings already; added actors come back by name, so their poses are found by name too)
+
+    private sealed class KeptRig
+    {
+        public string Name { get; set; } = "";
+        public int Index { get; set; }
+        public System.Collections.Generic.List<Limber.Rig.SavedGoal> Goals { get; set; } = new();
+        /// <summary>Per goal: the parent character's name for attached goals (found again by name).</summary>
+        public System.Collections.Generic.List<string> Parents { get; set; } = new();
+    }
+    private sealed class KeptPoses
+    {
+        public DateTime At { get; set; }
+        public System.Collections.Generic.List<KeptRig> Rigs { get; set; } = new();
+    }
+    private static string KeptPosesPath => System.IO.Path.Combine(PluginInterface.ConfigDirectory.FullName, "poses-on-reload.json");
+    private int _posesStage;              // 0: not looked yet, 1: waiting for the characters, 2: done
+    private KeptPoses? _posesToRestore;
+    private DateTime _posesWaitUntil;
+
+    private void SavePosesForReload()
+    {
+        var kept = new KeptPoses { At = DateTime.UtcNow };
+        lock(_rigs.Sync)
+        {
+            foreach(var rig in _rigs.Rigs)
+            {
+                // (Oral's own goals aren't the user's pose: it takes hold again when it starts)
+                var own = _oral.OwnGoals(rig.Address);
+                var k = new KeptRig { Name = rig.Name, Index = rig.ObjectIndex };
+                foreach(var g in rig.Goals)
+                {
+                    if(own.Contains(g.Bone))
+                        continue;
+                    if(Limber.Rig.SavedGoal.From(g, 0, 0) is not { } s)
+                        continue;
+                    s.ParentWho = -1;
+                    k.Goals.Add(s);
+                    k.Parents.Add(g.Space == Limber.Rig.GoalSpace.Attached ? g.ParentActorName ?? "" : "");
+                }
+                if(k.Goals.Count > 0 && k.Name.Length > 0)
+                    kept.Rigs.Add(k);
+            }
+        }
+        if(kept.Rigs.Count > 0)
+            System.IO.File.WriteAllText(KeptPosesPath, Newtonsoft.Json.JsonConvert.SerializeObject(kept, Newtonsoft.Json.Formatting.Indented));
+    }
+
+    private Dalamud.Game.ClientState.Objects.Types.IGameObject? FindByName(string name, int hint)
+    {
+        var o = hint >= 0 && hint < ObjectTable.Length ? ObjectTable[hint] : null;
+        if(o != null && o.Name.TextValue == name)
+            return o;
+        foreach(var c in ObjectTable)
+            if(c is Dalamud.Game.ClientState.Objects.Types.ICharacter && c.Name.TextValue == name)
+                return c;
+        return null;
+    }
+
+    private unsafe void RestorePosesAfterReload()
+    {
+        if(_posesStage == 2)
+            return;
+        if(_posesStage == 0)
+        {
+            _posesStage = 2;
+            if(!System.IO.File.Exists(KeptPosesPath))
+                return;
+            var kept = Newtonsoft.Json.JsonConvert.DeserializeObject<KeptPoses>(System.IO.File.ReadAllText(KeptPosesPath));
+            // (kept as the last one, in case it's wanted again)
+            System.IO.File.Copy(KeptPosesPath, KeptPosesPath + ".last", true);
+            System.IO.File.Delete(KeptPosesPath);
+            if(kept == null || kept.Rigs.Count == 0 || DateTime.UtcNow - kept.At > TimeSpan.FromMinutes(10))
+                return;
+            _posesToRestore = kept;
+            _posesWaitUntil = DateTime.UtcNow + TimeSpan.FromSeconds(30);
+            _posesStage = 1;
+        }
+        var wait = _posesToRestore!;
+        // Everyone back first (added actors are spawned again a moment after the reload), at most half a minute.
+        bool all = wait.Rigs.All(r => FindByName(r.Name, r.Index) is { } o && o.Address != 0
+            && ((FFXIVClientStructs.FFXIV.Client.Game.Object.GameObject*)o.Address)->DrawObject != null
+            && r.Parents.All(p => p.Length == 0 || FindByName(p, -1) != null));
+        if(!all && DateTime.UtcNow < _posesWaitUntil)
+            return;
+        int put = 0;
+        lock(_rigs.Sync)
+        {
+            foreach(var r in wait.Rigs)
+            {
+                if(FindByName(r.Name, r.Index) is not { } who)
+                    continue;
+                var rig = _rigs.GetOrCreateRig(who.Address, who.ObjectIndex, r.Name);
+                for(int i = 0; i < r.Goals.Count; i++)
+                {
+                    string parentName = i < r.Parents.Count ? r.Parents[i] : "";
+                    var g = r.Goals[i].ToGoal(_ =>
+                        parentName.Length > 0 && FindByName(parentName, -1) is { } p ? (p.Address, p.ObjectIndex, parentName) : null);
+                    rig.Remove(g.Bone);
+                    rig.Goals.Add(g);
+                }
+                put++;
+            }
+        }
+        Log.Information($"Limber: the poses of {put} character(s) put back after the reload");
+        _posesToRestore = null;
+        _posesStage = 2;
+    }
+
     private static string KeptActorsPath => System.IO.Path.Combine(PluginInterface.ConfigDirectory.FullName, "actors-on-reload.json");
     private int _restoreStage;                       // 0: not looked yet, 1: waiting to put them back, 2: done
     private KeptActors? _toRestore;
@@ -1076,6 +1186,7 @@ public sealed class Plugin : IDalamudPlugin
             perf.Mark("actor hook check");
             _spawner.Update();
             RestoreActorsAfterReload();
+            try { RestorePosesAfterReload(); } catch(Exception e) { Log.Debug(e, "Limber: poses kept through the reload"); _posesStage = 2; }
             try { _measure.Update(ObjectTable, _config.Ik.Measures); } catch(Exception e) { Log.Debug(e, "Limber: measure"); }
             // (own model copies for added actors that share a model with someone: looked at twice a second)
             if(++_ownModelsTick % 30 == 0)
@@ -2499,6 +2610,7 @@ public sealed class Plugin : IDalamudPlugin
         // (first: with its temporary collection gone the actor's own collection is what's read and kept)
         try { Limber.Rig.OwnModels.DropAll(false); } catch { }
         try { SaveActorsForReload(); } catch { }
+        try { SavePosesForReload(); } catch(Exception e) { Log.Warning(e, "Limber: couldn't keep the poses through the reload"); }
         _spawner.Dispose();
         Framework.Update -= OnFrameworkUpdate;
         _dataset.Stop();

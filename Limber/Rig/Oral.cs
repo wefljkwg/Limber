@@ -321,7 +321,7 @@ public sealed unsafe partial class OralService
                 ShaftInfo = "";
         }
         _running = want || _blend > 0f;
-        if(!_running && _madeGoal)
+        if(!_running && _holding)
             LetGoHead();
         if(!_running)
         {
@@ -381,22 +381,52 @@ public sealed unsafe partial class OralService
         }
     }
 
+    // What Oral took hold of on the giver: goals it added (taken out again when it stops), and the user's own head goal
+    // as it was before Oral steered it (put back exactly when it stops). Nothing else of the pose is touched.
+    private Goal? _headBefore;          // the user's head goal as it was (null: Oral added the head goal itself)
+    private bool _holding;
+
+    /// <summary>The bones Oral holds on this character itself (not the user's pose).</summary>
+    public HashSet<string> OwnGoals(nint address)
+    {
+        var own = new HashSet<string>();
+        if(!_holding || address != _giver)
+            return own;
+        if(_madeGoal)
+            own.Add(Head);
+        if(_madeHips)
+            own.Add(Hips);
+        foreach(var f in _madeFeet)
+            own.Add(f);
+        return own;
+    }
+
     private void HoldHead(nint address, ushort index, string name)
     {
         lock(_rigs.Sync)
         {
             var rig = _rigs.GetOrCreateRig(address, index, name);
             var goal = rig.Find(Head);
+            if(!_holding)
+            {
+                // Taking hold: remember the user's own head goal as it is.
+                _holding = true;
+                _headBefore = goal?.Clone();
+                _madeGoal = goal == null;
+            }
             if(goal == null)
             {
                 goal = rig.GetOrAdd(Head);
                 _madeGoal = true;
+                _headBefore = null;
             }
-            goal.Enabled = true;
-            // (how many joints above the head bend to bring it to the shaft: the neck and the top of the back; the
-            // whole upper back curled her into a hunch)
             if(_madeGoal)
+            {
+                goal.Enabled = true;
+                // (how many joints above the head bend to bring it to the shaft: the neck only by default; the
+                // upper back curled her into a hunch)
                 goal.ChainLength = Math.Clamp(_settings().HeadChain, 1, 4);
+            }
             // The hips: they come part of the way too (Hips pull), unless the Pose page already holds them.
             var hips = rig.Find(Hips);
             if(hips == null && _settings().HipsPull > 0f)
@@ -410,7 +440,7 @@ public sealed unsafe partial class OralService
                 hips.Enabled = true;
                 hips.KeepPosition();
                 hips.LockRotation = true;
-                // The feet stay where they are (the knees bend as the hips rise).
+                // The feet stay where they are (the knees bend as the hips rise), unless the user holds them already.
                 foreach(var foot in Feet)
                     if(rig.Find(foot) == null)
                     {
@@ -420,6 +450,7 @@ public sealed unsafe partial class OralService
                         _madeFeet.Add(foot);
                     }
             }
+            // (the head is steered with its turn too; a user's goal gets its own settings back when Oral stops)
             goal.KeepPosition();
             if(!goal.LockRotation)
             {
@@ -431,28 +462,39 @@ public sealed unsafe partial class OralService
 
     private void LetGoHead()
     {
-        _madeGoal = false;
         lock(_rigs.Sync)
         {
             var rig = _rigs.GetRig(_giver);
-            if(rig == null)
-                return;
-            rig.Remove(Head);
-            if(_madeHips)
-                rig.Remove(Hips);
-            foreach(var foot in _madeFeet)
-                rig.Remove(foot);
-            _madeFeet.Clear();
-            _madeHips = false;
-            _hasAnimHead = false;
-            _steadyDir = null;
-            _steadyRot = null;
-            _headNeed = Vector3.Zero;
-            _headNeedSlow = Vector3.Zero;
-            _hipsNow = Vector3.Zero;
-            if(rig.Goals.Count == 0)
-                _rigs.RemoveRig(_giver);
+            if(rig != null)
+            {
+                if(_madeGoal)
+                    rig.Remove(Head);
+                else if(_headBefore != null && rig.Find(Head) is { } head)
+                {
+                    // The user's head goal exactly as it was.
+                    int at = rig.Goals.IndexOf(head);
+                    if(at >= 0)
+                        rig.Goals[at] = _headBefore;
+                }
+                if(_madeHips)
+                    rig.Remove(Hips);
+                foreach(var foot in _madeFeet)
+                    rig.Remove(foot);
+                if(rig.Goals.Count == 0)
+                    _rigs.RemoveRig(_giver);
+            }
         }
+        _madeGoal = false;
+        _madeHips = false;
+        _madeFeet.Clear();
+        _headBefore = null;
+        _holding = false;
+        _hasAnimHead = false;
+        _steadyDir = null;
+        _steadyRot = null;
+        _headNeed = Vector3.Zero;
+        _headNeedSlow = Vector3.Zero;
+        _hipsNow = Vector3.Zero;
     }
 
     /// <summary>The partner the mouth follows, for posing them first (so a posed shaft is where the head goes).</summary>
@@ -480,6 +522,7 @@ public sealed unsafe partial class OralService
             return 0;
         s.Enabled = false;
         _madeGoal = false; // (the Pose page is letting go of it already)
+        _headBefore = null;
         return 1;
     }
 
