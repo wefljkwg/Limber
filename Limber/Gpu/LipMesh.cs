@@ -1316,7 +1316,7 @@ public static unsafe class LipMesh
                 float scaleRest = MathF.Max(0.5f, wrapNow.Half / 0.016f);
                 float from = wrapNow.Centre.Y + 0.008f * scaleRest, to = wrapNow.Centre.Y + 0.013f * scaleRest;
                 // (and the chin the same way below the lower lip: it moves with the jaw, it isn't drawn to a point)
-                float chinFrom = wrapNow.Centre.Y - 0.009f * scaleRest, chinTo = wrapNow.Centre.Y - 0.016f * scaleRest;
+                float chinFrom = wrapNow.Centre.Y - 0.013f * scaleRest, chinTo = wrapNow.Centre.Y - 0.022f * scaleRest;
                 for(int g = 0; g < points.Length; g++)
                 {
                     float y = points[g].Rest.Y;
@@ -1327,7 +1327,7 @@ public static unsafe class LipMesh
                         float keep = Math.Clamp((to - y) / (to - from), 0f, 1f);
                         local[g] *= keep * keep * (3f - 2f * keep);
                     }
-                    else if(y < chinFrom)
+                    else if(y < chinFrom && points[g].Mask <= 0.05f)
                     {
                         float keep = Math.Clamp((y - chinTo) / (chinFrom - chinTo), 0f, 1f);
                         local[g] *= keep * keep * (3f - 2f * keep);
