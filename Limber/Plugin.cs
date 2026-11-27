@@ -2214,6 +2214,10 @@ public sealed class Plugin : IDalamudPlugin
                 SaveConfig();
                 return System.FormattableString.Invariant($"  added \"Board\" {F(4):0} x {F(5):0} x {F(6):0} cm at {board.X:0.00} {board.Y:0.00} {board.Z:0.00}");
             }
+            case "camunlock":
+                // actor camunlock on|off: the camera's limits unlocked (close-ups)
+                _config.Ik.CameraUnlock = a[1] == "on";
+                return $"  camera unlock {_config.Ik.CameraUnlock}";
             case "gear":
             {
                 // actor gear INDEX SLOT VALUE [SLOT VALUE...]: slots 0 head .. 7 wrists, 8 right ring, 9 left ring; value in hex (id + variant << 16)
