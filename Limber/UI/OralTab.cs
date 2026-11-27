@@ -131,6 +131,8 @@ public sealed class OralTab
                 + "have to hunch over to reach (0%: only the head and neck reach).");
             changed |= Slider("Lean in", "°", () => s.Lean, v => s.Lean = v, -10f, 45f, "%.0f",
                 "With Hips pull: how far she leans in from the hips towards the partner, her back kept straight.");
+            changed |= Slider("Neck in the stroke", "", () => s.NeckStroke * 100f, v => s.NeckStroke = v / 100f, 0f, 100f, "%.0f%%",
+                "How much of each stroke her neck does (her head and nose moving in and out on their own); her body does the rest.");
             changed |= Slider("Nod", "°", () => s.Nod, v => s.Nod = v, 0f, 15f, "%.0f",
                 "How much the head nods with each stroke.");
             changed |= Slider("Head + mouth left / right", "mm", () => s.HeadMouthRight * 1000f, v => s.HeadMouthRight = v / 1000f, -30f, 30f, "%.1f",

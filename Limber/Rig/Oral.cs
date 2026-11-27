@@ -134,6 +134,8 @@ public sealed class OralSettings
     public float LipRoll { get; set; } = 0.6f;
     /// <summary>Path: how far in front of the lips the face reaches (nose, chin): the deepest stroke stops that far from the partner's body (model metres).</summary>
     public float FaceGap { get; set; } = 0.012f;
+    /// <summary>How much of each stroke the neck does (the head and nose moving in and out on their own); the body does the rest.</summary>
+    public float NeckStroke { get; set; } = 0.25f;
     /// <summary>How much of the head's reach the hips make up instead (0..1): they rise and come towards the partner,
     /// so the back and neck don't have to curl as far.</summary>
     public float HipsPull { get; set; } = 1f;
@@ -210,7 +212,9 @@ public sealed unsafe partial class OralService
     private readonly List<string> _madeFeet = [];
     private Vector3 _animHead;                 // the head as animated (model space), before the hips moved; bone update only
     private bool _hasAnimHead;
-    private Vector3 _headNeed, _headNeedSlow, _hipsNow;       // the head's reach (model space), smoothed; the hips' move right now
+    private Vector3 _headNeed, _headNeedSlow, _hipsNow;
+    private float _extraLean;              // radians: more lean where the hips can't reach (smoothed)
+    private float _jawRadius;              // the shaft's thickness the jaw opens for, steady over a few strokes       // the head's reach (model space), smoothed; the hips' move right now
 
     // The stroke generator (framework thread).
     private double _phase;
@@ -545,6 +549,7 @@ public sealed unsafe partial class OralService
         _steadyRot = null;
         _headNeed = Vector3.Zero;
         _headNeedSlow = Vector3.Zero;
+        _extraLean = 0f;
         _hipsNow = Vector3.Zero;
     }
 
@@ -1182,7 +1187,8 @@ public sealed unsafe partial class OralService
         var need = _headNeedSlow;
         // The stroke itself (the head's reach now, less its average): carried by the body along a smooth line,
         // forward and back with a little rise, never the sudden lift of swinging round the knees.
-        var stroke = (_headNeed - _headNeedSlow) * pull;
+        // (a share of it is left to the neck, so the head and nose still go forward and back a little on their own)
+        var stroke = (_headNeed - _headNeedSlow) * pull * (1f - Math.Clamp(_settings().NeckStroke, 0f, 1f));
         stroke.Y = 0.35f * MathF.Max(0f, Vector2.Dot(new Vector2(stroke.X, stroke.Z),
             Vector2.Normalize(new Vector2(_headNeedSlow.X, _headNeedSlow.Z) + new Vector2(1e-6f, 1e-6f))));
         // She leans in from the hips (the back kept straight): that brings the head part of the way already.
@@ -1224,6 +1230,17 @@ public sealed unsafe partial class OralService
             }
             if(move.Y > most)
                 move.Y = most;
+        }
+        // Whatever the hips couldn't reach forward (they stop over the knees) she makes up by leaning in further (the
+        // back straight), not by jutting her neck out. Followed slowly, like the rest of the steady stance.
+        {
+            var flatLeft = new Vector2(need.X - move.X, need.Z - move.Z);
+            float left = Vector2.Dot(flatLeft, new Vector2(towards.X, towards.Z)) * pull;
+            float arm = MathF.Max(0.2f, Vector3.Distance(_animHead, now.Position));
+            float extra = left > 0f ? MathF.Min(MathF.Atan2(left, arm), 25f * MathF.PI / 180f) : 0f;
+            _extraLean += (extra - _extraLean) * 0.05f;
+            if(_extraLean > 1e-4f)
+                lean = Quaternion.Normalize(Quaternion.CreateFromAxisAngle(Vector3.Normalize(Vector3.Cross(Vector3.UnitY, towards)), _extraLean) * lean);
         }
         move += stroke;
         if(!MathUtil.IsFinite(move))
@@ -1619,7 +1636,11 @@ public sealed unsafe partial class OralService
             float gap = Vector3.Distance(u, l);
             bool wrapped = s.LipMesh && Limber.Gpu.LipMesh.HasShapes && Limber.Gpu.LipMesh.Owner == _giver;
             // (the live-mesh mouth opens as tall as its Size and Height sliders say)
-            float tall = wrapped ? radius * Math.Clamp(s.OpenSize, 0.5f, 2f) * Math.Clamp(s.OpenHeight, 0.5f, 2f) : radius;
+            // (the jaw opens for the shaft's thickness over a few strokes, not every slice of it: it doesn't flap with the
+            // stroke; quicker to open further than to close)
+            _jawRadius += (radius - _jawRadius) * (radius > _jawRadius ? 0.2f : 0.02f);
+            float jr = _jawRadius;
+            float tall = wrapped ? jr * Math.Clamp(s.OpenSize, 0.5f, 2f) * Math.Clamp(s.OpenHeight, 0.5f, 2f) : jr;
             float need = (2f * (tall + lipDepth * scale) - gap) * Math.Clamp(s.JawOpen, 0f, 1.5f);
             // With the lips' live mesh the jaw does the opening (the shaft sits under the upper lip, see HeadTarget):
             // down by the shaft's whole thickness, less the little the upper lip lifts.
