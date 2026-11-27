@@ -113,9 +113,6 @@ public sealed class OralTab
                 "How far down they stay at the shallowest.");
             changed |= Slider("Variation", "", () => s.Variation * 100f, v => s.Variation = v / 100f, 0f, 100f, "%.0f%%",
                 "0%: every stroke the same. Higher: each stroke has its own depth and pace, with the odd pause at the deep end.");
-            if(s.Style == OralStyle.Classic)
-                changed |= Slider("Partner moves", "", () => s.PartnerMoves * 100f, v => s.PartnerMoves = v / 100f, 0f, 100f, "%.0f%%",
-                    "How much the partner's shaft moves along: it tilts up as the mouth goes deeper and is tugged by the lips on the way out.");
         }
 
         // ---- How the mouth and the shaft meet
@@ -136,9 +133,6 @@ public sealed class OralTab
                 "With Hips pull: how far she leans in from the hips towards the partner, her back kept straight.");
             changed |= Slider("Nod", "°", () => s.Nod, v => s.Nod = v, 0f, 15f, "%.0f",
                 "How much the head nods with each stroke.");
-            if(s.Style == OralStyle.Classic)
-                changed |= Slider("Follow the bend", "", () => s.FollowBend * 100f, v => s.FollowBend = v / 100f, 0f, 100f, "%.0f%%",
-                    "0%: the head lines up with the shaft as a whole. Higher: it also turns with the shaft's bend where the lips are.");
             changed |= Slider("Head + mouth left / right", "mm", () => s.HeadMouthRight * 1000f, v => s.HeadMouthRight = v / 1000f, -30f, 30f, "%.1f",
                 "Moves the head and its mouth together (the lips keep their place on the face), if the mouth sits to one side of the shaft.");
             changed |= Slider("Head + mouth up / down", "mm", () => s.HeadMouthUp * 1000f, v => s.HeadMouthUp = v / 1000f, -30f, 30f, "%.1f",
@@ -308,7 +302,8 @@ public sealed class OralTab
     // The quick choices for how the two meet (Path settings only; everything else stays as it is).
     private static readonly (string Name, string Tip, float Head, float Turn, float Shaft)[] Meetings =
     [
-        ("Balanced", "The head comes 40% of the way and turns 60%; the shaft bends into the mouth for the rest. The default.", 0.4f, 0.6f, 1f),
+        ("Body leads", "Her body and head come 90% of the way (with Hips pull) and turn 85%; the shaft bends a little for the rest. The default: the shaft stays straight, like the references.", 0.9f, 0.85f, 1f),
+        ("Balanced", "The head comes 40% of the way and turns 60%; the shaft bends into the mouth for the rest.", 0.4f, 0.6f, 1f),
         ("Head leads", "The head does most of the moving; the shaft only bends a little.", 0.8f, 0.9f, 1f),
         ("Shaft leads", "The head barely moves; the shaft bends to the mouth (good when the giver's pose matters most).", 0.15f, 0.35f, 1f),
     ];
@@ -331,27 +326,13 @@ public sealed class OralTab
             }
             Tooltip(m.Tip);
         }
-        ImGui.SameLine();
-        if(ImGui.SmallButton("Classic###oral_meet_classic"))
-        {
-            s.Style = OralStyle.Classic;
-            changed = true;
-        }
-        Tooltip("The older way: the head moves all the way onto the shaft and the shaft barely moves (the neck takes any mismatch).");
 
-        string[] styles = ["Classic: the head does all the work", "Path: the shaft bends into the mouth"];
-        int style = Math.Clamp((int)s.Style, 0, styles.Length - 1);
-        ImGui.SetNextItemWidth(Limber.UI.Fit.Fixed(300f * ImGuiHelpers.GlobalScale));
-        if(ImGui.Combo("Style###oral_style", ref style, styles, styles.Length))
+        // (the older Classic way, where the head did all the work, is gone from the page: Path does everything it did, better)
+        if(s.Style != OralStyle.Path)
         {
-            s.Style = (OralStyle)style;
+            s.Style = OralStyle.Path;
             changed = true;
         }
-        Tooltip("Path: the head only comes part of the way and the partner's shaft bends to meet the mouth, following a path "
-            + "through it (lips, behind the teeth, the back of the mouth, the throat), so the neck isn't bent out of shape. "
-            + "Classic: as before.");
-        if(s.Style != OralStyle.Path)
-            return changed;
 
         changed |= Slider("Head comes", "", () => s.HeadShare * 100f, v => s.HeadShare = v / 100f, 0f, 100f, "%.0f%%",
             "How much of the way the head moves to the shaft. The shaft bends to make up the rest.");

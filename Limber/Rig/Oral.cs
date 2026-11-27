@@ -109,7 +109,7 @@ public sealed class OralSettings
     /// <summary>Path: how much of the way the head moves to the shaft (0..1); the shaft bends the rest.</summary>
     public float HeadShare { get; set; } = 0.9f;
     /// <summary>Path: how much the head turns to face down the shaft (0..1); the shaft bends at the lips for the rest.</summary>
-    public float HeadTurnShare { get; set; } = 0.6f;
+    public float HeadTurnShare { get; set; } = 0.85f;
     /// <summary>Path: how much the shaft bends onto the mouth's path (0..1).</summary>
     public float ShaftFollows { get; set; } = 1f;
     /// <summary>Path: the most the shaft swings or bends at any joint (degrees); past that the head comes the rest of the way.</summary>
