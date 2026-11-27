@@ -112,6 +112,7 @@ public static unsafe class LipMesh
         public float Ease = 20f;                // how quickly (per second) the lips take up a new fit
         public float Margin;                    // model metres the lips sit off the shaft (hides small misfits in motion)
         public float Roll;                      // 0..1: the lips swell and curl outward round the shaft (fuller, rounder)
+        public Vector3[]? SurfaceNormals;       // their normals (model space): the lips collide with them, like Climax's liquid
         public Vector3[]? Surface;              // the shaft's own skin near the mouth (model space): the lips stay outside it             // 0..1: how much the moved skin is relaxed (rounder, no pinches or spikes)
         public float Firmness = 0.7f;           // 0..1: how much the lip moves as a whole (holding its shape)
         public float Forward = 0.003f;          // how far the lips push out round the shaft (model metres)
@@ -1378,16 +1379,51 @@ public static unsafe class LipMesh
             // (only round the shaft's side, not past its tip)
             if(Vector3.Dot(at - frame.Shaft[^1], frame.Shaft[^1] - frame.Shaft[^2]) > 0f)
                 continue;
-            var away = at - c;
-            away -= a * Vector3.Dot(away, a);
-            float dist = away.Length();
-            if(dist >= r || dist < 1e-6f)
-                continue;
+            Vector3 push;
+            if(frame.Surface is { Length: > 0 } surf && frame.SurfaceNormals is { } sn && sn.Length == surf.Length)
+            {
+                // Against the shaft's own skin (its vertices and normals, as Climax's liquid collides): the nearest
+                // skin point; behind its surface (along its normal) means inside: out onto it, plus a hair.
+                int best = -1;
+                float bestD = (0.012f) * (0.012f);
+                for(int i = 0; i < surf.Length; i++)
+                {
+                    float d2 = Vector3.DistanceSquared(at, surf[i]);
+                    if(d2 < bestD && sn[i].LengthSquared() > 0.5f)
+                    {
+                        bestD = d2;
+                        best = i;
+                    }
+                }
+                if(best < 0)
+                    continue;
+                // (the two nearest points' planes averaged would be smoother; the nearest one's is enough at 7 mm apart)
+                float depth = Vector3.Dot(at - surf[best], sn[best]);
+                const float Hair = 0.0004f;
+                if(depth >= Hair)
+                    continue;
+                // (and only when also inside the round tube's outer reach: not a point beside the shaft that's merely
+                // behind a far skin point's plane)
+                var away = at - c;
+                away -= a * Vector3.Dot(away, a);
+                if(away.Length() > r * 1.25f)
+                    continue;
+                push = sn[best] * (Hair - depth);
+            }
+            else
+            {
+                var away = at - c;
+                away -= a * Vector3.Dot(away, a);
+                float dist = away.Length();
+                if(dist >= r || dist < 1e-6f)
+                    continue;
+                push = away / dist * (r - dist);
+            }
             b.M41 = b.M42 = b.M43 = 0f;
             b.M44 = 1f;
             if(!Matrix4x4.Invert(b, out var inv))
                 continue;
-            var add = Vector3.TransformNormal(away / dist * (r - dist), inv);
+            var add = Vector3.TransformNormal(push, inv);
             if(MathUtil.IsFinite(add) && add.LengthSquared() < 0.02f * 0.02f)
                 local[g] += add;
         }

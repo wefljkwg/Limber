@@ -921,14 +921,19 @@ public sealed unsafe partial class OralService
         if(skinNow != null && _partnerSkin.PointsOn(_receiver, IsShaftBone) is { Length: >= 40 } on)
         {
             var fromSkin = new List<Vector3>(on.Length);
+            var normals = new List<Vector3>(on.Length);
             foreach(int i in on)
                 if(i < skinNow.Count && (skinNow.Valid.Length <= i || skinNow.Valid[i]))
+                {
                     fromSkin.Add(sk.WorldToModelPoint(skinNow.Pos[i]));
+                    normals.Add(i < skinNow.Nrm.Length ? skinNow.Nrm[i] : Vector3.Zero);
+                }
             if(fromSkin.Count >= 40 && MeasureSlices(sk, fromSkin.ToArray(), "skin", out shaft))
             {
                 var world = new Vector3[fromSkin.Count];
                 for(int i = 0; i < world.Length; i++)
                     world[i] = sk.ModelToWorldPoint(fromSkin[i]);
+                _shaftSkinNormalWorld = normals.ToArray();
                 _shaftSkinWorld = world;
                 BodyFromTip(skinNow, on, shaft);
                 return true;
@@ -1020,7 +1025,8 @@ public sealed unsafe partial class OralService
         return Vector3.Normalize(l - f);
     }
     private Vector3[]? _lineInHead;        // last frame's shaft line in the head's space (for LipLead)
-    private volatile Vector3[]? _shaftSkinWorld; // the shaft's own skin points (world), for the lips to wrap onto
+    private volatile Vector3[]? _shaftSkinWorld;
+    private volatile Vector3[]? _shaftSkinNormalWorld; // their normals (world), for the lips to collide with // the shaft's own skin points (world), for the lips to wrap onto
     private volatile float _bodyFromTip = -1f; // world metres from the shaft's tip back to the partner's body above it (-1: unknown)
     private int[]? _shaftSet;
     private bool[]? _isShaft;
@@ -2207,17 +2213,28 @@ public sealed unsafe partial class OralService
             }
         }
         // The shaft's own skin round the mouth (giver model space), for the lips to wrap onto (only the measured shaft).
-        Vector3[]? surface = null;
+        Vector3[]? surface = null, surfaceNormals = null;
         if(s.LipSkinWrap && shaft.Measured && _shaftSkinWorld is { } skinWorld)
         {
             var near = new List<Vector3>(skinWorld.Length);
             foreach(var p in skinWorld)
                 near.Add(giver.WorldToModelPoint(p) + shift);
             surface = near.Count > 0 ? near.ToArray() : null;
+            // (the normals the same way: as directions, into the giver's model space)
+            if(surface != null && _shaftSkinNormalWorld is { } nw && nw.Length == skinWorld.Length)
+            {
+                surfaceNormals = new Vector3[nw.Length];
+                for(int i = 0; i < nw.Length; i++)
+                {
+                    var d = giver.WorldToModelPoint(skinWorld[i] + nw[i]) - giver.WorldToModelPoint(skinWorld[i]);
+                    surfaceNormals[i] = d.LengthSquared() > 1e-12f ? Vector3.Normalize(d) : Vector3.Zero;
+                }
+            }
         }
         Limber.Gpu.LipMesh.Hand(new Limber.Gpu.LipMesh.Frame
         {
             Surface = surface,
+            SurfaceNormals = surfaceNormals,
             Skinning = skinning,
             Shaft = line,
             Radius = radii,
