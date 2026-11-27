@@ -1348,17 +1348,48 @@ public static unsafe class LipMesh
                 if(nb.Length == 0 || !wasMoved[g])
                     continue;
                 if(touching[g])
-                    continue;
-                var avg = Vector3.Zero;
-                foreach(int k in nb)
-                    avg += local[k];
-                avg /= nb.Length;
-                if(touching[g])
                     continue; // (the lips on the shaft stay on it: relaxing a ring pulls it in, into the shaft)
+                // Settled back toward the face's own shape (the moved lip skin keeps a share of its move, the more
+                // the smoother): carried whole, the lips stood out round the shaft as a long funnel. Whatever this
+                // leaves inside the shaft is put back on its surface afterwards (Write).
                 float w = 0.6f * amount;
-                next[g] = Vector3.Lerp(local[g], avg, w);
+                next[g] = local[g] * (1f - w);
             }
             Array.Copy(next, local, n);
+        }
+    }
+
+    // The lips (not the inside of the mouth) never left inside the shaft after settling: put back on its surface.
+    private static void KeepOutOfShaft(Point[] points, Vector3[] local, Wrap? wrap, Frame frame)
+    {
+        if(wrap == null || wrap.Open <= 0.05f || frame.Shaft.Length < 2)
+            return;
+        var touching = new bool[points.Length];
+        foreach(int g in wrap.Inner)
+            touching[g] = true;
+        for(int g = 0; g < points.Length; g++)
+        {
+            var p = points[g];
+            if(touching[g] || p.Mask <= 0.05f || p.Inside >= 0.3f || (wrap.Interior.Length > g && wrap.Interior[g]))
+                continue;
+            var at = SkinAt(p, p.Rest + local[g], frame.Skinning, out var b);
+            if(!Closest(frame.Shaft, frame.Radius, at, out var c, out float r, out var a))
+                continue;
+            // (only round the shaft's side, not past its tip)
+            if(Vector3.Dot(at - frame.Shaft[^1], frame.Shaft[^1] - frame.Shaft[^2]) > 0f)
+                continue;
+            var away = at - c;
+            away -= a * Vector3.Dot(away, a);
+            float dist = away.Length();
+            if(dist >= r || dist < 1e-6f)
+                continue;
+            b.M41 = b.M42 = b.M43 = 0f;
+            b.M44 = 1f;
+            if(!Matrix4x4.Invert(b, out var inv))
+                continue;
+            var add = Vector3.TransformNormal(away / dist * (r - dist), inv);
+            if(MathUtil.IsFinite(add) && add.LengthSquared() < 0.02f * 0.02f)
+                local[g] += add;
         }
     }
 
@@ -1395,7 +1426,10 @@ public static unsafe class LipMesh
                 any = true;
             }
             if(any)
+            {
                 Relax(points, local, mesh.Wrap, frame.Smooth);
+                KeepOutOfShaft(points, local, mesh.Wrap, frame);
+            }
             // The nose isn't reshaped: above the upper lip the skin's moves fade out (gone by the nose's base), so the
             // nose keeps its shape and only moves with the head.
             if(any && mesh.Wrap is { } wrapNow)
