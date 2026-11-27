@@ -108,7 +108,8 @@ public static unsafe class LipMesh
         public required float[] Radius;         // its thickness there (model metres)
         public float Seal;                      // 0..1: how far lip points reach to close onto it
         public float Smooth = 0.6f;
-        public float Roll;                      // 0..1: the lips swell and curl outward round the shaft (fuller, rounder)             // 0..1: how much the moved skin is relaxed (rounder, no pinches or spikes)
+        public float Roll;                      // 0..1: the lips swell and curl outward round the shaft (fuller, rounder)
+        public Vector3[]? Surface;              // the shaft's own skin near the mouth (model space): the lips stay outside it             // 0..1: how much the moved skin is relaxed (rounder, no pinches or spikes)
         public float Firmness = 0.7f;           // 0..1: how much the lip moves as a whole (holding its shape)
         public float Forward = 0.003f;          // how far the lips push out round the shaft (model metres)
         public float JawGap;                    // how far the jaw bone already drops the lower lip (model metres)
@@ -822,8 +823,32 @@ public static unsafe class LipMesh
                 var up = Vector3.Cross(outward, side);
                 // On the shaft's surface (a hair inside it with Lip seal: sealed, no gap), at its own depth on the ring.
                 var radial = MathF.Cos(w.Theta[i]) * frame.OpenWidth * side + MathF.Sin(w.Theta[i]) * frame.OpenHeight * up;
-                target[i] = c + radial * r * (1.01f - 0.05f * seal);
+                // On the shaft's surface, never inside it (the seal closes the lips onto it, not into it).
+                target[i] = c + radial * r * 1.0f;
                 radialAt[i] = Vector3.Normalize(radial);
+                // Shrinkwrap onto the shaft's real skin (its own mesh, not a round tube): out to the furthest skin point
+                // in this direction near this depth, plus a hair, so the lip lies on it and never cuts into it.
+                if(frame.Surface is { Length: > 0 } surf)
+                {
+                    var dirOut = radialAt[i];
+                    float most = 0f;
+                    foreach(var q in surf)
+                    {
+                        var v = q - c;
+                        float ax = Vector3.Dot(v, a);
+                        if(MathF.Abs(ax) > 0.004f * scale)
+                            continue;
+                        var across = v - a * ax;
+                        float len = across.Length();
+                        if(len < 1e-5f || Vector3.Dot(across, dirOut) < len * 0.94f) // within ~20° of this direction
+                            continue;
+                        most = MathF.Max(most, Vector3.Dot(across, dirOut));
+                    }
+                    float want = most + 0.0012f * scale;
+                    float now = Vector3.Dot(target[i] - c, dirOut);
+                    if(most > 0f && want > now)
+                        target[i] += dirOut * (want - now);
+                }
                 // (along the ring the way "across the mouth" goes: to the face's right on both lips)
                 tangentAt[i] = (w.Theta[i] >= 0f ? 1f : -1f) * (MathF.Sin(w.Theta[i]) * side - MathF.Cos(w.Theta[i]) * up);
                 axisAt[i] = outward;
@@ -1241,7 +1266,9 @@ public static unsafe class LipMesh
                     continue;
                 var avg = Vector3.Zero;
                 avg /= nb.Length;
-                float w = (touching[g] ? 0.25f : 0.6f) * amount;
+                if(touching[g])
+                    continue; // (the lips on the shaft stay on it: relaxing a ring pulls it in, into the shaft)
+                float w = 0.6f * amount;
                 next[g] = Vector3.Lerp(local[g], avg, w);
             }
             Array.Copy(next, local, n);
@@ -1288,13 +1315,23 @@ public static unsafe class LipMesh
             {
                 float scaleRest = MathF.Max(0.5f, wrapNow.Half / 0.016f);
                 float from = wrapNow.Centre.Y + 0.008f * scaleRest, to = wrapNow.Centre.Y + 0.013f * scaleRest;
+                // (and the chin the same way below the lower lip: it moves with the jaw, it isn't drawn to a point)
+                float chinFrom = wrapNow.Centre.Y - 0.009f * scaleRest, chinTo = wrapNow.Centre.Y - 0.016f * scaleRest;
                 for(int g = 0; g < points.Length; g++)
                 {
                     float y = points[g].Rest.Y;
-                    if(y <= from || local[g].LengthSquared() < 1e-12f)
+                    if(local[g].LengthSquared() < 1e-12f)
                         continue;
-                    float keep = Math.Clamp((to - y) / (to - from), 0f, 1f);
-                    local[g] *= keep * keep * (3f - 2f * keep);
+                    if(y > from)
+                    {
+                        float keep = Math.Clamp((to - y) / (to - from), 0f, 1f);
+                        local[g] *= keep * keep * (3f - 2f * keep);
+                    }
+                    else if(y < chinFrom)
+                    {
+                        float keep = Math.Clamp((y - chinTo) / (chinFrom - chinTo), 0f, 1f);
+                        local[g] *= keep * keep * (3f - 2f * keep);
+                    }
                 }
             }
             for(int g = 0; g < points.Length; g++)

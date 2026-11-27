@@ -918,6 +918,10 @@ public sealed unsafe partial class OralService
                     fromSkin.Add(sk.WorldToModelPoint(skinNow.Pos[i]));
             if(fromSkin.Count >= 40 && MeasureSlices(sk, fromSkin.ToArray(), "skin", out shaft))
             {
+                var world = new Vector3[fromSkin.Count];
+                for(int i = 0; i < world.Length; i++)
+                    world[i] = sk.ModelToWorldPoint(fromSkin[i]);
+                _shaftSkinWorld = world;
                 BodyFromTip(skinNow, on, shaft);
                 return true;
             }
@@ -1007,6 +1011,7 @@ public sealed unsafe partial class OralService
             return null;
         return Vector3.Normalize(l - f);
     }
+    private volatile Vector3[]? _shaftSkinWorld; // the shaft's own skin points (world), for the lips to wrap onto
     private volatile float _bodyFromTip = -1f; // world metres from the shaft's tip back to the partner's body above it (-1: unknown)
     private int[]? _shaftSet;
     private bool[]? _isShaft;
@@ -2153,8 +2158,22 @@ public sealed unsafe partial class OralService
             radii[i] = shaft.Radii != null ? shaft.Radii[i] * unit : fallback * (i == line.Length - 1 ? 0.5f : 1f);
             radii[i] = MathF.Max(0.002f, radii[i] + s.Tightness);
         }
+        // The shaft's own skin round the mouth (giver model space), for the lips to wrap onto (only the measured shaft).
+        Vector3[]? surface = null;
+        if(shaft.Measured && _shaftSkinWorld is { } skinWorld)
+        {
+            var near = new List<Vector3>(skinWorld.Length);
+            foreach(var p in skinWorld)
+            {
+                var m = giver.WorldToModelPoint(p) + shift;
+                if(Vector3.DistanceSquared(m, axisPoint) < 0.05f * 0.05f)
+                    near.Add(m);
+            }
+            surface = near.Count > 0 ? near.ToArray() : null;
+        }
         Limber.Gpu.LipMesh.Hand(new Limber.Gpu.LipMesh.Frame
         {
+            Surface = surface,
             Skinning = skinning,
             Shaft = line,
             Radius = radii,
