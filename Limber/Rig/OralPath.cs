@@ -218,9 +218,11 @@ public sealed unsafe partial class OralService
         var forward = -dir;
         var nowForward = Vector3.Transform(path.LocalForward, held.Rotation);
         var nowUp = Vector3.Transform(path.LocalUp, held.Rotation);
-        var up = nowUp - forward * Vector3.Dot(nowUp, forward);
+        // (the head level, not rolled or twisted: its up is the body's up, square to the way it faces; keeping the
+        // head's own up from when Oral took hold kept whatever tilt the animation had then)
+        var up = Vector3.UnitY - forward * forward.Y;
         if(up.LengthSquared() < 1e-6f)
-            up = Vector3.UnitY - forward * forward.Y;
+            up = nowUp - forward * Vector3.Dot(nowUp, forward);
         var full = Quaternion.Normalize(MathUtil.AlignFrames(nowForward, nowUp, forward, Norm(up)) * held.Rotation);
         float phi = 2f * MathF.Acos(Math.Clamp(MathF.Abs(Quaternion.Dot(held.Rotation, full)), 0f, 1f));
         float turnShare = Math.Clamp(s.HeadTurnShare, 0f, 1f);
