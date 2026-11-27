@@ -2209,7 +2209,8 @@ public sealed unsafe partial class OralService
             // the lips held by the shaft: pulled out with it on the way out, tucked in on the way in
             // (Path: pushed / pulled by the change in depth, and gripping until they slip)
             Drag = _pathActive
-                ? -Math.Clamp(_pushPull + _centreGrip, -0.009f, 0.009f) * blend
+                // (a few mm at most: pulled further, the inside of the mouth came out round the shaft as a sleeve)
+                ? -Math.Clamp(_pushPull + _centreGrip, -0.0035f, 0.0025f) * blend
                 : -Math.Clamp(_depthSpeed * shaft.Length * 0.06f * Math.Clamp(s.LipGrip, 0f, 1f), -0.007f, 0.007f) * blend,
         });
         _lipsHanded = true;
