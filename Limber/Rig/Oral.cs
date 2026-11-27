@@ -1272,8 +1272,9 @@ public sealed unsafe partial class OralService
             Vector2.Normalize(new Vector2(_headNeedSlow.X, _headNeedSlow.Z) + new Vector2(1e-6f, 1e-6f))));
         // She leans in from the hips (the back kept straight): that brings the head part of the way already.
         var flatNeed = new Vector3(need.X, 0f, need.Z);
-        var towards = flatNeed.LengthSquared() > 1e-4f ? Vector3.Normalize(flatNeed) : Vector3.UnitZ;
-        _towards = Vector3.Normalize(Vector3.Lerp(_towards, towards, 0.05f));
+        // (her own forward: the body leans and moves the way she faces, never sideways)
+        var towards = Vector3.UnitZ;
+        _towards = towards;
         var lean = Quaternion.CreateFromAxisAngle(Vector3.Normalize(Vector3.Cross(Vector3.UnitY, towards)),
             Math.Clamp(_settings().Lean, -10f, 45f) * MathF.PI / 180f * Smoother(_blend));
         var leanHead = Vector3.Transform(_animHead - now.Position, lean) + now.Position - _animHead;
