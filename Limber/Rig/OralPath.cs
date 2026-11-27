@@ -592,10 +592,20 @@ public sealed unsafe partial class OralService
             float sign = side >= 0f ? 1f : -1f;
             // (the teeth's edges reach ~7 mm past their bone toward the shaft)
             float lift = Math.Clamp(radius + 0.003f * scale + 0.007f * scale - MathF.Abs(side), 0f, 0.015f * scale);
-            var moved = frame.Position + (up * sign * lift + axis * 0.004f * scale) * amount;
+            // (the lower teeth go back into the mouth rather than down: pushed down, the gums came out through the
+            // skin under the chin; a little smaller too, so they stay behind the lower lip)
+            float back = 0.004f * scale;
+            float shrink = 0.15f * big;
+            if(sign < 0f)
+            {
+                lift = MathF.Min(lift, 0.004f * scale);
+                back = 0.012f * scale;
+                shrink = 0.4f;
+            }
+            var moved = frame.Position + (up * sign * lift + axis * back) * amount;
             // (this bone only: the lower lip can hang from the teeth, and must stay where it is)
             giver.SetPartialPosition(part, b, moved, children: false);
-            giver.SetPartialScale(part, b, giver.GetPartialScale(part, b) * (1f - 0.15f * big * amount), children: false);
+            giver.SetPartialScale(part, b, giver.GetPartialScale(part, b) * (1f - shrink * amount), children: false);
         }
     }
 }
