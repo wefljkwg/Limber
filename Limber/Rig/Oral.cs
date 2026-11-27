@@ -1163,6 +1163,23 @@ public sealed unsafe partial class OralService
         MeasureNote += $"; slices {centres.Count} (from the {from}); radii mm " + string.Join(" ", System.Linq.Enumerable.Select(radii, r => (r * 1000f).ToString("0.0")));
         if(centres.Count < 4)
             return false;
+        // A slice has only a dozen or so points, so one comes out too thin or too fat now and then (8 mm between 14s):
+        // each slice's thickness is the middle of its own and its neighbours' (two each way), so the lips don't sink
+        // in and pop out as they slide past it. (The last two, rounding off to the tip, keep their own.)
+        if(radii.Count >= 5)
+        {
+            var raw = radii.ToArray();
+            var window = new float[5];
+            for(int i = 0; i < raw.Length - 2; i++)
+            {
+                int lo = Math.Max(0, i - 2), hi = Math.Min(raw.Length - 3, i + 2), count = hi - lo + 1;
+                for(int j = 0; j < count; j++)
+                    window[j] = raw[lo + j];
+                Array.Sort(window, 0, count);
+                radii[i] = window[count / 2];
+            }
+            MeasureNote += "; kept " + string.Join(" ", System.Linq.Enumerable.Select(radii, r => (r * 1000f).ToString("0.0")));
+        }
         // The very tip: just past the last slice, rounded off.
         var lastDir = centres[^1] - centres[^2];
         centres.Add(centres[^1] + (lastDir.LengthSquared() > 1e-12f ? Vector3.Normalize(lastDir) : Vector3.UnitY) * radii[^1] * 0.6f);
