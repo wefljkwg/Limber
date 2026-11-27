@@ -2478,6 +2478,10 @@ public sealed class Plugin : IDalamudPlugin
                     return $"  head sent to {_oral.HeadTargetWorld.X:0.000} {_oral.HeadTargetWorld.Y:0.000} {_oral.HeadTargetWorld.Z:0.000}; hips moved {_oral.HipsMoved.X:0.000} {_oral.HipsMoved.Y:0.000} {_oral.HipsMoved.Z:0.000}";
                 return $"  oral {(os.Enabled ? "on" : "off")}: {os.Giver} (#{os.GiverIndex}) on {os.Receiver} (#{os.ReceiverIndex}); {_oral.Status}\n  shaft: {_oral.ShaftInfo} {_oral.GirthInfo}\n  mouth: {_oral.MouthBones}\n  lip mesh: {Limber.Gpu.LipMesh.Status}\n  measure: {_oral.MeasureNote}; body {_oral.BodyGap * 100f:0.0} cm from the tip";
             }
+            case "hair":
+                // actor hair on|off: the Oral giver's hair shown or shrunk away (research pictures of the mouth)
+                Limber.Rig.OralService.HideHairForShots = a.Length > 1 && a[1] == "off";
+                return "  hair " + (Limber.Rig.OralService.HideHairForShots ? "hidden" : "shown");
             case "hud":
                 // actor hud on|off: the game's HUD shown or hidden (for clean pictures)
                 Limber.Rig.CameraRig.SetHud(a[1] != "off");

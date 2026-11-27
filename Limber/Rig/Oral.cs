@@ -1501,6 +1501,30 @@ public sealed unsafe partial class OralService
 
     // ---- Bone update (after posing): jaw open, lips round the shaft, cheeks
 
+    /// <summary>Research: the giver's hair shrunk away (for close pictures of the mouth and cheeks), while Oral runs.</summary>
+    public static volatile bool HideHairForShots;
+
+    // The hair's bones (and with them the hair) shrunk to nothing: the top hair bones of each partial skeleton.
+    private void ShrinkHair(in ActorSkeleton giver)
+    {
+        for(int p = 1; p < giver.PartialCount; p++)
+        {
+            var info = giver.PartialInfo(p, _cache);
+            if(info == null)
+                continue;
+            for(int b = 0; b < info.Count; b++)
+            {
+                string name = info.Names[b];
+                if(!(name.StartsWith("j_kami", StringComparison.Ordinal) || name.StartsWith("j_ex_h", StringComparison.Ordinal)))
+                    continue;
+                int parent = info.ParentOf(b);
+                if(parent >= 0 && (info.Names[parent].StartsWith("j_kami", StringComparison.Ordinal) || info.Names[parent].StartsWith("j_ex_h", StringComparison.Ordinal)))
+                    continue; // (only the top ones; their children go with them)
+                giver.SetPartialScale(p, b, new Vector3(0.001f), children: true);
+            }
+        }
+    }
+
     public void UpdateMouth()
     {
         _lipsHanded = false;
@@ -1829,6 +1853,8 @@ public sealed unsafe partial class OralService
         }
 
         HandLips(giver, shaft, s, blend);
+        if(HideHairForShots)
+            ShrinkHair(giver);
     }
 
     // ---- Bench export: one moment of the scene, for testing the lips offline
