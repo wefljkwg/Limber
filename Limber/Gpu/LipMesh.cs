@@ -768,6 +768,7 @@ public static unsafe class LipMesh
     // Every frame: the touching points onto the shaft (round it, on one flat ring, as far as the shaft is in), the
     // rest by the smooth solve (a few steps from last frame's answer), pushed forward a little; in the rest space
     // (like a blend shape), eased in time.
+    private static float _offMost, _tipMost = -1f;
     [ThreadStatic] private static List<float>? _wrapNearT;
     private static List<float> _wrapNear => _wrapNearT ??= new List<float>();
 
@@ -801,6 +802,8 @@ public static unsafe class LipMesh
             float tipIn = -Vector3.Dot(frame.Shaft[^1] - mouth, axisOut);
             float inside = Math.Clamp(tipIn / 0.008f, 0f, 1f);
             float off = Vector3.Distance(mouth, core);
+            _offMost = MathF.Max(_offMost, off / scale);
+            _tipMost = MathF.Max(_tipMost, -tipIn / scale);
             float near = Math.Clamp(1f - (off - w.Half * scale) / (w.Half * scale), 0f, 1f);
             open = inside * near * Math.Clamp(radius / 0.006f, 0f, 1f);
         }
@@ -1092,8 +1095,9 @@ public static unsafe class LipMesh
         {
             _nextStatus = now + 400;
             Status = _baseStatus + (open > 0.05f
-                ? $" Now: shaft {w.Radius * 200f:0.0} cm thick, opened {open * 100f:0}%."
+                ? $" Now: shaft {w.Radius * 200f:0.0} cm thick, opened {open * 100f:0}%, mouth off the shaft up to {_offMost * 1000f:0.0} mm, tip in {-_tipMost * 1000f:0} mm at least."
                 : " Now: closed (no shaft in the mouth).");
+            _offMost = 0f; _tipMost = -1f;
         }
     }
 
