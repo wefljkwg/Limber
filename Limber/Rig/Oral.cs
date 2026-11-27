@@ -126,6 +126,8 @@ public sealed class OralSettings
     public float GripSlip { get; set; } = 0.006f;
     /// <summary>How many joints above the head bend to bring it to the shaft (1 the neck, 2 and the top of the back, 3 more of the back).</summary>
     public int HeadChain { get; set; } = 1;
+    /// <summary>The strokes held where they are (the mouth stays on, for posing around it).</summary>
+    public bool Paused { get; set; }
     /// <summary>How much of the head's reach the hips make up instead (0..1): they rise and come towards the partner,
     /// so the back and neck don't have to curl as far.</summary>
     public float HipsPull { get; set; } = 1f;
@@ -336,6 +338,8 @@ public sealed unsafe partial class OralService
 
     private void Advance(OralSettings s, float dt)
     {
+        if(s.Paused)
+            dt = 0f;
         float variation = Math.Clamp(s.Variation, 0f, 1f);
         _phase += dt * Math.Clamp(s.Speed, 0.05f, 4f) / MathF.Max(0.4f, _strokePace);
         long stroke = (long)Math.Floor(_phase);

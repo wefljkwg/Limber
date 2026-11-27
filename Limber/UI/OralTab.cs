@@ -78,6 +78,14 @@ public sealed class OralTab
             changed = true;
         }
         Tooltip("Starts / stops (it eases in and out). Letting go of the head on the IK Posing page stops it too.");
+        ImGui.SameLine();
+        bool paused = s.Paused;
+        if(ImGui.Checkbox("Pause###oral_pause", ref paused))
+        {
+            s.Paused = paused;
+            changed = true;
+        }
+        Tooltip("Holds the stroke where it is (the mouth stays on), e.g. to pose the two around it.");
         if(s.Enabled && s.Giver != actor.Name)
         {
             ImGui.SameLine();
