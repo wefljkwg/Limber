@@ -1225,6 +1225,11 @@ public static unsafe class LipMesh
                 next[g] = avg + Vector3.Normalize(d) * MostApart;
         }
         Array.Copy(next, local, n);
+        // (only the skin the wrap moved is relaxed: spreading the move onto points it didn't touch crept out over the
+        // face and flattened the nose)
+        var wasMoved = new bool[n];
+        for(int g = 0; g < n; g++)
+            wasMoved[g] = local[g].LengthSquared() > 1e-12f && points[g].Mask > 0f;
         int passes = 1 + (int)MathF.Round(amount * 5f);
         for(int pass = 0; pass < passes; pass++)
         {
@@ -1232,17 +1237,9 @@ public static unsafe class LipMesh
             {
                 next[g] = local[g];
                 var nb = points[g].Neighbours;
-                if(nb.Length == 0)
+                if(nb.Length == 0 || !wasMoved[g])
                     continue;
                 var avg = Vector3.Zero;
-                bool moved = local[g].LengthSquared() > 1e-12f;
-                foreach(int k in nb)
-                {
-                    avg += local[k];
-                    moved |= local[k].LengthSquared() > 1e-12f;
-                }
-                if(!moved)
-                    continue;
                 avg /= nb.Length;
                 float w = (touching[g] ? 0.25f : 0.6f) * amount;
                 next[g] = Vector3.Lerp(local[g], avg, w);
