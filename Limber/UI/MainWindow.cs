@@ -558,6 +558,14 @@ public sealed class MainWindow : Window
         _limberTab.DrawShowHandles();
         _limberTab.DrawFreezeToggle();
         _limberTab.DrawUndoRedo();
+        // The game's HUD off and on again (for clean screenshots); Limber's own windows stay.
+        bool hudOn = Limber.Rig.CameraRig.HudVisible();
+        Fit.Next(Fit.Check("Hide HUD"));
+        bool hideHud = !hudOn;
+        if (ImGui.Checkbox("Hide HUD###limber_hide_hud", ref hideHud))
+            Limber.Rig.CameraRig.SetHud(!hideHud);
+        if (ImGui.IsItemHovered())
+            ImGui.SetTooltip("Hides the game's HUD (hotbars, chat, nameplates...) for clean pictures. Limber's windows stay.");
         ImGui.PushTextWrapPos(0f);
         if (!Cfg.PluginEnabled)
             ImGui.TextColored(Warn, "Limber is off: nothing is posed, simulated or linked.");

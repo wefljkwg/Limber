@@ -940,6 +940,12 @@ public sealed class Plugin : IDalamudPlugin
         public float Rotation { get; set; }
         public Guid? Collection { get; set; }
         public string CollectionName { get; set; } = "";
+        // (the scene too: the animation it was playing, Move character's offset, and Oral on it)
+        public ushort Anim { get; set; }
+        public bool AnimFrozen { get; set; }
+        public float[]? Move { get; set; }      // move xyz, turn xyz, scale, facing (1/0)
+        public bool OralGiver { get; set; }
+        public bool OralReceiver { get; set; }
     }
     private sealed class KeptActors
     {
@@ -1059,6 +1065,7 @@ public sealed class Plugin : IDalamudPlugin
     }
 
     private static string KeptActorsPath => System.IO.Path.Combine(PluginInterface.ConfigDirectory.FullName, "actors-on-reload.json");
+    private readonly System.Collections.Generic.List<(ushort Index, KeptActor Actor, int Frames)> _sceneLater = new();
     private int _restoreStage;                       // 0: not looked yet, 1: waiting to put them back, 2: done
     private KeptActors? _toRestore;
     private readonly System.Collections.Generic.List<(ushort Index, string Name, Guid Id, int Frames, int Tries)> _collectionLater = new();
@@ -1083,7 +1090,19 @@ public sealed class Plugin : IDalamudPlugin
                         collection = r.Item3.Item1;
                 }
                 catch { }
-            kept.Actors.Add(new KeptActor { Name = o.Name.TextValue, Look = look, X = o.Position.X, Y = o.Position.Y, Z = o.Position.Z, Rotation = o.Rotation, Collection = collection });
+            var ka = new KeptActor { Name = o.Name.TextValue, Look = look, X = o.Position.X, Y = o.Position.Y, Z = o.Position.Z, Rotation = o.Rotation, Collection = collection };
+            ka.Anim = Limber.Rig.Animations.PlayedId(o.Address);
+            ka.AnimFrozen = Limber.Rig.Animations.IsPaused(o.Address);
+            lock(_actors.Sync)
+                if(_actors.Get(o.Address) is { } off && !off.IsIdentity)
+                    ka.Move = [off.Move.X, off.Move.Y, off.Move.Z, off.Turn.X, off.Turn.Y, off.Turn.Z, off.Scale, off.Facing ? 1f : 0f];
+            var os = _config.Ik.Oral;
+            if(os != null && os.Enabled)
+            {
+                ka.OralGiver = os.Giver == ka.Name;
+                ka.OralReceiver = os.Receiver == ka.Name;
+            }
+            kept.Actors.Add(ka);
         }
         if(kept.Actors.Count > 0)
             System.IO.File.WriteAllText(KeptActorsPath, Newtonsoft.Json.JsonConvert.SerializeObject(kept, Newtonsoft.Json.Formatting.Indented));
@@ -1144,10 +1163,51 @@ public sealed class Plugin : IDalamudPlugin
                 var name = ObjectTable[index]?.Name.TextValue ?? a.Name;
                 if(id != null)
                     _collectionLater.Add(((ushort)index, name, id.Value, 30, 0));
+                _sceneLater.Add(((ushort)index, a, 45));
                 Log.Information($"Limber: {name} put back after the reload (#{index})");
             }
             _toRestore = null;
             _restoreStage = 2;
+        }
+        // (the scene once they're drawn: placed exactly, their animation, Move character, Oral)
+        for(int i = _sceneLater.Count - 1; i >= 0; i--)
+        {
+            var (index, a, frames) = _sceneLater[i];
+            if(frames > 0)
+            {
+                _sceneLater[i] = (index, a, frames - 1);
+                continue;
+            }
+            _sceneLater.RemoveAt(i);
+            var o = ObjectTable[index];
+            if(o == null)
+                continue;
+            if(!float.IsNaN(a.X))
+                _spawner.Place(index, new System.Numerics.Vector3(a.X, a.Y, a.Z), a.Rotation);
+            if(a.Anim != 0)
+                Limber.Rig.Animations.PlayFrom(o.Address, index, a.Anim, a.AnimFrozen, 1f);
+            if(a.Move is { Length: >= 8 } m)
+                lock(_actors.Sync)
+                {
+                    var off = _actors.GetOrAdd(o.Address, index);
+                    off.Move = new System.Numerics.Vector3(m[0], m[1], m[2]);
+                    off.Turn = new System.Numerics.Vector3(m[3], m[4], m[5]);
+                    off.Scale = m[6];
+                    off.Facing = m[7] > 0.5f;
+                }
+            var os = _config.Ik.Oral ??= new Limber.Rig.OralSettings();
+            if(a.OralGiver)
+            {
+                os.Giver = o.Name.TextValue;
+                os.GiverIndex = index;
+            }
+            if(a.OralReceiver)
+            {
+                os.Receiver = o.Name.TextValue;
+                os.ReceiverIndex = index;
+            }
+            if(a.OralGiver || a.OralReceiver)
+                os.Enabled = true;
         }
         // (their collections once they're drawn)
         for(int i = _collectionLater.Count - 1; i >= 0; i--)
@@ -2418,6 +2478,10 @@ public sealed class Plugin : IDalamudPlugin
                     return $"  head sent to {_oral.HeadTargetWorld.X:0.000} {_oral.HeadTargetWorld.Y:0.000} {_oral.HeadTargetWorld.Z:0.000}; hips moved {_oral.HipsMoved.X:0.000} {_oral.HipsMoved.Y:0.000} {_oral.HipsMoved.Z:0.000}";
                 return $"  oral {(os.Enabled ? "on" : "off")}: {os.Giver} (#{os.GiverIndex}) on {os.Receiver} (#{os.ReceiverIndex}); {_oral.Status}\n  shaft: {_oral.ShaftInfo} {_oral.GirthInfo}\n  mouth: {_oral.MouthBones}\n  lip mesh: {Limber.Gpu.LipMesh.Status}\n  measure: {_oral.MeasureNote}";
             }
+            case "hud":
+                // actor hud on|off: the game's HUD shown or hidden (for clean pictures)
+                Limber.Rig.CameraRig.SetHud(a[1] != "off");
+                return "  HUD " + (Limber.Rig.CameraRig.HudVisible() ? "shown" : "hidden");
             case "goal":
             {
                 // actor goal INDEX BONE X Y Z: hold this bone of the character there (world), as if dragged on the Pose page

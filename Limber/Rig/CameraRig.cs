@@ -1,4 +1,4 @@
-using System;
+﻿using System;
 using System.Collections.Generic;
 using System.Linq;
 using System.Numerics;
@@ -166,7 +166,7 @@ public static unsafe class CameraRig
         }
     }
 
-    private static unsafe bool HudVisible()
+    public static unsafe bool HudVisible()
     {
         var ui = FFXIVClientStructs.FFXIV.Client.UI.UIModule.Instance();
         if(ui == null)
@@ -175,7 +175,7 @@ public static unsafe class CameraRig
         return atk != null && atk->IsUiVisible;
     }
 
-    private static unsafe void SetHud(bool visible)
+    public static unsafe void SetHud(bool visible)
     {
         try
         {
