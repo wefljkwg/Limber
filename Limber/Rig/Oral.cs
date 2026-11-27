@@ -107,7 +107,7 @@ public sealed class OralSettings
     /// <summary>How the two meet: the shaft bending into the mouth (Path), or the head doing all the work (Classic, as before).</summary>
     public OralStyle Style { get; set; } = OralStyle.Path;
     /// <summary>Path: how much of the way the head moves to the shaft (0..1); the shaft bends the rest.</summary>
-    public float HeadShare { get; set; } = 0.4f;
+    public float HeadShare { get; set; } = 0.9f;
     /// <summary>Path: how much the head turns to face down the shaft (0..1); the shaft bends at the lips for the rest.</summary>
     public float HeadTurnShare { get; set; } = 0.6f;
     /// <summary>Path: how much the shaft bends onto the mouth's path (0..1).</summary>
@@ -125,10 +125,10 @@ public sealed class OralSettings
     /// <summary>Path: how far (metres) a gripping lip stretches with the shaft before it slips.</summary>
     public float GripSlip { get; set; } = 0.006f;
     /// <summary>How many joints above the head bend to bring it to the shaft (1 the neck, 2 and the top of the back, 3 more of the back).</summary>
-    public int HeadChain { get; set; } = 2;
+    public int HeadChain { get; set; } = 1;
     /// <summary>How much of the head's reach the hips make up instead (0..1): they rise and come towards the partner,
     /// so the back and neck don't have to curl as far.</summary>
-    public float HipsPull { get; set; } = 0.4f;
+    public float HipsPull { get; set; } = 1f;
     /// <summary>How far (degrees) she leans in from the hips towards the partner, the back straight, with Hips pull on.</summary>
     public float Lean { get; set; } = 12f;
     /// <summary>Path: what happens to the teeth.</summary>
@@ -445,6 +445,8 @@ public sealed unsafe partial class OralService
             _madeFeet.Clear();
             _madeHips = false;
             _hasAnimHead = false;
+            _steadyDir = null;
+            _steadyRot = null;
             _headNeed = Vector3.Zero;
             _hipsNow = Vector3.Zero;
             if(rig.Goals.Count == 0)
@@ -959,7 +961,8 @@ public sealed unsafe partial class OralService
         var reach = target is { } t && _hasAnimHead ? t.Position - _animHead : Vector3.Zero;
         if(!MathUtil.IsFinite(reach))
             reach = Vector3.Zero;
-        _headNeed = Vector3.Lerp(_headNeed, reach, 0.15f);
+        // (the body carries the stroke: the hips follow the head's reach closely, the neck only takes up what's left)
+        _headNeed = Vector3.Lerp(_headNeed, reach, 0.6f);
         return target;
     }
 

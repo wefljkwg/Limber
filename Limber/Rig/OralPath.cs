@@ -1,4 +1,4 @@
-using System;
+﻿using System;
 using System.Collections.Generic;
 using System.Diagnostics;
 using System.Numerics;
@@ -156,6 +156,19 @@ public sealed unsafe partial class OralService
 
     // ---- Posing stage: where the head goes (only a share of the way)
 
+    private Vector3? _steadyDir;
+    private Quaternion? _steadyRot;
+    private long _steadyTicks;
+
+    // How far to move the steady line / turn towards this frame's (a time constant of about 0.7 s).
+    private float SteadyAlpha()
+    {
+        long now = Stopwatch.GetTimestamp();
+        float dt = _steadyTicks == 0 ? 1f : (float)((now - _steadyTicks) / (double)Stopwatch.Frequency);
+        _steadyTicks = now;
+        return dt > 0.5f ? 1f : 1f - MathF.Exp(-dt / 0.7f);
+    }
+
     private Frame? HeadTargetPath(OralSettings s, Frame held, ActorSkeleton giver, Shaft shaft, float blend)
     {
         float unit = MathF.Max(0.01f, giver.RootScale.Y);
@@ -187,6 +200,12 @@ public sealed unsafe partial class OralService
         if(theta * (1f - share) > most)
             share = 1f - most / theta;
         var dir = Norm(Vector3.Transform(toHead, Quaternion.Slerp(Quaternion.Identity, MathUtil.FromTo(toHead, toShaft), share)));
+        // The line the head travels along changes only slowly (over about a second): through a stroke the head goes
+        // in and out along it instead of bobbing and turning with every stroke.
+        float settle = SteadyAlpha();
+        if(_steadyDir is { } was && MathUtil.IsFinite(was))
+            dir = Norm(Vector3.Lerp(was, dir, settle));
+        _steadyDir = dir;
         var lips = bottom + dir * outside;
 
         // Facing down that line (a share of the way; the shaft bends at the lips for the rest).
@@ -209,6 +228,9 @@ public sealed unsafe partial class OralService
             var side = Norm(Vector3.Cross(Vector3.Transform(path.LocalUp, rotation), Vector3.Transform(path.LocalForward, rotation)));
             rotation = Quaternion.Normalize(Quaternion.CreateFromAxisAngle(side, pitch) * rotation);
         }
+        if(_steadyRot is { } wasRot && MathUtil.IsFinite(wasRot))
+            rotation = Quaternion.Normalize(Quaternion.Slerp(wasRot, rotation, settle));
+        _steadyRot = rotation;
         var position = lips - Vector3.Transform(path.E, rotation);
         if(!MathUtil.IsFinite(position) || !MathUtil.IsFinite(rotation))
             return null;
