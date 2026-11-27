@@ -2416,6 +2416,24 @@ public sealed class Plugin : IDalamudPlugin
                         .Select(p => $"{p.Name} {p.GetValue(os)}"));
                 return $"  oral {(os.Enabled ? "on" : "off")}: {os.Giver} (#{os.GiverIndex}) on {os.Receiver} (#{os.ReceiverIndex}); {_oral.Status}\n  shaft: {_oral.ShaftInfo} {_oral.GirthInfo}\n  mouth: {_oral.MouthBones}";
             }
+            case "goal":
+            {
+                // actor goal INDEX BONE X Y Z: hold this bone of the character there (world), as if dragged on the Pose page
+                var o = ObjectTable[int.Parse(a[1])];
+                if(o == null)
+                    return "  not there";
+                float F(string t) => float.Parse(t, System.Globalization.CultureInfo.InvariantCulture);
+                lock(_rigs.Sync)
+                {
+                    _rigs.Checkpoint();
+                    var rig = _rigs.GetOrCreateRig(o.Address, o.ObjectIndex, o.Name.TextValue);
+                    var g = rig.GetOrAdd(a[2]);
+                    g.Enabled = true;
+                    g.KeepPosition();
+                    g.PendingWorldPosition = new System.Numerics.Vector3(F(a[3]), F(a[4]), F(a[5]));
+                }
+                return "  held";
+            }
             case "fk":
             {
                 // actor fk straight INDEX [PREFIX]: the bones whose names start so (iv_ochinko_b.. by default) held at their
