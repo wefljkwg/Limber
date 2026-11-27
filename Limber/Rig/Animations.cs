@@ -558,7 +558,7 @@ public static unsafe class Animations
     private static readonly string[] ResidentFiles = ["idle", "move_a", "move_b"];
 
     private static nint _swapAddress;
-    private static ushort _zone;
+    private static uint _zone;
 
     private static string SwapResident(nint address, ushort index, ushort own, ushort raceBody)
     {
@@ -702,7 +702,7 @@ public static unsafe class Animations
     {
         // (a new zone: every character back on its own race's animations. Kept on across it, the player left a house
         // still walking and standing like another race, with nothing on the page to say so)
-        ushort zone = Plugin.ClientState.TerritoryType;
+        uint zone = Plugin.ClientState.TerritoryType;
         if(zone != _zone)
         {
             bool had = Paths.Count > 0 || _swapCollection != Guid.Empty;
