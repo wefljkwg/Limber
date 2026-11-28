@@ -2470,6 +2470,18 @@ public sealed class Plugin : IDalamudPlugin
                 }
                 return "  " + Animations.PlayFrom(ao.Address, ao.ObjectIndex, id, a.Length > 3 && a[3] == "frozen", 1f);
             }
+            case "history":
+            {
+                // actor history [N]: the Appearance page's recent looks; with N, an actor with that one's look
+                var hist = _config.Ik.AppearanceHistory ?? new();
+                if(a.Length < 2)
+                    return string.Join("\n", hist.Select((h, i) => $"  {i}: {h.From} on {h.Character} at {h.At:HH:mm}"));
+                int hi = int.Parse(a[1]);
+                if(hi < 0 || hi >= hist.Count || hist[hi].Look == null)
+                    return "  no such entry";
+                int madeH = _spawner.Spawn(me, false, hist[hi].Look!.Copy());
+                return madeH < 0 ? "  " + _spawner.LastError : $"  added #{madeH} with {hist[hi].From}";
+            }
             case "look":
             {
                 // actor look NAME: an actor with that saved look (Appearance > Looks)
