@@ -34,6 +34,16 @@ public sealed class OralSettings
     public float HeadAngle { get; set; } = -25f;
     /// <summary>How much the head nods with the strokes (degrees).</summary>
     public float Nod { get; set; }
+    /// <summary>Share of every stroke held at the deep end (0..0.6), on top of the odd longer pause.</summary>
+    public float DeepHold { get; set; } = 0.3f;
+    /// <summary>Degrees the chin tips up at the deep end (the neck stretched forward).</summary>
+    public float DeepChinUp { get; set; } = 10f;
+    /// <summary>How far the lips are drawn forward round the shaft on the way out (0..1; suction).</summary>
+    public float LipSuck { get; set; } = 0.7f;
+    /// <summary>How far the eyes close at the deep end (0..1).</summary>
+    public float EyesCloseDeep { get; set; } = 0.85f;
+    /// <summary>How far (metres) the mouth's corners come forward along the shaft.</summary>
+    public float CornerForward { get; set; } = 0.0045f;
     /// <summary>How much the head follows the shaft's bend at the lips (0 = only its overall direction).</summary>
     public float FollowBend { get; set; } = 0.2f;
     /// <summary>How closely the lips wrap round the shaft (0..1).</summary>
@@ -118,6 +128,12 @@ public sealed class OralSettings
     public float TipSpeed { get; set; } = 1.5f;
     /// <summary>Path: it may go on past the back of the mouth, down the throat. Off: it stops at the back of the mouth.</summary>
     public bool Throat { get; set; } = true;
+    /// <summary>Path: how much the shaft bends down into the throat once its tip is past the back of the mouth (0..1).</summary>
+    public float ThroatBend { get; set; } = 1f;
+    /// <summary>Path: how much the throat swells round the shaft in it, by the shaft's thickness (0..2).</summary>
+    public float ThroatBulge { get; set; } = 1f;
+    /// <summary>How much further the jaw opens for a thick shaft (0..1).</summary>
+    public float JawForSize { get; set; } = 1f;
     /// <summary>Path: how deep the mouth is (1 = an average mouth, lips to the back of the mouth ~8 cm).</summary>
     public float MouthDepth { get; set; } = 1f;
     /// <summary>Path: how much the lips are pushed in and pulled out by the strokes (0..1).</summary>
@@ -215,6 +231,7 @@ public sealed unsafe partial class OralService
     private volatile float _depth;       // 0..1 along the shaft from the tip (smoothed)
     private volatile float _depthSpeed;  // per second
     private volatile float _nod;         // degrees right now
+    private volatile float _suckNow;     // 0..1: how strongly it's drawing out right now (eased)
     private volatile float _shape;       // where in the stroke: 0 = shallowest, 1 = deepest
     private bool _madeGoal;
     private bool _madeHips;
@@ -375,7 +392,7 @@ public sealed unsafe partial class OralService
         }
         float p = (float)(_phase - stroke);
         // In (a little slower), hold at the deep end, out.
-        float hold = _strokeHold, inPart = 0.52f * (1f - hold);
+        float hold = MathF.Min(0.75f, _strokeHold + Math.Clamp(s.DeepHold, 0f, 0.6f)), inPart = 0.45f * (1f - hold);
         float shape = p < inPart ? Smoother(p / inPart)
             : p < inPart + hold ? 1f
             : 1f - Smoother((p - inPart - hold) / MathF.Max(1e-3f, 1f - inPart - hold));
@@ -385,7 +402,10 @@ public sealed unsafe partial class OralService
         _rawDepth += (target - _rawDepth) * MathF.Min(1f, dt * 18f);
         _depth = _rawDepth;
         _depthSpeed = dt > 1e-4f ? (_rawDepth - before) / dt : 0f;
-        _nod = s.Nod * (shape - 0.5f);
+        _nod = s.Nod * (shape - 0.5f) - Math.Clamp(s.DeepChinUp, -30f, 30f) * shape;
+        // (on the way out: eased, for the lips drawn forward and the cheeks drawn in)
+        float outward = Math.Clamp(-_depthSpeed * 3f, 0f, 1f);
+        _suckNow += (outward - _suckNow) * MathF.Min(1f, dt * (outward > _suckNow ? 10f : 4f));
         _shape = shape;
     }
 
@@ -1025,9 +1045,12 @@ public sealed unsafe partial class OralService
         return Vector3.Normalize(l - f);
     }
     public static string LipBoneNote = "";
+    private long _nextLipCheck;
     public static string JawNote = "";
     private float _jawExtra;               // model metres the jaw opens past the shaft's thickness, for the lower lip
     private Vector3[]? _lineInHead;        // last frame's shaft line in the head's space (for LipLead)
+    private float[]? _radiiMem;            // each slice's thickness, held steady over time
+    private float _radiiLength;
     private volatile Vector3[]? _shaftSkinWorld;
     private volatile Vector3[]? _shaftSkinNormalWorld; // their normals (world), for the lips to collide with // the shaft's own skin points (world), for the lips to wrap onto
     private volatile float _bodyFromTip = -1f; // world metres from the shaft's tip back to the partner's body above it (-1: unknown)
@@ -1194,7 +1217,43 @@ public sealed unsafe partial class OralService
                 Array.Sort(window, 0, count);
                 radii[i] = window[count / 2];
             }
+            // (then three passes of a 1-2-1 average, the tip's two held: a bigger shaft has fewer points per slice, and
+            // the median still left 16 mm next to 23 mm, which the lips rode up and down over)
+            var smooth = radii.ToArray();
+            for(int pass = 0; pass < 3; pass++)
+            {
+                var prev = (float[])smooth.Clone();
+                for(int i = 1; i < smooth.Length - 3; i++)
+                    smooth[i] = (prev[i - 1] + prev[i] * 2f + prev[i + 1]) * 0.25f;
+            }
+            // (and held steady over time: a shaft's thickness doesn't change, but read across the bend down the throat it
+            // came out 14 mm one frame and 17 the next; each slice moves 3% of the way to a new reading)
+            if(_radiiMem == null || _radiiMem.Length != smooth.Length || MathF.Abs(_radiiLength - (end - start)) > 0.01f)
+            {
+                _radiiMem = (float[])smooth.Clone();
+                _radiiLength = end - start;
+            }
+            else
+                for(int i = 0; i < smooth.Length; i++)
+                    _radiiMem[i] += (smooth[i] - _radiiMem[i]) * 0.03f;
+            for(int i = 0; i < smooth.Length; i++)
+                radii[i] = _radiiMem[i];
             MeasureNote += "; kept " + string.Join(" ", System.Linq.Enumerable.Select(radii, r => (r * 1000f).ToString("0.0")));
+        }
+        // The middle line smoothed along its length (four passes of a 1-2-1 average, the ends held): each slice's middle
+        // comes from a dozen points and the line zig-zagged, its direction swinging by up to 40° from one slice to the
+        // next, and the lips wrapped round it stepped at every slice. (Local, not one curve for the whole shaft: when
+        // it bends down the throat the part at the lips stays where it is.)
+        if(centres.Count >= 5)
+        {
+            var tmp = new Vector3[centres.Count];
+            for(int pass = 0; pass < 4; pass++)
+            {
+                for(int i = 0; i < centres.Count; i++)
+                    tmp[i] = i == 0 || i == centres.Count - 1 ? centres[i] : (centres[i - 1] + centres[i] * 2f + centres[i + 1]) * 0.25f;
+                for(int i = 0; i < centres.Count; i++)
+                    centres[i] = tmp[i];
+            }
         }
         // The very tip: just past the last slice, rounded off.
         var lastDir = centres[^1] - centres[^2];
@@ -1687,6 +1746,66 @@ public sealed unsafe partial class OralService
 
     private bool _lipsHanded;
 
+    // The throat swells round the shaft once its tip is past the back of the mouth: the neck widened (front to back
+    // and side to side, not along it) by how thick the shaft down there is against a neck, eased in over the first
+    // few cm. On the neck bone only (the head above keeps its size). Put back when it's out again.
+    // The eyes close at the deep end (upper lids down, lower lids up a little), opening again on the way out.
+    private float _eyesShut;
+    private void CloseEyes(in ActorSkeleton giver, int part, SkeletonInfo info, OralSettings s, float blend, float scale)
+    {
+        float want = Math.Clamp(s.EyesCloseDeep, 0f, 1f) * blend * Smoother((_shape - 0.6f) / 0.35f);
+        _eyesShut += (want - _eyesShut) * (want > _eyesShut ? 0.12f : 0.18f);
+        if(_eyesShut < 0.01f || !TryMouth(giver, out _, out _, out var localUp, out var head, out _))
+            return;
+        var up = Vector3.Normalize(Vector3.Transform(localUp, head.Rotation));
+        for(int b = 0; b < info.Count; b++)
+        {
+            string n = info.Names[b];
+            bool upper = n.StartsWith("j_f_umab", StringComparison.Ordinal) || n.StartsWith("j_f_mabup", StringComparison.Ordinal);
+            bool lower = n.StartsWith("j_f_dmab", StringComparison.Ordinal) || n.StartsWith("j_f_mabdn", StringComparison.Ordinal);
+            if(!upper && !lower)
+                continue;
+            var f = giver.GetPartialFrame(part, b);
+            var move = upper ? -up * (0.0052f * scale * _eyesShut) : up * (0.0016f * scale * _eyesShut);
+            giver.SetPartialPosition(part, b, f.Position + move, children: true);
+        }
+    }
+
+    private (Vector3 Before, Vector3 Written)? _neckSwell;
+    private float _throatSwell;
+    public string ThroatNote = "";
+
+    private void SwellThroat(in ActorSkeleton giver, in Shaft shaft, OralSettings s, float blend, float scale)
+    {
+        int neck = giver.Info.IndexOf("j_kubi");
+        if(neck < 0)
+            return;
+        var now = giver.GetModelScale(neck);
+        // (if nothing rebuilt the pose since last frame it still holds what was written: start from before)
+        var before = _neckSwell is { } was && now == was.Written ? was.Before : now;
+        float want = 0f;
+        if(_pathActive && s.Throat && _back > 1e-3f)
+        {
+            float past = _inside - _back;                       // world metres past the back of the mouth
+            float k = Smoother(past / (0.035f * scale));
+            // (the shaft's thickness over the part that's down there, against a neck ~4.5 cm thick)
+            float girth = past > 0f ? GirthAt(MathF.Max(0f, past * 0.5f), shaft.Length, s) : 0f;
+            want = Math.Clamp(s.ThroatBulge, 0f, 2f) * k * blend * Math.Clamp(girth / (0.045f * scale), 0f, 1f) * 0.4f;
+        }
+        _throatSwell += (want - _throatSwell) * 0.2f;
+        ThroatNote = $"throat swells {_throatSwell * 100f:0}%";
+        if(_throatSwell < 1e-3f)
+        {
+            if(_neckSwell is { } w && now == w.Written)
+                giver.SetModelScale(neck, w.Before, children: false);
+            _neckSwell = null;
+            return;
+        }
+        var written = before * new Vector3(1f + _throatSwell, 1f + 0.1f * _throatSwell, 1f + _throatSwell);
+        giver.SetModelScale(neck, written, children: false);
+        _neckSwell = (before, giver.GetModelScale(neck));
+    }
+
     private void DriveMouth()
     {
         if(!_running || _blend <= 0f)
@@ -1809,9 +1928,11 @@ public sealed unsafe partial class OralService
             // (the live-mesh mouth opens as tall as its Size and Height sliders say)
             // (the jaw opens for the shaft's thickness over a few strokes, not every slice of it: it doesn't flap with the
             // stroke; quicker to open further than to close)
-            _jawRadius += (radius - _jawRadius) * (radius > _jawRadius ? 0.25f : 0.08f);
+            _jawRadius += (radius - _jawRadius) * (radius > _jawRadius ? 0.25f : 0.2f);
             float jr = _jawRadius;
             float tall = wrapped ? jr * Math.Clamp(s.OpenSize, 0.5f, 2f) * Math.Clamp(s.OpenHeight, 0.5f, 2f) : jr;
+            // (a thick shaft opens the jaw further still: up to a fifth more as it goes from ~2.8 to ~5 cm across)
+            tall *= 1f + 0.2f * Math.Clamp(s.JawForSize, 0f, 1f) * Math.Clamp((jr / scale - 0.014f) / 0.011f, 0f, 1f);
             float need = (2f * (tall + lipDepth * scale) - gap) * Math.Clamp(s.JawOpen, 0f, 1.5f);
             // With the lips' live mesh the jaw does the opening (the shaft sits under the upper lip, see HeadTarget):
             // down by the shaft's whole thickness, less the little the upper lip lifts.
@@ -1825,7 +1946,9 @@ public sealed unsafe partial class OralService
                 bool fresh = Environment.TickCount64 - Limber.Gpu.LipMesh.LowerLipPushAt < 500;
                 float push = fresh ? Limber.Gpu.LipMesh.LowerLipPush : 0f;
                 _jawExtra = Math.Clamp(_jawExtra + (push - 0.0015f * scale) * 0.06f, 0f, 0.012f * scale);
-                need += _jawExtra;
+                // (off: the lip mesh carries the chin down with the lower lip instead; the jaw opening further only
+                // made the mesh stretch the lip further)
+                _jawExtra = 0f;
                 JawNote = $"jaw opens {_jawExtra * 1000f / scale:0.0} mm extra for the lower lip (lip stretched down {push * 1000f:0.0} mm)";
             }
             else
@@ -1833,7 +1956,7 @@ public sealed unsafe partial class OralService
             float arm = Vector3.Distance(pivot.Position, l);
             if(need > 0f && arm > 1e-3f)
             {
-                float angle = MathF.Min(MathF.Atan2(need, arm), 40f * MathF.PI / 180f) * blend;
+                float angle = MathF.Min(MathF.Atan2(need, arm), 44f * MathF.PI / 180f) * blend;
                 // Round the head's sideways axis, whichever way takes the lower lip away from the upper one.
                 var side = Norm(Vector3.Cross(l - pivot.Position, u - l));
                 var turn = Quaternion.CreateFromAxisAngle(side, angle);
@@ -2018,6 +2141,8 @@ public sealed unsafe partial class OralService
         }
 
         HandLips(giver, shaft, s, blend);
+        SwellThroat(giver, shaft, s, blend, scale);
+        CloseEyes(giver, part, info, s, blend, scale);
         if(HideHairForShots)
             ShrinkHair(giver);
     }
@@ -2154,7 +2279,7 @@ public sealed unsafe partial class OralService
     private float _jawGap; // how far the jaw bone drops the lower lip this frame (model metres)
     private float _bigness; // 0..1: how big the shaft is for the mouth (eased)
     private float _bigSteady; // the same over a few strokes (for the head's tilt: it doesn't change with every stroke)
-    private const float UpperLipLift = 0.004f; // how far the upper lip lifts round the shaft (model metres)
+    private const float UpperLipLift = -0.004f; // how far the upper lip lifts round the shaft (model metres; below 0: the shaft sits a little under the lips' middle, so the upper lip isn't pushed up to the nose)
     private long _nextLipTry;
     private string _lipTried = ""; // the face model the lips' live mesh last tried to start on
 
@@ -2260,20 +2385,27 @@ public sealed unsafe partial class OralService
             Smooth = Math.Clamp(s.LipSmooth, 0f, 1f),
             Roll = Math.Clamp(s.LipRoll, 0f, 1.5f),
             Ease = Math.Clamp(s.LipEase, 1f, 200f),
+            CornerForward = Math.Clamp(s.CornerForward, -0.005f, 0.01f),
             Margin = Math.Clamp(s.LipMargin, 0f, 0.005f),
             Firmness = Math.Clamp(s.LipFirmness, 0f, 1f),
             Forward = (0.001f + 0.005f * Math.Clamp(s.Pout, 0f, 1.5f)) * blend,
+            Suck = 0.008f * Math.Clamp(s.LipSuck, 0f, 1.5f) * _suckNow * blend,
             OpenWidth = Math.Clamp(s.OpenSize, 0.5f, 2f) * Math.Clamp(s.OpenWidth, 0.5f, 2f),
             OpenHeight = Math.Clamp(s.OpenSize, 0.5f, 2f) * Math.Clamp(s.OpenHeight, 0.5f, 2f),
             JawGap = _jawGap,
             // (Path: fuller the deeper it is in the mouth)
             CheekPuff = 0.009f * _bigness * Math.Clamp(s.Cheeks, 0f, 1.5f) * blend
-                * (_pathActive && _back > 1e-3f ? 0.4f + 0.6f * Smoother(_inside / _back) : 1f),
+                * (_pathActive && _back > 1e-3f ? 0.4f + 0.6f * Smoother(_inside / _back) : 1f) * (1f - _suckNow)
+                // (and hollowed on the way out, sucking)
+                - 0.005f * Math.Clamp(s.Suction, 0f, 1f) * _suckNow * blend,
             // the lips held by the shaft: pulled out with it on the way out, tucked in on the way in
             // (Path: pushed / pulled by the change in depth, and gripping until they slip)
             Drag = _pathActive
                 // (a few mm at most: pulled further, the inside of the mouth came out round the shaft as a sleeve)
-                ? -Math.Clamp(_pushPull + _centreGrip, -0.0035f, 0.0025f) * blend
+                // (pushed in less, and not at all once it's down the throat: there the lips were shoved back into
+                // the mouth and the whole mouth looked pushed in)
+                ? -Math.Clamp(_pushPull + _centreGrip, -0.0025f,
+                    0.0012f * (1f - Smoother((_inside - _back) / MathF.Max(0.01f, 0.03f * MathF.Max(0.5f, giver.RootScale.Y))))) * blend
                 : -Math.Clamp(_depthSpeed * shaft.Length * 0.06f * Math.Clamp(s.LipGrip, 0f, 1f), -0.007f, 0.007f) * blend,
         });
         _lipsHanded = true;
@@ -2363,7 +2495,28 @@ public sealed unsafe partial class OralService
             }
         }
         else
+        {
             _lipTried = "";
+            // A change of looks on the same character (another face, a redraw) leaves the live mesh on a face model
+            // no longer drawn: the lips went back to plain. Checked once a second; started again on the new one.
+            long now = Environment.TickCount64;
+            if(now >= _nextLipCheck)
+            {
+                _nextLipCheck = now + 1000;
+                var drawObject = (nint)((FFXIVClientStructs.FFXIV.Client.Game.Object.GameObject*)_giver)->DrawObject;
+                string face = "";
+                if(drawObject != 0)
+                    foreach(var (_, file) in Limber.Gpu.LiveMesh.ModelFiles(drawObject))
+                        if(Limber.Gpu.LipMesh.IsFace(file))
+                            face = file;
+                if(drawObject != Limber.Gpu.LipMesh.DrawObject || (face.Length > 0 && face != Limber.Gpu.LipMesh.FaceFile))
+                {
+                    Limber.Gpu.LipMesh.Stop();
+                    _nextLipTry = 0;
+                    return;
+                }
+            }
+        }
         Limber.Gpu.LipMesh.Update();
     }
 }

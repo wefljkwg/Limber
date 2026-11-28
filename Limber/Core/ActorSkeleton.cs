@@ -1,4 +1,4 @@
-using System.Collections.Generic;
+﻿using System.Collections.Generic;
 using GameObject = FFXIVClientStructs.FFXIV.Client.Game.Object.GameObject;
 using GameObjectManager = FFXIVClientStructs.FFXIV.Client.Game.Object.GameObjectManager;
 using FFXIVClientStructs.FFXIV.Client.Graphics.Scene;
@@ -201,6 +201,15 @@ public unsafe struct ActorSkeleton
         => *(Vector3*)&Pose->AccessBoneModelSpace(boneIndex, PropagateOrNot.DontPropagate)->Scale;
 
     // Scale a bone (model space); everything below it scales with it.
+    /// <summary>A bone's model-space scale; with <paramref name="children"/> false the bones below keep theirs.</summary>
+    public readonly void SetModelScale(int boneIndex, Vector3 scale, bool children)
+    {
+        if(!MathUtil.IsFinite(scale))
+            return;
+        var t = Pose->AccessBoneModelSpace(boneIndex, children ? PropagateOrNot.Propagate : PropagateOrNot.DontPropagate);
+        *(Vector3*)&t->Scale = scale;
+    }
+
     public readonly void SetModelScale(int boneIndex, Vector3 scale)
     {
         if(!MathUtil.IsFinite(scale))

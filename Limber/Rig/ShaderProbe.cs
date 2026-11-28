@@ -61,6 +61,16 @@ public static class ShaderProbe
                     list[0] = new ShaderLook { Character = me.Name.TextValue, Enabled = true, Part = "All" };
                     return "  look 0 reset (defaults, on, All)";
                 }
+                case "drop":
+                {
+                    // shaders drop N: remove look N
+                    var list = shaders.Looks;
+                    int n = int.Parse(rest);
+                    if (n < 0 || n >= list.Count)
+                        return $"  no look {n}";
+                    list.RemoveAt(n);
+                    return $"  look {n} removed ({list.Count} left)";
+                }
                 case "add":
                 {
                     // A second look for this character for one part: shaders add PART

@@ -50,6 +50,9 @@ public static unsafe class LipMesh
 
     private sealed class Mesh
     {
+        public Vector3[]? Prev1, Prev2; // the last two frames' shape offsets (stutter meter)
+        public Vector3[]? Shown;        // the shape offsets as last drawn (eased toward the fit)
+        public long LastWrite;
         public required MdlRigger.MeshLayout Layout;
         public required Point[] Points;
         public required int[] Triangles; // point indices
@@ -62,6 +65,9 @@ public static unsafe class LipMesh
         public Vector3 Centre;      // the lips' middle (rest space)
         public float Half;          // half the width of where the lips touch
         public float RingZ;         // how far forward the lips' front rims reach (rest space): the flat ring's place
+        public float[]? PushPast;
+        public Vector3[]? PushMem;  // per point: the first pass's push, eased   // per point: the same, for the final push out of the shaft
+        public float[]? WallPast;   // per touching point: how far the shaft's skin stands past the round tube there (smoothed)
         public int[] Inner = [];    // the points on the surfaces where the two lips touch (they go onto the shaft)
         public float[] Theta = [];  // per inner point: its place round the shaft (radians; upper lip over the top)
         public float[] Behind = []; // per inner point: how far behind its own lip's front rim it is
@@ -92,6 +98,7 @@ public static unsafe class LipMesh
         public required List<Mesh> Meshes;
         public required string[] Bones;
         public nint Address;
+        public nint DrawObject;           // the character's draw object it was started on
         public nint Replacement;
         public object? LastFrame;
         public long LastTicks;
@@ -109,6 +116,8 @@ public static unsafe class LipMesh
         public required float[] Radius;         // its thickness there (model metres)
         public float Seal;                      // 0..1: how far lip points reach to close onto it
         public float Smooth = 0.6f;
+        public float CornerForward = 0.003f;    // model metres the mouth's corners come forward along the shaft
+        public float Suck;                      // model metres the lips are drawn forward round the shaft (suction, on the way out)
         public float Ease = 20f;                // how quickly (per second) the lips take up a new fit
         public float Margin;                    // model metres the lips sit off the shaft (hides small misfits in motion)
         public float Roll;                      // 0..1: the lips swell and curl outward round the shaft (fuller, rounder)
@@ -129,6 +138,9 @@ public static unsafe class LipMesh
     /// <summary>The mouth's opening map was made (the lips are shaped by it, not by the lip bones).</summary>
     public static bool HasShapes => _state is { } st && st.Meshes.Exists(m => m.Wrap != null);
     public static nint Owner => _state?.Address ?? 0;
+    /// <summary>The face model file and draw object the live mesh is on (to notice a change of looks).</summary>
+    public static string FaceFile => _state?.Target.File ?? "";
+    public static nint DrawObject => _state?.DrawObject ?? 0;
     /// <summary>The bones the face model's lip points use (for the bone hook to read), or null.</summary>
     public static string[]? Bones => _state?.Bones;
 
@@ -154,6 +166,7 @@ public static unsafe class LipMesh
                 if(state == null)
                     continue;
                 state.Address = address;
+                state.DrawObject = drawObject;
                 if(target.Desc.Usage == 1) // immutable: an identical writable buffer in its place
                 {
                     state.Replacement = LiveMesh.Replace(target, state.Original);
@@ -830,13 +843,20 @@ public static unsafe class LipMesh
         var radialAt = new Vector3[m];
         var tangentAt = new Vector3[m];
         var axisAt = new Vector3[m];
+        var upAt = new Vector3[m];
         float err = 0f;
         if(open > 0f)
             for(int i = 0; i < m; i++)
             {
                 // (tucked a little way into the mouth, behind the outer lip: the lip's outside touches the shaft at the
                 // front and the inside of the lip runs on along the shaft out of sight, never in it)
-                float at = ringAlong + w.Behind[i] * scale - 0.0025f * scale + frame.Drag;
+                // (the face's own stagger between the lips only half kept: the ring round the shaft stays square to it, a
+                // straight O, not slanted with the upper lip ahead of the lower)
+                // (the corners brought forward a little, toward the base: from the side the mouth is more even, not
+                // sunk in at the corners behind the lips' middles)
+                float cornerness = MathF.Pow(MathF.Abs(MathF.Cos(w.Theta[i])), 3f);
+                float at = ringAlong + w.Behind[i] * 0.5f * scale - 0.0012f * scale + frame.Drag + frame.Suck
+                    + frame.CornerForward * cornerness * scale;
                 if(!Closest(frame.Shaft, frame.Radius, core + axisOut * at, out var c, out float r, out var a))
                     continue;
                 var outward = -a;
@@ -851,6 +871,7 @@ public static unsafe class LipMesh
                 float sink = -0.0003f * scale; // (a hair outside the surface)
                 target[i] = c + radial * (r - sink + frame.Margin * scale);
                 radialAt[i] = Vector3.Normalize(radial);
+                upAt[i] = up;
                 // Shrinkwrap onto the shaft's real skin (its own mesh, not a round tube): out to the furthest skin point
                 // in this direction near this depth, plus a hair, so the lip lies on it and never cuts into it.
                 if(frame.Surface is { Length: > 0 } surf)
@@ -858,23 +879,23 @@ public static unsafe class LipMesh
                     // (a high share of the skin points in this direction, not the single furthest: one stray point
                     // must not lift the lip off into a flap; and never more than a few mm past the round tube)
                     var dirOut = radialAt[i];
-                    _wrapNear.Clear();
-                    foreach(var q in surf)
+                    // (as an amount past the round tube, remembered per point: kept when no skin vertex is in reach this
+                    // frame and changed gently, so the lip doesn't jump between the tube and the skin)
+                    if(w.WallPast == null || w.WallPast.Length != m)
                     {
-                        var v = q - c;
-                        float ax = Vector3.Dot(v, a);
-                        if(MathF.Abs(ax) > 0.005f * scale)
-                            continue;
-                        var across = v - a * ax;
-                        float len = across.Length();
-                        if(len < 1e-5f || len > r * 1.8f || Vector3.Dot(across, dirOut) < len * 0.94f) // within ~20° of this direction
-                            continue;
-                        _wrapNear.Add(Vector3.Dot(across, dirOut));
+                        w.WallPast = new float[m];
+                        Array.Fill(w.WallPast, float.NaN);
                     }
-                    if(_wrapNear.Count >= 3)
+                    float soft = SoftWall(surf, c, a, dirOut, r);
+                    float tubeOut = Vector3.Dot(target[i] - c, dirOut);
+                    if(float.IsFinite(soft))
                     {
-                        _wrapNear.Sort();
-                        float most = _wrapNear[(int)((_wrapNear.Count - 1) * 0.85f)];
+                        float past = Math.Clamp(soft - tubeOut, -0.03f * r, 0.12f * r);
+                        w.WallPast[i] = float.IsFinite(w.WallPast[i]) ? w.WallPast[i] + (past - w.WallPast[i]) * 0.12f : past;
+                    }
+                    if(float.IsFinite(w.WallPast[i]))
+                    {
+                        float most = tubeOut + w.WallPast[i];
                         float nowOut = Vector3.Dot(target[i] - c, dirOut);
                         float wantOut = MathF.Min(most - sink, nowOut + r * 0.6f);
                         if(wantOut > nowOut)
@@ -907,7 +928,30 @@ public static unsafe class LipMesh
                 tan = Vector3.Normalize(tan);
                 ax = Vector3.Normalize(ax);
                 var o = points[g].Rest - restAnchor;
-                var goal = anchor + (tan * o.X + rad * (o.Y * w.BandSide[k]) + ax * o.Z) * scale;
+                // (the lip's height off its rim goes out from the shaft at the top and bottom, but stays up and down at
+                // the corners: turned out sideways there, with a thick shaft, the lip above a corner stuck out as a wing)
+                var radOut = rad;
+                var faceUp = Vector3.Lerp(upAt[ia], upAt[ib], t);
+                if(faceUp.LengthSquared() > 1e-10f)
+                {
+                    faceUp = Vector3.Normalize(faceUp) * w.BandSide[k];
+                    float topness = MathF.Abs(Vector3.Dot(rad, faceUp));
+                    var heightDir = Vector3.Lerp(faceUp, rad, topness);
+                    if(heightDir.LengthSquared() > 1e-10f)
+                        rad = Vector3.Normalize(heightDir);
+                }
+                // (the lip curled forward round the shaft as well as out from it: part of its height off the rim goes
+                // along the shaft, so the lips stand round it as a short tube — a round O, like lips sealed on it — not
+                // flat out in the face's plane)
+                // (the lower lip more: hanging out from the shaft as a flange it showed its inside, dark, under the shaft)
+                float curl = (w.BandSide[k] < 0 ? 0.6f : 0.3f) * Math.Clamp(frame.Roll, 0f, 1.5f) * Math.Clamp(points[g].Mask, 0f, 1f);
+                float height = o.Y * w.BandSide[k];
+                // (and pressed toward the shaft near the rim: the lip squeezed on it, a tight ring, rather than standing
+                // off with its inside showing between the rim and the lip's outside)
+                float nearRim = Math.Clamp(o.Length() / 0.006f, 0f, 1f);
+                float hugMin = w.BandSide[k] < 0 ? 0.3f : 0.55f;
+                float hug = hugMin + (1f - hugMin) * nearRim * nearRim * (3f - 2f * nearRim);
+                var goal = anchor + (tan * o.X + rad * (height * (1f - curl) * hug) + ax * (o.Z + MathF.Abs(height) * curl)) * scale;
                 // Lip roll: the lip near the shaft swells out from it and curls outward (towards the base), most at the
                 // rim and fading over the lip's width, so the lip looks full and round instead of pressed flat.
                 if(frame.Roll > 0f)
@@ -915,7 +959,7 @@ public static unsafe class LipMesh
                     float fromRim = o.Length();
                     float near = MathF.Exp(-fromRim / 0.005f);
                     float roll = Math.Clamp(frame.Roll, 0f, 1.5f);
-                    goal += (rad * (0.0022f * roll * near) + ax * (0.003f * roll * near * MathF.Min(1f, fromRim / 0.0015f))) * scale;
+                    goal += (radOut * (0.0022f * roll * near) + ax * (0.003f * roll * near * MathF.Min(1f, fromRim / 0.0015f))) * scale;
                 }
                 var cur = SkinAt(points[g], points[g].Rest, frame.Skinning, out var bm);
                 bm.M41 = bm.M42 = bm.M43 = 0f;
@@ -985,7 +1029,7 @@ public static unsafe class LipMesh
             if(!MathUtil.IsFinite(x[i]))
                 x[i] = Vector3.Zero;
         // Pushed forward with the lips; cheeks filled out.
-        float pout = frame.Forward * 1.6f * open;
+        float pout = (frame.Forward + frame.Suck * 0.8f) * 1.6f * open;
         for(int g = 0; g < n; g++)
         {
             float cheek = frame.CheekPuff * open * w.CheekWeight[g];
@@ -1126,7 +1170,7 @@ public static unsafe class LipMesh
         {
             _nextStatus = now + 400;
             Status = _baseStatus + (open > 0.05f
-                ? $" Now: shaft {w.Radius * 200f:0.0} cm thick, opened {open * 100f:0}%, mouth off the shaft up to {_offMost * 1000f:0.0} mm, tip in {-_tipMost * 1000f:0} mm at least; moved most: {_bigNote}; kept out of the shaft: {LastPushed} points ({LastPushedUpper} upper lip, {LastPushedLower} lower lip); {LastNote}."
+                ? $" Now: shaft {w.Radius * 200f:0.0} cm thick, opened {open * 100f:0}%, mouth off the shaft up to {_offMost * 1000f:0.0} mm, tip in {-_tipMost * 1000f:0} mm at least; moved most: {_bigNote}; kept out of the shaft: {LastPushed} points ({LastPushedUpper} upper lip, {LastPushedLower} lower lip); {GapNote}; {LastNote}; chin brought down {ChinDrop * 1000f:0.0} mm; {Jitter}."
                 : " Now: closed (no shaft in the mouth).");
             _offMost = 0f; _tipMost = -1f; _bigMost = 0f;
         }
@@ -1361,7 +1405,9 @@ public static unsafe class LipMesh
                 // leaves inside the shaft is put back on its surface afterwards (Write).
                 // (only the move forward, along the face: the opening itself, the lower lip down round the shaft, is
                 // kept whole; settled too, the lower lip was pulled back up into the middle of the shaft)
-                float w = 0.6f * amount;
+                // (the lips themselves keep most of their forward move, so they stay full and pouted round the shaft;
+                // settled as much as the skin round them, the upper lip lay flat and slanted into the mouth)
+                float w = 0.6f * amount * (1f - 0.8f * Math.Clamp(points[g].Mask, 0f, 1f));
                 next[g] = new Vector3(local[g].X, local[g].Y, local[g].Z * (1f - w));
             }
             Array.Copy(next, local, n);
@@ -1394,12 +1440,122 @@ public static unsafe class LipMesh
                 next[g] = avg + Vector3.Normalize(d) * MostApart;
         }
         Array.Copy(next, local, local.Length);
-        PushOut(points, local, wrap, frame, touching);
+        PushOut(points, local, wrap, frame, touching, firstPass: false);
     }
 
     private static float wallGuess(float r) => r;
+
+    // Stutter meter: each lip point's shape offset this frame against the straight line through its last two (the
+    // second difference: 0 for a steady glide, a step shows as a spike), over the lip; the worst and the average over
+    // the last half second, for the status line.
+    private static void MeasureJitter(Mesh mesh, Vector3[] local)
+    {
+        int n = local.Length;
+        if(mesh.Prev1 == null || mesh.Prev1.Length != n)
+        {
+            mesh.Prev1 = (Vector3[])local.Clone();
+            mesh.Prev2 = (Vector3[])local.Clone();
+            return;
+        }
+        float worst = 0f, total = 0f;
+        int count = 0;
+        for(int g = 0; g < n; g++)
+        {
+            if(mesh.Points[g].Mask < 0.5f)
+                continue;
+            float j = (local[g] - 2f * mesh.Prev1[g] + mesh.Prev2![g]).Length();
+            if(j > worst && j > _jitWorst && mesh.Wrap is { } wj)
+            {
+                var d = mesh.Points[g].Rest - wj.Centre;
+                bool inner = Array.IndexOf(wj.Inner, g) >= 0, band = Array.IndexOf(wj.Band, g) >= 0;
+                _jitWho = $"{(inner ? "touching" : band ? "lip band" : "free")}, side {mesh.Points[g].Side}, at {d.X * 1000f:0} {d.Y * 1000f:0} {d.Z * 1000f:0} mm, offsets {mesh.Prev2[g].Y * 1000f:0.0} {mesh.Prev1[g].Y * 1000f:0.0} {local[g].Y * 1000f:0.0} (y)";
+            }
+            worst = MathF.Max(worst, j);
+            total += j;
+            count++;
+        }
+        (mesh.Prev2, mesh.Prev1) = (mesh.Prev1, mesh.Prev2!);
+        Array.Copy(local, mesh.Prev1, n);
+        if(count == 0)
+            return;
+        _jitWorst = MathF.Max(_jitWorst, worst);
+        _jitSum += total / count;
+        _jitFrames++;
+        long now = Environment.TickCount64;
+        if(now - _jitSince > 500)
+        {
+            Jitter = $"lip stutter (mm per frame², last 0.5 s): worst {_jitWorst * 1000f:0.00}, average {_jitSum / Math.Max(1, _jitFrames) * 1000f:0.000} over {_jitFrames} frames; worst point: {_jitWho}";
+            _jitWorst = 0f; _jitSum = 0f; _jitFrames = 0; _jitSince = now;
+        }
+    }
+
+    private static float _jitWorst, _jitSum;
+    private static int _jitFrames;
+    private static long _jitSince;
+    public static string Jitter = "";
+    private static string _jitWho = "";
+
+    // How far out the shaft's own skin is from the middle at c, in direction dir (square to the shaft's line a): a
+    // smooth blend of the skin vertices near there, weighted by how near they are along the shaft and round it and
+    // leaning toward the furthest (a soft maximum). Smooth as the lips slide along: a hard window let 7 mm-apart
+    // vertices pop in and out, and the lips stepped. NaN when there's no skin near.
+    private static float SoftWall(Vector3[] surf, Vector3 c, Vector3 a, Vector3 dir, float r)
+    {
+        const float Along = 0.008f;   // m: weight falls off along the shaft (wide: the lips glide over veins, not into each)
+        const float Round = 0.06f;    // 1 - cos: weight falls off round it (~20°)
+        const float Lean = 1f / 0.004f;  // leaning toward the furthest only gently (a sharp soft maximum followed lone outlying vertices)
+        double sum = 0, sumD = 0;
+        float most = float.NegativeInfinity;
+        // (first the furthest, so the soft maximum's exponent stays small)
+        foreach(var q in surf)
+        {
+            var v = q - c;
+            float ax = Vector3.Dot(v, a);
+            if(MathF.Abs(ax) > 3f * Along)
+                continue;
+            var across = v - a * ax;
+            float len = across.Length();
+            if(len < 1e-5f || len > r * 1.45f)
+                continue;
+            float cos = Vector3.Dot(across, dir) / len;
+            if(cos < 1f - 3f * Round)
+                continue;
+            most = MathF.Max(most, len * cos);
+        }
+        if(float.IsNegativeInfinity(most))
+            return float.NaN;
+        foreach(var q in surf)
+        {
+            var v = q - c;
+            float ax = Vector3.Dot(v, a);
+            if(MathF.Abs(ax) > 3f * Along)
+                continue;
+            var across = v - a * ax;
+            float len = across.Length();
+            if(len < 1e-5f || len > r * 1.45f)
+                continue;
+            float cos = Vector3.Dot(across, dir) / len;
+            if(cos < 1f - 3f * Round)
+                continue;
+            float out_ = len * cos;
+            double w = Math.Exp(-(ax / Along) * (ax / Along) - ((1f - cos) / Round) * ((1f - cos) / Round) + (out_ - most) * Lean);
+            sum += w;
+            sumD += w * out_;
+        }
+        return sum > 1e-12 ? (float)(sumD / sum) : float.NaN;
+    }
+    public static volatile float ChinDrop;
     public static int LastPushed, LastPushedLower, LastPushedUpper;
     public static string LastNote = "";
+    public static string GapNote = "";
+    private static int _watch = -1;
+    private static float _watchBefore;
+    private static string _watchWhy = "";
+    public static readonly System.Collections.Concurrent.ConcurrentQueue<string> _watchLog = new();
+    public static string WatchLog => string.Join(" | ", _watchLog);
+    private static readonly System.Collections.Concurrent.ConcurrentQueue<string> _trace = new();
+    public static string Trace => string.Join(" ", _trace) + "\n  fit trace: " + string.Join(" ", _fitTrace);
+    private static readonly System.Collections.Concurrent.ConcurrentQueue<string> _fitTrace = new();
     /// <summary>Model metres the lower lip was pushed down out of the shaft (average over the lip), and when.</summary>
     public static volatile float LowerLipPush;
     public static long LowerLipPushAt;
@@ -1409,11 +1565,15 @@ public static unsafe class LipMesh
     // round the shaft, the skin's own distance from the middle there (its vertices near that spot, as Climax's liquid
     // reads them), and the point out to it if it's nearer the middle than that. Deep inside counts too (a point near
     // the middle is far from any skin vertex, and the nearest-vertex test let it be).
-    private static void PushOut(Point[] points, Vector3[] local, Wrap wrap, Frame frame, bool[] touching)
+    private static void PushOut(Point[] points, Vector3[] local, Wrap wrap, Frame frame, bool[] touching, bool firstPass = true)
     {
         var near = _pushNearT ??= new List<float>();
         var surf = frame.Surface;
         int pushed = 0, lower = 0, upper = 0, skInterior = 0, skTeeth = 0, skTip = 0, skFar = 0;
+        float gapUp = 0f, gapDown = 0f;
+        int nUp = 0, nDown = 0;
+        var pushArr = new Vector3[points.Length];
+        var hitArr = new bool[points.Length];
         float mostLower = 0f, sumLower = 0f;
         const float Hair = 0.0004f;
         for(int g = 0; g < points.Length; g++)
@@ -1423,7 +1583,10 @@ public static unsafe class LipMesh
             // and the lower lip's edge was left inside it)
             bool lowLip = p.Side < 0 && p.Mask > 0.05f;
             if(p.Inside >= 0.3f) { if(lowLip) skTeeth++; continue; }
-            if(wrap.Interior.Length > g && wrap.Interior[g]) { if(lowLip) skInterior++; continue; }
+            // (inside the mouth is left inside the shaft, hidden by it, except at the corners: there the mouth's inside
+            // stretched round a thick shaft comes to the surface beside it, and the shaft showed through as a dark wedge)
+            bool cornerSide = MathF.Abs(p.Rest.X - wrap.Centre.X) > wrap.Half * 0.6f;
+            if(wrap.Interior.Length > g && wrap.Interior[g] && !cornerSide) { if(lowLip) skInterior++; continue; }
             var at = SkinAt(p, p.Rest + local[g], frame.Skinning, out var b);
             if(!Closest(frame.Shaft, frame.Radius, at, out var c, out float r, out var a))
                 continue;
@@ -1436,7 +1599,10 @@ public static unsafe class LipMesh
             var dir = dist > 1e-6f ? away / dist : Vector3.Normalize(Vector3.Cross(a, Vector3.UnitX));
             // (a lip point well inside goes out on its own lip's side: the lower lip down under the shaft, the upper
             // lip up over it; pushed out whichever way it happened to lie, the lower lip was stretched across the shaft)
-            if(p.Side != 0 && dist < wallGuess(r) * 0.7f)
+            // (only toward the middle of the mouth: a corner point sent up or down through the shaft stuck out above or
+            // below the corner as a wing; at the sides they go straight out)
+            float middleness = 1f - Math.Clamp((MathF.Abs(p.Rest.X - wrap.Centre.X) / MathF.Max(1e-4f, wrap.Half) - 0.35f) / 0.4f, 0f, 1f);
+            if(p.Side != 0 && middleness > 0f && dist < wallGuess(r) * 0.7f)
             {
                 var faceUp = Vector3.TransformNormal(Vector3.UnitY, b);
                 var side = faceUp - a * Vector3.Dot(faceUp, a);
@@ -1444,7 +1610,7 @@ public static unsafe class LipMesh
                 {
                     side = Vector3.Normalize(side) * p.Side;
                     // (blended toward it the deeper the point is)
-                    float deep = 1f - dist / (wallGuess(r) * 0.7f);
+                    float deep = (1f - dist / (wallGuess(r) * 0.7f)) * middleness;
                     var blend = Vector3.Normalize(dir * (1f - deep) + side * deep);
                     if(Vector3.Dot(blend, side) > 0f)
                     {
@@ -1453,29 +1619,34 @@ public static unsafe class LipMesh
                     }
                 }
             }
-            float wall = r;
-            if(surf is { Length: > 0 })
+            // (how far the skin stands past the round tube here, remembered per point and changed gently)
+            if(wrap.PushPast == null || wrap.PushPast.Length != points.Length)
             {
-                near.Clear();
-                foreach(var q in surf)
+                wrap.PushPast = new float[points.Length];
+                Array.Fill(wrap.PushPast, float.NaN);
+            }
+            if(surf is { Length: > 0 } && firstPass)
+            {
+                float soft = SoftWall(surf, c, a, dir, r);
+                if(float.IsFinite(soft))
                 {
-                    var v = q - c;
-                    float ax = Vector3.Dot(v, a);
-                    if(MathF.Abs(ax) > 0.005f)
-                        continue;
-                    var across = v - a * ax;
-                    float len = across.Length();
-                    if(len < 1e-5f || len > r * 1.8f || Vector3.Dot(across, dir) < len * 0.94f)
-                        continue;
-                    near.Add(Vector3.Dot(across, dir));
-                }
-                if(near.Count >= 2)
-                {
-                    near.Sort();
-                    wall = near[(int)((near.Count - 1) * 0.85f)];
+                    // (never read as nearer the middle than the round tube, less a hair: where the skin's vertices are
+                    // sparse, at the sides, the blend came out short and the corners of the mouth went into the shaft)
+                    float past = Math.Clamp(soft - r, -0.03f * r, 0.12f * r);
+                    wrap.PushPast[g] = float.IsFinite(wrap.PushPast[g]) ? wrap.PushPast[g] + (past - wrap.PushPast[g]) * 0.12f : past;
                 }
             }
-            if(dist >= wall + Hair)
+            float wall = r + (float.IsFinite(wrap.PushPast[g]) ? wrap.PushPast[g] : 0f);
+            if(firstPass && touching[g] && p.Side != 0)
+            {
+                if(p.Side > 0) { gapUp += dist - wall; nUp++; } else { gapDown += dist - wall; nDown++; }
+            }
+            // (the lips' touching edge is drawn onto the shaft too, not only out of it: on some faces the upper lip's
+            // edge stood ~2 mm off it and the lip floated; within a few mm only, so an open mouth isn't dragged shut)
+            // (top and bottom of the lips only: pulled in at the corners too, the corner was drawn tight to the shaft's
+            // side while the skin round it stayed, and showed as a little pointed dip)
+            bool seal = touching[g] && middleness > 0.5f && dist > wall + Hair && dist < wall + 0.014f * Math.Clamp(frame.Seal, 0f, 1f);
+            if(dist >= wall + Hair && !seal)
                 continue;
             b.M41 = b.M42 = b.M43 = 0f;
             b.M44 = 1f;
@@ -1484,12 +1655,89 @@ public static unsafe class LipMesh
             var add = Vector3.TransformNormal(dir * (wall + Hair - dist), inv);
             if(MathUtil.IsFinite(add) && add.LengthSquared() < 0.025f * 0.025f)
             {
-                local[g] += add;
+                pushArr[g] = add;
+                hitArr[g] = true;
                 pushed++;
                 if(p.Side < 0) { lower++; mostLower = MathF.Max(mostLower, wall + Hair - dist); if(p.Mask > 0.5f) sumLower += wall + Hair - dist; }
                 else if(p.Side > 0) upper++;
             }
         }
+        // The lip itself goes with its touching edge when that's drawn down onto the shaft: each lip point rides on its
+        // own lip's edge (between the two nearest edge points), so the whole upper lip comes down onto the shaft and
+        // doesn't arch over it with a gap under it.
+        if(firstPass && wrap.Band.Length > 0)
+            for(int k = 0; k < wrap.Band.Length; k++)
+            {
+                int g = wrap.Band[k];
+                if(hitArr[g] || g >= points.Length)
+                    continue;
+                var (ia, ib, t) = wrap.BandRim[k];
+                if(ia >= wrap.Inner.Length || ib >= wrap.Inner.Length)
+                    continue;
+                var carry = Vector3.Lerp(pushArr[wrap.Inner[ia]], pushArr[wrap.Inner[ib]], t);
+                if(carry.LengthSquared() > 1e-12f)
+                {
+                    pushArr[g] = carry;
+                    hitArr[g] = true;
+                }
+            }
+        // The push spread onto the skin round what was pushed (a smooth dent, falling off over a few rings of
+        // neighbours), so a big shaft stretches the corners and cheeks out round it instead of pushing single points
+        // out into flaps and wings.
+        if(firstPass)
+        {
+            var spread = new Vector3[points.Length];
+            for(int pass = 0; pass < 4; pass++)
+            {
+                Array.Copy(pushArr, spread, points.Length);
+                for(int g = 0; g < points.Length; g++)
+                {
+                    if(hitArr[g] || points[g].Inside >= 0.3f || (wrap.Interior.Length > g && wrap.Interior[g]))
+                        continue;
+                    var nb = points[g].Neighbours;
+                    if(nb.Length == 0)
+                        continue;
+                    var mean = Vector3.Zero;
+                    foreach(int o in nb)
+                        mean += pushArr[o];
+                    mean *= 0.65f / nb.Length;
+                    if(mean.LengthSquared() > spread[g].LengthSquared())
+                        spread[g] = mean;
+                }
+                (pushArr, spread) = (spread, pushArr);
+            }
+        }
+        // (the first pass's pushes eased per point over a couple of frames: a push switching on and off as a point
+        // hovered at the surface, the seal's pull with it, made the lips flicker)
+        if(firstPass)
+        {
+            if(wrap.PushMem == null || wrap.PushMem.Length != points.Length)
+                wrap.PushMem = new Vector3[points.Length];
+            for(int g = 0; g < points.Length; g++)
+            {
+                var want = MathUtil.IsFinite(pushArr[g]) ? pushArr[g] : Vector3.Zero;
+                // (out of the shaft at once when it's more than a mm; easing only the small comings and goings)
+                float k = (want - wrap.PushMem[g]).LengthSquared() > 0.0015f * 0.0015f && want.LengthSquared() > wrap.PushMem[g].LengthSquared() ? 0.7f : 0.35f;
+                wrap.PushMem[g] += (want - wrap.PushMem[g]) * k;
+                pushArr[g] = wrap.PushMem[g];
+            }
+        }
+        for(int g = 0; g < points.Length; g++)
+            if(pushArr[g] != Vector3.Zero && MathUtil.IsFinite(pushArr[g]))
+                local[g] += pushArr[g];
+        // (one point watched: the lower lip's middle touching point; what each pass does to it)
+        if(_watch < 0 || _watch >= points.Length)
+        {
+            float bx = float.MaxValue;
+            foreach(int g in wrap.Inner)
+                if(points[g].Side < 0 && MathF.Abs(points[g].Rest.X - wrap.Centre.X) < bx)
+                {
+                    bx = MathF.Abs(points[g].Rest.X - wrap.Centre.X);
+                    _watch = g;
+                }
+        }
+        if(firstPass && nUp + nDown > 0)
+            GapNote = $"touching edge off the shaft: upper lip {gapUp / Math.Max(1, nUp) * 1000f:0.0} mm, lower lip {gapDown / Math.Max(1, nDown) * 1000f:0.0} mm";
         LastPushed = pushed;
         // (how far the lower lip itself had to be pushed down, on average: Oral opens the jaw by it)
         int lipCount = 0;
@@ -1567,10 +1815,77 @@ public static unsafe class LipMesh
                         local[g] *= keep * keep * (3f - 2f * keep);
                     }
                 }
+                // The chin comes down with the lower lip, as a whole (like the jaw opening further): the lower lip's own
+                // average move down is carried by the skin below it, all of it under the lip and fading out toward the
+                // jaw's line and its sides. Otherwise the lip, stretched down round the shaft, hung over a chin that
+                // stayed where it was.
+                var lipMove = Vector3.Zero;
+                int lipN = 0;
+                for(int g = 0; g < points.Length; g++)
+                    if(points[g].Side < 0 && points[g].Mask > 0.5f)
+                    {
+                        lipMove += local[g];
+                        lipN++;
+                    }
+                // (at most 14 mm, and four fifths of the lip's own drop: the whole of it, ~20 mm, read as a jutting jaw)
+                float drop = lipN > 0 ? MathF.Max(MathF.Min(0f, lipMove.Y / lipN) * 0.8f, -0.014f * scaleRest) : 0f;
+                ChinDrop = -drop;
+                if(drop < -1e-4f)
+                {
+                    float under = wrapNow.Centre.Y - 0.006f * scaleRest;
+                    float full = wrapNow.Centre.Y - 0.032f * scaleRest, gone = wrapNow.Centre.Y - 0.058f * scaleRest;
+                    float wide = 0.028f * scaleRest, widest = 0.05f * scaleRest;
+                    var touchingNow = new bool[points.Length];
+                    foreach(int g in wrapNow.Inner)
+                        touchingNow[g] = true;
+                    for(int g = 0; g < points.Length; g++)
+                    {
+                        var p = points[g];
+                        if(touchingNow[g] || p.Inside >= 0.3f || p.Side > 0 || p.Rest.Y > under || p.Mask > 0.5f)
+                            continue;
+                        if(wrapNow.Interior.Length > g && wrapNow.Interior[g])
+                            continue;
+                        // (from the lip down to the chin's point all of it, then fading to the jaw line; and across)
+                        float down = p.Rest.Y >= full ? 1f : Math.Clamp((p.Rest.Y - gone) / (full - gone), 0f, 1f);
+                        float across = Math.Clamp((widest - MathF.Abs(p.Rest.X - wrapNow.Centre.X)) / (widest - wide), 0f, 1f);
+                        float carry = down * down * (3f - 2f * down) * across * across * (3f - 2f * across);
+                        if(carry <= 0f)
+                            continue;
+                        // (the lip's own skin just under it keeps whichever goes further down; and the chin swings back as it
+                        // drops, as a jaw opening does round its hinge, instead of sliding straight down and jutting out)
+                        float want = drop * carry;
+                        if(want < local[g].Y)
+                            local[g].Y = want;
+                        float back = drop * carry * 0.5f;
+                        if(p.Mask <= 0.05f && back < local[g].Z)
+                            local[g].Z = back;
+                    }
+                }
             }
             // (after the nose and chin fades: those mustn't pull a point back into the shaft)
             if(any)
                 KeepOutOfShaft(points, local, mesh.Wrap, frame);
+            // The final shape eased over a few hundredths of a second: the fit can step by a few mm from one frame to
+            // the next (a skin vertex coming into reach, the wrap's push switching on), and the lips stuttered with it.
+            if(any)
+            {
+                long tick = Environment.TickCount64;
+                float sdt = mesh.LastWrite > 0 ? Math.Clamp((tick - mesh.LastWrite) / 1000f, 0.001f, 0.1f) : 1f;
+                mesh.LastWrite = tick;
+                float keepNew = 1f - MathF.Exp(-sdt / 0.07f);
+                if(mesh.Shown == null || mesh.Shown.Length != local.Length)
+                    mesh.Shown = (Vector3[])local.Clone();
+                for(int g = 0; g < local.Length; g++)
+                {
+                    var eased = mesh.Shown[g] + (local[g] - mesh.Shown[g]) * keepNew;
+                    // (a big jump, like the shaft first coming in, isn't held back for long)
+                    if((local[g] - mesh.Shown[g]).LengthSquared() > 0.02f * 0.02f)
+                        eased = local[g];
+                    mesh.Shown[g] = eased;
+                    local[g] = eased;
+                }
+                MeasureJitter(mesh, local);
+            }
             for(int g = 0; g < points.Length; g++)
             {
                 if(local[g].LengthSquared() < 1e-12f)

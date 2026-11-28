@@ -76,7 +76,29 @@ public sealed unsafe partial class OralService
         if(LipMeshOn(s))
         {
             float r = GirthAt(fromTip, shaftLength, s) * Math.Clamp(s.OpenSize, 0.5f, 2f) * Math.Clamp(s.OpenHeight, 0.5f, 2f);
-            nudge += up * MathF.Max(0f, r - UpperLipLift) * blend;
+            // The shaft's top just under the upper lip's own bones (the lip's inner edge a few mm below them), whatever
+            // the face and however far the jaw has dropped the lips' middle: measured from the middle, faces with a
+            // fuller or longer mouth had the upper lip pushed up toward the nose.
+            var upperSum = Vector3.Zero;
+            int upperCount = 0;
+            for(int b = 0; b < info.Count; b++)
+            {
+                string nm = info.Names[b];
+                if(nm.StartsWith("j_f_ulip", StringComparison.Ordinal) || nm.StartsWith("j_f_umlip", StringComparison.Ordinal))
+                {
+                    upperSum += head.PointToLocal(giver.GetPartialFrame(part, b).Position);
+                    upperCount++;
+                }
+            }
+            float shift;
+            if(upperCount > 0)
+            {
+                float upperAbove = Vector3.Dot(upperSum / upperCount - mouthLocal, up);
+                shift = r + 0.0075f * size - upperAbove;
+            }
+            else
+                shift = r - UpperLipLift;
+            nudge += up * MathF.Max(0f, shift) * blend;
         }
         var e = mouthLocal - nudge;
         var inward = -forward;
@@ -420,6 +442,8 @@ public sealed unsafe partial class OralService
         var outward = Norm(entry - bottom);
         var inward = Norm(pathWorld[1] - pathWorld[0]);
         var onPath = new Vector3[n + 1];
+        var pathX = new float[n + 1];   // each joint's distance along the path from the lips (-1: still outside)
+        Array.Fill(pathX, -1f);
         int cross = 0;
         while(cross <= n && along[cross] <= reach)
         {
@@ -434,13 +458,26 @@ public sealed unsafe partial class OralService
             float x = a * cos + MathF.Sqrt(MathF.Max(0f, bone * bone - a * a * (1f - cos * cos)));
             x = MathF.Max(0f, x);
             for(int i = cross; i <= n; i++)
-                onPath[i] = PathAt(pathWorld, count, x + along[i] - along[cross]);
+            {
+                pathX[i] = x + along[i] - along[cross];
+                onPath[i] = PathAt(pathWorld, count, pathX[i]);
+            }
         }
 
         // Eased onto the path as the tip comes within ~20 cm of the lips.
         float gap = reach < length ? 0f : Vector3.Distance(world[n], entry);
         float near = 1f - Smoother(gap / (0.2f * MathF.Max(0.5f, unit)));
         float amount = near * blend * Math.Clamp(s.ShaftFollows, 0f, 1f);
+        // Down the throat: once a joint is past the back of the mouth (and a little more, so it doesn't fold at the
+        // lips or teeth), it bends onto the path down the throat, the further past the more, whatever Shaft follows says.
+        var amounts = new float[n + 1];
+        float throatFrom = path.Back * unit + 0.01f * unit, throatRamp = 0.03f * unit;
+        float throatAll = s.Throat ? blend * Math.Clamp(s.ThroatBend, 0f, 1f) : 0f;
+        for(int i = 0; i <= n; i++)
+        {
+            float t = pathX[i] < 0f ? 0f : Smoother((pathX[i] - throatFrom) / throatRamp);
+            amounts[i] = MathF.Max(amount, throatAll * t);
+        }
 
         // How far the bend moves each joint (partner's model space), changing no faster than the tip speed allows.
         float rscale = MathF.Max(0.01f, rsk.RootScale.Y);
@@ -449,7 +486,7 @@ public sealed unsafe partial class OralService
         var last = _bendOffsets != null && _bendOffsets.Length == n + 1 ? _bendOffsets : new Vector3[n + 1];
         for(int i = 0; i <= n; i++)
         {
-            var target = rsk.WorldToModelPoint(Vector3.Lerp(world[i], onPath[i], amount)) - posed[i];
+            var target = rsk.WorldToModelPoint(Vector3.Lerp(world[i], onPath[i], amounts[i])) - posed[i];
             if(!MathUtil.IsFinite(target))
                 target = Vector3.Zero;
             var change = target - last[i];

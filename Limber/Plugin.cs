@@ -523,7 +523,13 @@ public sealed class Plugin : IDalamudPlugin
                     return $"  {(fx.On ? "on" : "off")}{(fx.OnlyInGPose ? ", only in GPose" : "")}; drew: {Limber.Gpu.EffectRenderer.ScreenNote}{(Limber.Gpu.EffectRenderer.ScreenError.Length > 0 ? "; ERROR: " + Limber.Gpu.EffectRenderer.ScreenError : "")}";
                 };
                 Limber.Gpu.ResearchConsole.Minion = args => _followers?.Probe(args) ?? "  no followers";
-                Limber.Gpu.ResearchConsole.Shaders = args => Limber.Rig.ShaderProbe.Run(args, ObjectTable, _shaders);
+                Limber.Gpu.ResearchConsole.Shaders = args =>
+                {
+                    var result = Limber.Rig.ShaderProbe.Run(args, ObjectTable, _shaders);
+                    // (what the test changed or put back is what's saved: a reload must not bring back a test's looks)
+                    SaveConfig();
+                    return result;
+                };
                 Limber.Gpu.ResearchConsole.Clip = args =>
                 {
                     var timeline = _timeline;
@@ -2415,6 +2421,10 @@ public sealed class Plugin : IDalamudPlugin
                 SaveConfig();
                 return System.FormattableString.Invariant($"  added \"Board\" {F(4):0} x {F(5):0} x {F(6):0} cm at {board.X:0.00} {board.Y:0.00} {board.Z:0.00}");
             }
+            case "camthrough":
+                // actor camthrough on|off: the camera goes through bodies and the floor (no collision), for shots from below
+                _config.Ik.CameraNoCollide = a.Length > 1 && a[1] == "on";
+                return $"  camera through things {_config.Ik.CameraNoCollide}";
             case "camunlock":
                 // actor camunlock on|off: the camera's limits unlocked (close-ups)
                 _config.Ik.CameraUnlock = a[1] == "on";
@@ -2506,7 +2516,7 @@ public sealed class Plugin : IDalamudPlugin
                         .Select(p => $"{p.Name} {p.GetValue(os)}"));
                 if(w == "aim")
                     return $"  head sent to {_oral.HeadTargetWorld.X:0.000} {_oral.HeadTargetWorld.Y:0.000} {_oral.HeadTargetWorld.Z:0.000}; hips moved {_oral.HipsMoved.X:0.000} {_oral.HipsMoved.Y:0.000} {_oral.HipsMoved.Z:0.000}; neck fix {_oral.NeckFix.X:0.000} {_oral.NeckFix.Y:0.000} {_oral.NeckFix.Z:0.000}";
-                return $"  oral {(os.Enabled ? "on" : "off")}: {os.Giver} (#{os.GiverIndex}) on {os.Receiver} (#{os.ReceiverIndex}); {_oral.Status}\n  shaft: {_oral.ShaftInfo} {_oral.GirthInfo}\n  mouth: {_oral.MouthBones}\n  lip mesh: {Limber.Gpu.LipMesh.Status}\n  lip bones: {Limber.Rig.OralService.LipBoneNote}; {Limber.Rig.OralService.JawNote}\n  measure: {_oral.MeasureNote}; body {_oral.BodyGap * 100f:0.0} cm from the tip";
+                return $"  oral {(os.Enabled ? "on" : "off")}: {os.Giver} (#{os.GiverIndex}) on {os.Receiver} (#{os.ReceiverIndex}); {_oral.Status}\n  shaft: {_oral.ShaftInfo} {_oral.GirthInfo}\n  mouth: {_oral.MouthBones}\n  lip mesh: {Limber.Gpu.LipMesh.Status}\n  lip bones: {Limber.Rig.OralService.LipBoneNote}; {_oral.ThroatNote}\n  measure: {_oral.MeasureNote}; body {_oral.BodyGap * 100f:0.0} cm from the tip";
             }
             case "hair":
                 // actor hair on|off: the Oral giver's hair shown or shrunk away (research pictures of the mouth)
