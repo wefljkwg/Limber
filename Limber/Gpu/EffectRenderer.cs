@@ -1030,41 +1030,138 @@ float4 PsOutline(float4 pos : SV_Position) : SV_Target0
         return obj;
     }
 
-    private static nint Compile(string entry, string target, string? source = null)
+    // ---- Compiling shaders: cached on disk, warmed up in the background
+    // D3DCompile at the top optimisation level took 20-35 s on the render thread the first frame after every load (the
+    // game froze that long; once it was killed). The compiled code is kept on disk by a hash of its source, entry and
+    // target, and at load a background task compiles anything not cached yet, so the render thread only loads it.
+
+    private static readonly ConcurrentDictionary<string, byte[]> _compiled = new();
+    private static readonly object _compileLock = new();
+    public static string CacheNote = "";
+
+    private static string CacheKey(string source, string entry, string target)
     {
-        var src = Encoding.ASCII.GetBytes(source ?? Hlsl);
-        var name = Encoding.ASCII.GetBytes("LimberEffects\0");
-        var e = Encoding.ASCII.GetBytes(entry + "\0");
-        var t = Encoding.ASCII.GetBytes(target + "\0");
-        nint code = 0, errors = 0;
-        int hr;
-        fixed(byte* ps = src, pn = name, pe = e, pt = t)
-            hr = D3DCompile(ps, (nuint)src.Length, pn, null, null, pe, pt, 1u << 15, 0, &code, &errors);
-        if(hr < 0 || code == 0)
+        var hash = System.Security.Cryptography.SHA1.HashData(Encoding.UTF8.GetBytes(source + "\n" + entry + "\n" + target));
+        return entry + "_" + target + "_" + Convert.ToHexString(hash, 0, 8);
+    }
+
+    private static string CacheDir => System.IO.Path.Combine(Plugin.PluginInterface.GetPluginConfigDirectory(), "shadercache");
+
+    /// <summary>The compiled bytecode (any thread): from memory, from disk, or compiled now (and kept).</summary>
+    private static byte[] CompiledCode(string source, string entry, string target)
+    {
+        string key = CacheKey(source, entry, target);
+        if(_compiled.TryGetValue(key, out var have))
+            return have;
+        string file = System.IO.Path.Combine(CacheDir, key + ".cso");
+        try
         {
-            string message = "";
-            if(errors != 0)
+            if(System.IO.File.Exists(file))
             {
-                var p = ((delegate* unmanaged[Stdcall]<nint, byte*>)V(errors, 3))(errors);
-                var n = ((delegate* unmanaged[Stdcall]<nint, nuint>)V(errors, 4))(errors);
-                message = Encoding.ASCII.GetString(p, (int)Math.Min(n, 2000));
+                var bytes = System.IO.File.ReadAllBytes(file);
+                if(bytes.Length > 0)
+                    return _compiled[key] = bytes;
+            }
+        }
+        catch
+        {
+        }
+        // (one compile at a time: the warm-up and a draw asking for the same one don't both do it)
+        lock(_compileLock)
+        {
+            if(_compiled.TryGetValue(key, out have))
+                return have;
+            var src = Encoding.ASCII.GetBytes(source);
+            var name = Encoding.ASCII.GetBytes("LimberEffects\0");
+            var e = Encoding.ASCII.GetBytes(entry + "\0");
+            var t = Encoding.ASCII.GetBytes(target + "\0");
+            nint code = 0, errors = 0;
+            int hr;
+            fixed(byte* ps = src, pn = name, pe = e, pt = t)
+                hr = D3DCompile(ps, (nuint)src.Length, pn, null, null, pe, pt, 1u << 15, 0, &code, &errors);
+            if(hr < 0 || code == 0)
+            {
+                string message = "";
+                if(errors != 0)
+                {
+                    var p = ((delegate* unmanaged[Stdcall]<nint, byte*>)V(errors, 3))(errors);
+                    var n = ((delegate* unmanaged[Stdcall]<nint, nuint>)V(errors, 4))(errors);
+                    message = Encoding.ASCII.GetString(p, (int)Math.Min(n, 2000));
+                }
+                Release(errors);
+                Release(code);
+                throw new InvalidOperationException($"shader {entry}: {message}");
             }
             Release(errors);
+            var bytesPtr = ((delegate* unmanaged[Stdcall]<nint, byte*>)V(code, 3))(code);
+            var size = ((delegate* unmanaged[Stdcall]<nint, nuint>)V(code, 4))(code);
+            var result = new ReadOnlySpan<byte>(bytesPtr, (int)size).ToArray();
             Release(code);
-            throw new InvalidOperationException($"shader {entry}: {message}");
+            _compiled[key] = result;
+            try
+            {
+                System.IO.Directory.CreateDirectory(CacheDir);
+                System.IO.File.WriteAllBytes(file, result);
+            }
+            catch
+            {
+            }
+            return result;
         }
-        Release(errors);
-        var bytes = ((delegate* unmanaged[Stdcall]<nint, byte*>)V(code, 3))(code);
-        var size = ((delegate* unmanaged[Stdcall]<nint, nuint>)V(code, 4))(code);
+    }
+
+    private static nint Compile(string entry, string target, string? source = null)
+    {
+        var bytes = CompiledCode(source ?? Hlsl, entry, target);
         nint shader = 0;
         var device = Device();
-        int made = target.StartsWith("vs", StringComparison.Ordinal)
-            ? ((delegate* unmanaged[Stdcall]<nint, byte*, nuint, nint, nint*, int>)V(device, 12))(device, bytes, size, 0, &shader)
-            : ((delegate* unmanaged[Stdcall]<nint, byte*, nuint, nint, nint*, int>)V(device, 15))(device, bytes, size, 0, &shader);
-        Release(code);
+        int made;
+        fixed(byte* b = bytes)
+            made = target.StartsWith("vs", StringComparison.Ordinal)
+                ? ((delegate* unmanaged[Stdcall]<nint, byte*, nuint, nint, nint*, int>)V(device, 12))(device, b, (nuint)bytes.Length, 0, &shader)
+                : ((delegate* unmanaged[Stdcall]<nint, byte*, nuint, nint, nint*, int>)V(device, 15))(device, b, (nuint)bytes.Length, 0, &shader);
         if(made < 0 || shader == 0)
             throw new InvalidOperationException($"shader {entry}: couldn't be made ({made:X8})");
         return shader;
+    }
+
+    /// <summary>At load: every effect shader compiled (or found on disk) in the background, so no draw waits for one.</summary>
+    public static void WarmUp()
+    {
+        (string Source, string Entry, string Target)[] all =
+        [
+            (Hlsl, "VsFull", "vs_5_0"), (Hlsl, "PsMask", "ps_5_0"), (Hlsl, "PsXray", "ps_5_0"), (Hlsl, "PsLight", "ps_5_0"),
+            (Hlsl, "PsOutline", "ps_5_0"), (Hlsl, "PsPixel", "ps_5_0"), (Hlsl, "PsMaterial", "ps_5_0"), (Hlsl, "PsSlime", "ps_5_0"),
+            (LqHlsl, "PsLiquid", "ps_5_0"),
+            (RayHlsl, "VsFull", "vs_5_0"), (RayHlsl, "PsGi", "ps_5_0"), (RayHlsl, "PsTemporal", "ps_5_0"), (RayHlsl, "PsDenoise", "ps_5_0"),
+            (RayHlsl, "PsRefl", "ps_5_0"), (RayHlsl, "PsComposite", "ps_5_0"), (RayHlsl, "PsShadow", "ps_5_0"),
+            (ScreenHlsl, "VsFull", "vs_5_0"), (ScreenHlsl, "PsAo", "ps_5_0"), (ScreenHlsl, "PsAoBlur", "ps_5_0"), (ScreenHlsl, "PsPrep", "ps_5_0"),
+            (ScreenHlsl, "PsBloomDown", "ps_5_0"), (ScreenHlsl, "PsBlurH", "ps_5_0"), (ScreenHlsl, "PsBlurV", "ps_5_0"), (ScreenHlsl, "PsFinal", "ps_5_0"),
+            (VolHlsl, "VsBlob", "vs_5_0"), (VolHlsl, "PsBlob", "ps_5_0"), ("#define SURFACE_ONLY 1\n" + VolHlsl, "PsDecal", "ps_5_0"),
+            (VolHlsl, "PsDecal", "ps_5_0"), (VolHlsl, "PsNull", "ps_5_0"),
+        ];
+        Task.Run(() =>
+        {
+            var clock = System.Diagnostics.Stopwatch.StartNew();
+            int fresh = 0, failed = 0;
+            foreach(var (source, entry, target) in all)
+            {
+                try
+                {
+                    string key = CacheKey(source, entry, target);
+                    bool onDisk = System.IO.File.Exists(System.IO.Path.Combine(CacheDir, key + ".cso"));
+                    CompiledCode(source, entry, target);
+                    if(!onDisk)
+                        fresh++;
+                }
+                catch
+                {
+                    failed++;
+                }
+            }
+            CacheNote = $"effect shaders ready: {all.Length - failed} of {all.Length} ({fresh} compiled now, the rest from the cache) in {clock.ElapsedMilliseconds} ms";
+            Plugin.Log.Information("Limber: " + CacheNote);
+        });
     }
 
     private static void Setup()

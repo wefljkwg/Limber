@@ -1,4 +1,4 @@
-using System;
+﻿using System;
 using System.Collections.Generic;
 using System.Linq;
 using System.Reflection;
@@ -92,6 +92,7 @@ public static class Signatures
     ];
 
     private static Task? _check;
+    private static volatile bool _checked;
 
     public static IReadOnlyList<Entry> All => Entries;
     public static bool Done => _check is { IsCompleted: true };
@@ -168,12 +169,15 @@ public static class Signatures
                 e.Matches = -2;
             }
         }
+        _checked = true;
         try
         {
+            // (each one in the log too, so a game patch can be checked from the log alone)
+            string all = Summary() + "\n" + string.Join("\n", Lines());
             if(Entries.Any(e => !e.Found))
-                Plugin.Log.Warning("Limber: " + Summary());
+                Plugin.Log.Warning("Limber: " + all);
             else
-                Plugin.Log.Information("Limber: " + Summary());
+                Plugin.Log.Information("Limber: " + all);
         }
         catch
         {
@@ -183,7 +187,7 @@ public static class Signatures
     /// <summary>One line: how many were found, and which features are affected.</summary>
     public static string Summary()
     {
-        if(!Done)
+        if(!Done && !_checked)
             return $"Game functions: checking {Entries.Count}...";
         int found = Entries.Count(e => e.Found);
         var bad = Entries.Where(e => !e.Found).ToList();

@@ -405,6 +405,7 @@ public sealed class Plugin : IDalamudPlugin
             Signatures.Link("Effects", () => _effects.Status, () => _effects.Ready);
             Signatures.Link("Character effects", () => "", () => _effects.ActorReady);
             Signatures.StartCheck();
+            Limber.Gpu.EffectRenderer.WarmUp();
 
             var pluginDir = PluginInterface.AssemblyLocation.DirectoryName ?? ".";
             _video = new VideoTab(_koi, pluginDir, PluginInterface.ConfigDirectory.FullName);
@@ -1663,17 +1664,24 @@ public sealed class Plugin : IDalamudPlugin
                     Limber.Gpu.GameLiquid.Render(_climax);
                 else if(liquidLook.Drawer == 1)
                     Limber.Gpu.FluidRenderer.Draw(_climax, liquidLook);
+                perf.Mark("climax liquid");
                 Limber.Gpu.SteamRenderer.Draw(_steam, _config.Ik.SteamHideBehind);
+                perf.Mark("steam");
                 Limber.Gpu.EffectRenderer.Draw(Limber.Rig.Shaders.EffectTargets);
+                perf.Mark("shader looks (effects)");
                 Limber.Gpu.EffectRenderer.DrawRay();
                 Limber.Gpu.EffectRenderer.DrawScreen();
+                perf.Mark("ray and screen effects");
                 Limber.Gpu.MonitorRenderer.Draw(_config.Ik.MonitorDelay);
+                perf.Mark("monitors");
                 Limber.Gpu.ResearchConsole.Frame();
+                perf.Mark("research console");
                 Limber.Gpu.CollisionLab.Frame();
                 Limber.Gpu.ViewExperiment.Frame();
                 Limber.Gpu.WorldPass.Frame();
+                perf.Mark("collision lab, view experiment, world pass");
                 Limber.Koi.Props.KoiPropRuntime.Update();
-                perf.Mark("climax liquid");
+                perf.Mark("Koikatsu props");
                 _timeline?.Update(ImGui.GetIO().DeltaTime); // (first: the features below read what it writes)
                 perf.Mark("timeline");
                 _dynamicBones.Refresh();
