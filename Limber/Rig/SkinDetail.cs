@@ -122,7 +122,7 @@ public static class SkinDetailBaker
             string pre = Hash(normReal + Stamp(normReal) + "|" + d.Key() + (FlipGreen ? "|f" : "") + "|" + suffix + "|v7");
             var who = (index, pre);
             // (which models it wears is only known once it's drawn: asked a little later, see Tick)
-            Waiting[who] = new Request(index, pre, normReal, suffix, d.Clone(), Environment.TickCount64 + 400, 0);
+            Waiting.TryAdd(who, new Request(index, pre, normReal, suffix, d.Clone(), Environment.TickCount64 + 400, 0));
             if (Known.TryGetValue(who, out var id))
             {
                 string disk = DiskOf(id), game = GameOf(id);
