@@ -431,7 +431,7 @@ public sealed unsafe class Shaders : IDisposable
             var changed = Apply(data, look);
             if (part == "Skin" && look.Detail is { Active: true } detail && SkinDetailBaker.IsBodySkin(path))
             {
-                changed = SkinDetailBaker.Apply(changed, index, detail, out bool pending);
+                changed = SkinDetailBaker.Apply(changed, path, index, detail, out bool pending);
                 if (pending)
                     return false; // (its map is being made: drawn again when it's ready)
             }

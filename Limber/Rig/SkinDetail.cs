@@ -88,14 +88,22 @@ public static class SkinDetailBaker
 
     /// <summary>Whether this is the body's own skin material (not nails, body hair and the like, which have their own textures).</summary>
     public static bool IsBodySkin(string materialPath)
-        => System.Text.RegularExpressions.Regex.IsMatch(materialPath, @"mt_c\d{4}b\d{4}_[a-z]\.mtrl$", System.Text.RegularExpressions.RegexOptions.IgnoreCase);
+        => Suffix(materialPath) is { Length: > 0 } s
+           && !System.Text.RegularExpressions.Regex.IsMatch(s, "pube|finger|toe|nail|hair|pierc|tattoo|fur", System.Text.RegularExpressions.RegexOptions.IgnoreCase);
+
+    // What follows the body's number in a skin material's name ("a", "bibo", "gen3"...): which of the body's skins it is.
+    private static string Suffix(string materialPath)
+    {
+        var m = System.Text.RegularExpressions.Regex.Match(materialPath, @"mt_c\d{4}b\d{4}_([a-z0-9]+)\.mtrl$", System.Text.RegularExpressions.RegexOptions.IgnoreCase);
+        return m.Success ? m.Groups[1].Value.ToLowerInvariant() : "";
+    }
 
     /// <summary>
     /// The skin material with its bump map swapped for one with the detail in it (the game's thread). While that map is
     /// still being made <paramref name="pending"/> is true and the material comes back as it was: the character is drawn
     /// again when it's ready.
     /// </summary>
-    public static byte[] Apply(byte[] mtrl, ushort index, SkinDetail d, out bool pending)
+    public static byte[] Apply(byte[] mtrl, string materialPath, ushort index, SkinDetail d, out bool pending)
     {
         pending = false;
         try
@@ -123,7 +131,7 @@ public static class SkinDetailBaker
             {
             }
             models.Sort(StringComparer.Ordinal);
-            string id = Hash(normReal + Stamp(normReal) + "|" + string.Join("|", models.Select(m => Plain(m) + Stamp(m))) + "|" + d.Key() + (FlipGreen ? "|f" : "") + "|v3");
+            string id = Hash(normReal + Stamp(normReal) + "|" + string.Join("|", models.Select(m => Plain(m) + Stamp(m))) + "|" + d.Key() + (FlipGreen ? "|f" : "") + "|" + Suffix(materialPath) + "|v4");
             string dir = Path.Combine(pi.GetPluginConfigDirectory(), "shaders");
             Directory.CreateDirectory(dir);
             string disk = Path.Combine(dir, $"detail_{id}.tex"), game = $"chara/limber/shaders/detail_{id}.tex";
@@ -144,7 +152,7 @@ public static class SkinDetailBaker
                 {
                     try
                     {
-                        string note = Bake(normReal, models, settings, disk);
+                        string note = Bake(normReal, models, settings, disk, Suffix(materialPath));
                         Status = "Skin detail: " + note;
                     }
                     catch (Exception e)
@@ -326,7 +334,7 @@ public static class SkinDetailBaker
 
     // ---- Making the map (a worker thread)
 
-    private static string Bake(string normReal, List<string> models, SkinDetail d, string disk)
+    private static string Bake(string normReal, List<string> models, SkinDetail d, string disk, string suffix)
     {
         Lumina.Data.Files.TexFile? tex = Path.IsPathRooted(normReal)
             ? Plugin.DataManager.GameData.GetFileFromDisk<Lumina.Data.Files.TexFile>(normReal)
@@ -381,6 +389,8 @@ public static class SkinDetailBaker
         const float Eps = 0.0015f;
         foreach (var (s, _) in meshes)
         {
+            if (Suffix(s.Material) != suffix)
+                continue; // (another of the body's skins: its own texture)
             var tris = s.Triangles;
             Parallel.For(0, tris.Length / 3, ti =>
             {
