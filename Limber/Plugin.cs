@@ -150,7 +150,6 @@ public sealed class Plugin : IDalamudPlugin
             (_config.Ik.EngineLayer ??= new()).Enabled = false;
             _skinEffects = new Limber.Rig.SkinEffectsService(ObjectTable, () => _config.Ik.SkinEffects ??= new(), () => _config.PluginEnabled && _config.Ik.SkinEffectsHook);
             _shaders = new Limber.Rig.Shaders(ObjectTable, () => _config.Ik.ShaderLooks ??= new());
-            Limber.Rig.SkinDetailBaker.KoikatsuFolder = () => _config.Ik.KoikatsuFolder ?? "";
             _steam = new Limber.Rig.SteamService(ObjectTable, () => _config.Ik.SkinEffects ??= new());
             _engineLayer = new Limber.Rig.EngineLayerService(() => _config.Ik.EngineLayer ??= new());
             Limber.Rig.WorldCollision.Settings = () => _config.Ik.WorldCollision ??= new();
@@ -1609,6 +1608,7 @@ public sealed class Plugin : IDalamudPlugin
     {
         if(_disposed)
             return;
+        Limber.Rig.SkinDetailBaker.Upload();
         lock(_drawLock)
         {
             if(_disposed)

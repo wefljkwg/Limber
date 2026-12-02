@@ -245,6 +245,7 @@ public sealed unsafe class Shaders : IDisposable
             if (name.Length == 0)
                 continue;
             bool mine = byName.ContainsKey(name);
+            SkinDetailBaker.Live(name, obj.ObjectIndex, mine ? byName[name].FirstOrDefault(l => l.Detail is { Active: true })?.Detail : null);
             if (effectsByName.TryGetValue(name, out var fx))
                 effects.Add(new EffectTarget(obj.Address, obj.ObjectIndex, fx));
             string key = mine ? string.Join(";", byName[name].Select(l => l.Key())) : "";

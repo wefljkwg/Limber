@@ -1,4 +1,4 @@
-using System;
+﻿using System;
 using System.Collections.Generic;
 using System.Linq;
 using System.Numerics;
@@ -241,73 +241,103 @@ public sealed class ShadersTab
         return changed;
     }
 
-    // Sliders being dragged (the detail is made again, and the character drawn again, only when one is let go).
-    private static readonly Dictionary<string, float> DetailEdit = new();
-
-    // Skin detail: creases, folds and muscle lines in the body's own bump map, lit by the game's own skin shader.
+    // Skin detail: muscle and fold definition from other bump maps made for the same body, blended into the skin live.
     private bool DrawSkinDetail(ShaderLook look)
     {
         if(!look.Part.Equals("Skin", StringComparison.OrdinalIgnoreCase) && !look.Part.Equals("All", StringComparison.OrdinalIgnoreCase))
             return false;
         bool changed = false;
         var d = look.Detail ??= new SkinDetail();
+        d.Layers ??= new();
         bool on = d.On;
-        if(ImGui.Checkbox("Skin detail (creases, folds and muscle lines in the skin itself)###sh_detail_on", ref on))
+        if(ImGui.Checkbox("Skin detail (muscle and fold definition, from bump maps made for this body)###sh_detail_on", ref on))
         {
             d.On = on;
             changed = true;
         }
-        Tooltip("Puts creases, folds and muscle lines into this character's own copy of its body's bump map, so the game's own skin shader lights them "
-            + "(real shadows, from the scene's light), as Koikatsu's body detail does. On the body only (not the face). The character is drawn again when it changes.");
+        Tooltip("Blends other bump maps made for the same body (the \"buff\", \"extra tummy\" and similar versions most body mods ship) into this character's own copy "
+            + "of its skin, as much or as little of each as you like, by body region. The game's own skin shader lights it. The character is drawn again once, "
+            + "when this is turned on; the sliders then change the skin as you drag. On the body only (not the face).");
         if(!d.On)
             return changed;
         using var indent = ImRaii.PushIndent();
-        if(ImGui.RadioButton("Worked out from the body###sh_detail_src0", d.Source == 0)) { d.Source = 0; changed = true; }
-        Tooltip("Limber works out where each crease and line goes from the body's own shape, on any body mod.");
-        ImGui.SameLine();
-        if(ImGui.RadioButton("From Koikatsu's detail map###sh_detail_src1", d.Source == 1)) { d.Source = 1; changed = true; }
-        Tooltip("Koikatsu's own body detail map, carried over onto this body.");
-        int who = System.Runtime.CompilerServices.RuntimeHelpers.GetHashCode(look);
-        bool Slide(string label, float value, Action<float> set, float max, string tip)
+        string who = look.Character ?? "";
+        var maps = SkinDetailBaker.MapsFor(who);
+        // (the first time: the body mod's own other maps offered, off, ready to turn up)
+        if(!d.Suggested && SkinDetailBaker.Known(who))
         {
-            string key = who + label;
-            float v = DetailEdit.TryGetValue(key, out var editing) ? editing : value;
-            ImGui.SetNextItemWidth(Fit.Label(160f * ImGuiHelpers.GlobalScale));
-            if(ImGui.SliderFloat($"{label}###sh_detail_{label}", ref v, 0f, max, "%.2f"))
-                DetailEdit[key] = v;
-            bool done = ImGui.IsItemDeactivatedAfterEdit();
-            if(done)
+            d.Suggested = true;
+            foreach(var m in maps)
+                if(!d.Layers.Any(l => l.File.Equals(m, StringComparison.OrdinalIgnoreCase)))
+                    d.Layers.Add(new SkinDetailLayer { File = m, Strength = 0f });
+            changed = true;
+        }
+        float width = Fit.Label(160f * ImGuiHelpers.GlobalScale);
+        bool Slide(string label, float value, Action<float> set, float min, float max, string tip)
+        {
+            float v = value;
+            ImGui.SetNextItemWidth(width);
+            bool moved = ImGui.SliderFloat(label, ref v, min, max, "%.2f");
+            if(moved)
                 set(v);
-            if(done || !ImGui.IsItemActive())
-                DetailEdit.Remove(key);
-            Tooltip(tip + " Shows when you let go. Ctrl+click to type a value.");
-            return done;
+            Tooltip(tip + " Ctrl+click to type a value.");
+            return moved;
         }
-        changed |= Slide("Strength", d.Strength, v => d.Strength = v, 3f, "All of the detail together.");
-        if(d.Source == 1)
+        if(d.Layers.Count == 0)
+            ImGui.TextDisabled(SkinDetailBaker.Known(who)
+                ? "No other bump maps were found beside this body's own. Add one below (a .tex made for the same body)."
+                : "Looking at this character's skin...");
+        int remove = -1;
+        for(int i = 0; i < d.Layers.Count; i++)
         {
-            string[] types = ["Muscular", "Soft", "Toned"];
-            int type = Math.Clamp(d.Type, 1, 3) - 1;
-            ImGui.SetNextItemWidth(Fit.Label(160f * ImGuiHelpers.GlobalScale));
-            if(ImGui.Combo("Skin type###sh_detail_type", ref type, types, types.Length))
+            var layer = d.Layers[i];
+            using var id = ImRaii.PushId($"sh_detail_layer{i}");
+            string name = layer.File.Length == 0 ? "(choose a map)" : System.IO.Path.GetFileNameWithoutExtension(layer.File);
+            changed |= Slide($"{name}###strength", layer.Strength, v => layer.Strength = v, -1f, 3f,
+                $"How much of this map goes into the skin: 0 none, 1 the map as its maker made it, more than 1 exaggerated, below 0 the opposite.\n{layer.File}");
+            ImGui.SameLine();
+            if(ImGui.SmallButton("File"))
+                ImGui.OpenPopup("file");
+            Tooltip("Choose which bump map this is.");
+            ImGui.SameLine();
+            if(ImGui.SmallButton("Remove"))
+                remove = i;
+            using var popup = ImRaii.Popup("file");
+            if(popup)
             {
-                d.Type = type + 1;
-                changed = true;
+                foreach(var m in maps)
+                    if(ImGui.Selectable(System.IO.Path.GetFileName(m), m.Equals(layer.File, StringComparison.OrdinalIgnoreCase)))
+                    {
+                        layer.File = m;
+                        changed = true;
+                    }
+                string path = layer.File;
+                ImGui.SetNextItemWidth(420f * ImGuiHelpers.GlobalScale);
+                if(ImGui.InputTextWithHint("###path", "or paste the full path of a .tex bump map made for this body", ref path, 520))
+                {
+                    layer.File = path.Trim().Trim('"');
+                    changed = true;
+                }
             }
-            Tooltip("Koikatsu's three body detail types (its maker's Body > Skin type). Needs Koikatsu's folder set on Koikatsu > Import props.");
         }
-        if(d.Source == 0)
+        if(remove >= 0)
         {
-            changed |= Slide("Hip lines", d.HipLines, v => d.HipLines = v, 3f, "The creases from the hips down to the groin, where the thighs meet the body.");
-            changed |= Slide("Lower belly fold", d.BellyFold, v => d.BellyFold = v, 3f, "The fold under a soft lower belly, and the belly's roundness above it.");
-            changed |= Slide("Upper belly crease", d.UpperBelly, v => d.UpperBelly = v, 3f, "A crease across the waist, above the navel.");
-            changed |= Slide("Abs", d.Abs, v => d.Abs = v, 3f, "The line down the middle of the stomach, the lines beside it and across it.");
-            changed |= Slide("Thigh lines", d.Thighs, v => d.Thighs = v, 3f, "The muscle line down the front of the thigh and the swell above the knee.");
-            changed |= Slide("Knees", d.Knees, v => d.Knees = v, 3f, "The kneecap and the dimples under it.");
-            changed |= Slide("Shins and calves", d.Shins, v => d.Shins = v, 3f, "The shin's ridge down the front, and the line between the calf muscles at the back.");
-            changed |= Slide("Butt crease", d.ButtCrease, v => d.ButtCrease = v, 3f, "The fold under each cheek.");
-            changed |= Slide("Back", d.Back, v => d.Back = v, 3f, "The groove down the spine and the two dimples above the butt.");
+            d.Layers.RemoveAt(remove);
+            changed = true;
         }
+        if(ImGui.SmallButton("Add a map###sh_detail_add"))
+        {
+            d.Layers.Add(new SkinDetailLayer { Strength = 1f });
+            changed = true;
+        }
+        Tooltip("Another bump map to blend in: any .tex made for the same body (same layout as its skin).");
+        changed |= Slide("All of it###sh_detail_all", d.Strength, v => d.Strength = v, 0f, 3f, "Every map together.");
+        changed |= Slide("Belly and chest###sh_detail_front", d.Front, v => d.Front = v, 0f, 2f, "How much of the detail shows on the front of the torso.");
+        changed |= Slide("Back###sh_detail_back", d.Back, v => d.Back = v, 0f, 2f, "How much shows on the back.");
+        changed |= Slide("Hips and butt###sh_detail_hips", d.Hips, v => d.Hips = v, 0f, 2f, "How much shows around the hips, groin and butt.");
+        changed |= Slide("Thighs###sh_detail_thighs", d.Thighs, v => d.Thighs = v, 0f, 2f, "How much shows on the thighs.");
+        changed |= Slide("Knees and lower legs###sh_detail_lower", d.Lower, v => d.Lower = v, 0f, 2f, "How much shows on the knees, shins and calves.");
+        changed |= Slide("Arms###sh_detail_arms", d.Arms, v => d.Arms = v, 0f, 2f, "How much shows on the arms and hands.");
         if(SkinDetailBaker.Status.Length > 0)
             ImGui.TextDisabled(SkinDetailBaker.Status);
         return changed;

@@ -108,21 +108,25 @@ public static class ShaderProbe
                 }
                 case "detail":
                 {
-                    // shaders detail N on|off | flip | FIELD VALUE: look N's skin detail
+                    // shaders detail N on|off | N add FILE [STRENGTH] | N clear | N FIELD VALUE | N maps: look N's skin detail
                     var list = shaders.Looks;
-                    if (a.Length > 1 && a[1] == "flip")
-                    {
-                        SkinDetailBaker.FlipGreen = !SkinDetailBaker.FlipGreen;
-                        return $"  green flipped: {SkinDetailBaker.FlipGreen}";
-                    }
                     if (a.Length < 3 || !int.TryParse(a[1], out int dn) || dn >= list.Count)
                         return "  " + SkinDetailBaker.Status;
                     var det = list[dn].Detail ??= new SkinDetail();
                     if (a[2] is "on" or "off")
                         det.On = a[2] == "on";
-                    else if (a.Length > 3 && typeof(SkinDetail).GetProperty(a[2], System.Reflection.BindingFlags.Public | System.Reflection.BindingFlags.Instance | System.Reflection.BindingFlags.IgnoreCase) is { } dp)
-                        dp.SetValue(det, dp.PropertyType == typeof(int) ? (object)int.Parse(a[3]) : float.Parse(a[3], System.Globalization.CultureInfo.InvariantCulture));
-                    return $"  look {dn} detail: {det.Key()}; {SkinDetailBaker.Status}";
+                    else if (a[2] == "maps")
+                        return "  " + string.Join("\n  ", SkinDetailBaker.MapsFor(list[dn].Character ?? ""));
+                    else if (a[2] == "clear")
+                        det.Layers.Clear();
+                    else if (a[2] == "add" && a.Length > 3)
+                    {
+                        bool has = a.Length > 4 && float.TryParse(a[^1], System.Globalization.NumberStyles.Float, System.Globalization.CultureInfo.InvariantCulture, out float st);
+                        det.Layers.Add(new SkinDetailLayer { File = string.Join(' ', a[3..(has ? ^1 : ^0)]), Strength = has ? float.Parse(a[^1], System.Globalization.CultureInfo.InvariantCulture) : 1f });
+                    }
+                    else if (a.Length > 3 && typeof(SkinDetail).GetProperty(a[2], System.Reflection.BindingFlags.Public | System.Reflection.BindingFlags.Instance | System.Reflection.BindingFlags.IgnoreCase) is { } dp && dp.PropertyType == typeof(float))
+                        dp.SetValue(det, float.Parse(a[3], System.Globalization.CultureInfo.InvariantCulture));
+                    return $"  look {dn} detail: {det.Key()} {det.Stamp()}; {SkinDetailBaker.Status}";
                 }
                 case "fx":
                 {
