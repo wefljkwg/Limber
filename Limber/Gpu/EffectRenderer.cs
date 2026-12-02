@@ -734,7 +734,7 @@ float3 ApplyFx(Fx f, float3 c, float2 px, int2 mp, float3 wp, float3 rel, float3
         float3 shadow = c * lerp(1, f.A.rgb, f.A.a) * (1 - P.x * 0.8);
         o = lerp(shadow, c, lit);
         float3 h = normalize(Lk + v);
-        o += Ba * f.Q.z * pow(saturate(dot(n, h)), 48) * (0.3 + 0.7 * lit);
+        o += Ba * f.Q.z * pow(saturate(dot(n, h)), 64) * (0.3 + 0.7 * lit);
         o += Ba * f.Q.w * pow(saturate(rim), 3) * 0.6 * (0.4 + 0.6 * lit);
         break; }
     case 46: { // Gold statue / chrome (metal keeping the shape)

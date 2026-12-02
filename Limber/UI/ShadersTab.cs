@@ -258,6 +258,9 @@ public sealed class ShadersTab
                         if(ImGui.Selectable($"  {d.Name}###sh_fx_new_{d.Id}") && list.Count < 8)
                         {
                             list.Add(MaterialFx.New(d));
+                            // (soft shading shows every flat triangle unless the surface reads round)
+                            if(d.Id == 52)
+                                look.Roundness = MathF.Max(look.Roundness, 2.5f);
                             changed = true;
                         }
                         Tooltip(d.Tip);
