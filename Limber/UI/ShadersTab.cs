@@ -241,6 +241,8 @@ public sealed class ShadersTab
         return changed;
     }
 
+    private static readonly HashSet<string> DetailOffered = new(StringComparer.OrdinalIgnoreCase);
+
     // Skin detail: muscle and fold definition from other bump maps made for the same body, blended into the skin live.
     private bool DrawSkinDetail(ShaderLook look)
     {
@@ -264,12 +266,12 @@ public sealed class ShadersTab
         string who = look.Character ?? "";
         var maps = SkinDetailBaker.MapsFor(who);
         // (the first time: the body mod's own other maps offered, off, ready to turn up)
-        if(!d.Suggested && SkinDetailBaker.Known(who))
+        if(d.Layers.Count == 0 && maps.Count > 0 && DetailOffered.Add(who))
         {
+            // (nothing in it yet: the body mod's own other maps put in, so the sliders do something straight away)
             d.Suggested = true;
             foreach(var m in maps)
-                if(!d.Layers.Any(l => l.File.Equals(m, StringComparison.OrdinalIgnoreCase)))
-                    d.Layers.Add(new SkinDetailLayer { File = m, Strength = 0f });
+                d.Layers.Add(new SkinDetailLayer { File = m, Strength = 1f });
             changed = true;
         }
         float width = Fit.Label(160f * ImGuiHelpers.GlobalScale);
@@ -284,9 +286,23 @@ public sealed class ShadersTab
             return moved;
         }
         if(d.Layers.Count == 0)
-            ImGui.TextDisabled(SkinDetailBaker.Known(who)
-                ? "No other bump maps were found beside this body's own. Add one below (a .tex made for the same body)."
-                : "Looking at this character's skin...");
+            ImGui.TextWrapped(!SkinDetailBaker.Known(who) ? "Looking at this character's skin..."
+                : maps.Count > 0 ? "No maps are in yet, so the sliders below change nothing. Add one:"
+                : $"No other bump maps were found beside this body's own ({SkinDetailBaker.FolderFor(who)}), so the sliders below change nothing. Add one with \"Add a map\" (a .tex made for the same body).");
+        // maps found beside the body's own that aren't in yet: one press each
+        foreach(var m in maps)
+        {
+            if(d.Layers.Any(l => l.File.Equals(m, StringComparison.OrdinalIgnoreCase)))
+                continue;
+            if(ImGui.SmallButton($"+ {System.IO.Path.GetFileNameWithoutExtension(m)}###sh_detail_found{m}"))
+            {
+                d.Layers.Add(new SkinDetailLayer { File = m, Strength = 1f });
+                changed = true;
+            }
+            Tooltip($"Blend this map in.\n{m}");
+            ImGui.SameLine();
+        }
+        ImGui.NewLine();
         int remove = -1;
         for(int i = 0; i < d.Layers.Count; i++)
         {
