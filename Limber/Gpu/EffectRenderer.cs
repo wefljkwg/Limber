@@ -768,14 +768,14 @@ float3 ApplyFx(Fx f, float3 c, float2 px, int2 mp, float3 wp, float3 rel, float3
             if (VisibleLook(MaskPixel(q * Screen.zw)) >= 0) { blur += Lum(Pic(q)); n3 += 1; }
         }
         cav = n1 > 0 ? cav / n1 : 0;   // above 0: a ridge (what's round it is further away); below: a crease
-        cav = sign(cav) * max(abs(cav) - 0.04, 0);
+        cav = sign(cav) * max(abs(cav) - 0.02, 0);
         occ /= 8;
         float l = Lum(c);
         float det = n3 > 0 ? l - blur / n3 : 0;
-        o = c * max(0, 1 + det / max(l, 0.08) * f.Q.y);
-        float sh = saturate(saturate(-cav * 3) * P.x + occ * 1.5 * P.w);
-        o = lerp(o, o * lerp(1, f.A.rgb, f.A.a) * 0.55, sh);
-        o += Ba * saturate(cav * 3) * P.y * 0.25;
+        o = c * clamp(1 + det / max(l, 0.08) * f.Q.y * 2.5, 0.3, 2.5);
+        float sh = saturate(saturate(-cav * 9) * P.x + occ * 1.5 * P.w);
+        o = lerp(o, o * lerp(1, f.A.rgb, f.A.a) * 0.5, sh);
+        o += Ba * saturate(cav * 6 - 0.6) * P.y * 0.3 * (0.3 + l);
         break; }
     case 46: { // Gold statue / chrome (metal keeping the shape)
         float3 r = reflect(-v, n);
