@@ -20,7 +20,7 @@ public sealed class BodyPhysicsHelpWindow : Window
             "the worn models on the graphics card. Nothing is built, your mods are never changed, and the character is never " +
             "redrawn. Change outfit and it follows by itself.",
             "Each part can also be reshaped (size, tilt, the breasts' and butt's five sections, blend shapes), and the belly can " +
-            "be made pregnant: Belly > Settings > Pregnancy holds it at a size, and Limber Animations > Expansion grows it over time.",
+            "be made pregnant: the Parts tab > Belly > Motion > Pregnancy holds it at a size, and Limber Animations > Expansion grows it over time.",
             "It's only on your screen. Other players see nothing different.",
         ]),
         ("Before you start", "What you need",
@@ -33,22 +33,22 @@ public sealed class BodyPhysicsHelpWindow : Window
         ("Step by step", "Setting it up",
         [
             "1. Pick the character at the top of the Limber window (or tick \"Follow my target\").",
-            "2. On this page, tick \"Body physics on\". Leave \"Live rig (no rigging, no redraw)\" ticked.",
-            "3. Under Parts, tick the parts you want: Breasts, Butt, Testicles, Belly. The line next to each says whether it's running.",
-            "4. Give it a moment the first time: the line under Live rig says it's getting the character ready, then how many " +
+            "2. On this page, tick \"Body physics on\". Leave \"Live rig (no rigging, no redraw)\" ticked (Setup tab).",
+            "3. On the Parts tab, tick the parts you want under Physics: Breasts, Butt, Testicles, Belly. \"Now\" says whether each is running.",
+            "4. Give it a moment the first time: the line under Live rig (Setup tab) says it's getting the character ready, then how many " +
             "vertices are on the bones.",
             "5. Move the character (walk, emote, pose) and it jiggles.",
-            "Who it works on: \"Characters affected\" (under Body physics on) can limit it to the characters you tick; otherwise " +
+            "Who it works on: the Characters tab can limit it to the characters you tick, and switch single parts off on one character; otherwise " +
             "it's on everyone nearby with a body it knows.",
             "Several characters in the same outfit: keep \"Separate wobbles\" on, and the chosen character and the three nearest " +
             "others each wobble on their own.",
-            "Lots of characters at once, or a slower PC: \"Rig everything (one click)\" under Rig builds the extra bones into two " +
+            "Lots of characters at once, or a slower PC: \"Rig everything (one click)\" on the Setup tab builds the extra bones into two " +
             "mods instead (\"Limber Breast Rig\" and \"Limber Rigged Models\") and redraws the character once. It's lighter to run, " +
             "but has to be done again after an outfit or body mod change.",
         ]),
-        ("Each part", "A part's Settings",
+        ("Each part", "A part's settings",
         [
-            "Open a part's \"Settings\" to tune it.",
+            "On the Parts tab, pick the part under the table, then Motion, Shape, Blend shapes or Bone placement.",
             "Physics: Firmness (how quickly it springs back), Bounce (how long it keeps bouncing), Weight (heavier swings " +
             "further and slower), Keep shape (1 keeps the model's own shape at rest), Jiggle (exaggerates the movement), " +
             "Cohesion (one piece, or more liquid), Max stretch (how far it can swing) and While moving (how much walking and " +
@@ -75,17 +75,17 @@ public sealed class BodyPhysicsHelpWindow : Window
         [
             "Nothing moves: check \"Body physics on\", that the part is ticked, that the character is ticked under \"Characters " +
             "affected\" (if that's limited), and that you're in GPose (or running outside it).",
-            "The line under Live rig says it's getting ready for a long time: the character's models are still being found. " +
+            "The line under Live rig (Setup tab) says it's getting ready for a long time: the character's models are still being found. " +
             "Redraw the character, or change outfit and back.",
             "Two characters in the same outfit move together: turn on \"Separate wobbles\", or use \"Rig everything\".",
             "Using \"Rig everything\": after a change of outfit, body mod or skeleton mod, rig again. \"Check the worn models\" " +
-            "(in a part's Settings) says which models are rigged. Limber's two mods must stay above your body and skeleton mods; " +
+            "(Setup tab) says which models are rigged. Limber's two mods must stay above your body and skeleton mods; " +
             "to take it all off, turn those two mods off in your mod manager.",
             "Seams, gaps or spikes on the body: tell the author which part and what you were doing.",
         ]),
         ("More", "Further down the page",
         [
-            "Bone placement (advanced), in each part's Settings: where the extra bones go. With automatic fitting on you never need it.",
+            "Bone placement, under each part on the Parts tab: where the extra bones go. With automatic fitting on you never need it.",
             "The game's own physics: changes to the game's own hair, clothes and body-mod jiggle bones (frame rate, buzzing against " +
             "the body, more jiggle), separate from Limber's.",
             "Experimental: Limber's per-vertex soft body on the graphics card, for smoother denting. It may crash the game; save first.",
