@@ -119,7 +119,7 @@ public static class SkinDetailBaker
             string normGame = textures[at], normReal = normGame;
             try { normReal = Plugin.PluginInterface.GetIpcSubscriber<string, int, string>("Penumbra.ResolveGameObjectPath").InvokeFunc(normGame, index); } catch { }
             string suffix = Suffix(materialPath);
-            string pre = Hash(normReal + Stamp(normReal) + "|" + d.Key() + (FlipGreen ? "|f" : "") + "|" + suffix + "|v6");
+            string pre = Hash(normReal + Stamp(normReal) + "|" + d.Key() + (FlipGreen ? "|f" : "") + "|" + suffix + "|v7");
             var who = (index, pre);
             // (which models it wears is only known once it's drawn: asked a little later, see Tick)
             Waiting[who] = new Request(index, pre, normReal, suffix, d.Clone(), Environment.TickCount64 + 400, 0);
@@ -143,7 +143,7 @@ public static class SkinDetailBaker
         return mtrl;
     }
 
-    private sealed record Request(ushort Index, string Pre, string NormReal, string Suffix, SkinDetail Detail, long At, int Tries);
+    private sealed record Request(ushort Index, string Pre, string NormReal, string Suffix, SkinDetail Detail, long At, int Tries, string Seen = "");
 
     private static readonly ConcurrentDictionary<(ushort, string), Request> Waiting = new();
     private static readonly ConcurrentDictionary<(ushort, string), string> Known = new();
@@ -151,9 +151,34 @@ public static class SkinDetailBaker
     private static string DiskOf(string id) => Path.Combine(Plugin.PluginInterface.GetPluginConfigDirectory(), "shaders", $"detail_{id}.tex");
     private static string GameOf(string id) => $"chara/limber/shaders/detail_{id}.tex";
 
+    private static bool _tidied;
+
+    // Old maps nobody has used for a while: gone (they're big), the newest few kept so nothing is made twice.
+    private static void Tidy()
+    {
+        try
+        {
+            var dir = new DirectoryInfo(Path.Combine(Plugin.PluginInterface.GetPluginConfigDirectory(), "shaders"));
+            if (!dir.Exists)
+                return;
+            var files = dir.GetFiles("detail_*.tex").OrderByDescending(f => f.LastAccessTimeUtc > f.LastWriteTimeUtc ? f.LastAccessTimeUtc : f.LastWriteTimeUtc).ToList();
+            for (int i = 0; i < files.Count; i++)
+                if (i >= 12 || (DateTime.UtcNow - files[i].LastWriteTimeUtc).TotalDays > 14)
+                    try { files[i].Delete(); } catch { }
+        }
+        catch
+        {
+        }
+    }
+
     /// <summary>Each update (the game's thread): the characters whose detail was asked for, once their models are known.</summary>
     public static void Tick()
     {
+        if (!_tidied)
+        {
+            _tidied = true;
+            Task.Run(Tidy);
+        }
         if (Waiting.IsEmpty)
             return;
         long now = Environment.TickCount64;
@@ -182,8 +207,15 @@ public static class SkinDetailBaker
                     Waiting.TryRemove(who, out _);
                 continue;
             }
-            Waiting.TryRemove(who, out _);
             models.Sort(StringComparer.Ordinal);
+            string seen = string.Join("|", models);
+            if (seen != r.Seen && r.Tries < 40)
+            {
+                // (still loading: only once it has the same models twice running)
+                Waiting[who] = r with { At = now + 400, Tries = r.Tries + 1, Seen = seen };
+                continue;
+            }
+            Waiting.TryRemove(who, out _);
             string id = Hash(r.Pre + "|" + string.Join("|", models.Select(m => Plain(m) + Stamp(m))));
             if (Known.TryGetValue(who, out var have) && have == id)
                 continue;
@@ -292,7 +324,11 @@ public static class SkinDetailBaker
         if (front > 0f)
         {
             if (d.HipLines > 0f && y > hy - 0.10f && y < hy + 0.14f && ax < hw * 2.4f)
-                h -= 0.0022f * d.HipLines * G(Seg(ax, y, hw * 1.6f, hy + 0.09f, hw * 0.10f, hy - 0.06f), 0.011f) * front;
+                {
+                // (soft, and fading out towards the hip bone and towards the middle: not one hard V)
+                float along = Math.Clamp((hw * 1.6f - ax) / (hw * 1.5f), 0f, 1f);
+                h -= 0.0019f * d.HipLines * G(Seg(ax, y, hw * 1.6f, hy + 0.09f, hw * 0.10f, hy - 0.06f), 0.016f) * S(along / 0.25f) * S((1f - along) / 0.3f) * front;
+            }
             if (d.BellyFold > 0f && ax < hw * 1.7f && y > hy && y < hy + 0.2f)
             {
                 float q = ax / (hw * 1.4f);
