@@ -347,24 +347,33 @@ public static class SkinDetailBaker
             throw new InvalidOperationException("the bump map couldn't be decoded");
 
         var meshes = new List<(MdlRigger.MeshSurface S, MdlRigger.MeshSkin K)>();
+        int read = 0, surfaces = 0;
+        string seen = "", wrong = "";
         foreach (var model in models)
         {
             var data = Limber.UI.LimberTab.ReadModelFile(model);
             if (data == null)
                 continue;
+            read++;
             try
             {
                 var skins = MdlRigger.Skin(data, 0).ToDictionary(k => k.Mesh);
                 foreach (var s in MdlRigger.Surfaces(data))
+                {
+                    surfaces++;
+                    if (seen.Length < 200 && !seen.Contains(s.Material))
+                        seen += s.Material + " ";
                     if (IsBodySkin(s.Material) && skins.TryGetValue(s.Mesh, out var k))
                         meshes.Add((s, k));
+                }
             }
-            catch
+            catch (Exception e)
             {
+                wrong = e.Message;
             }
         }
         if (meshes.Count == 0)
-            throw new InvalidOperationException("none of the worn models has the body's skin");
+            throw new InvalidOperationException($"none of the worn models has the body's skin ({models.Count} models, {read} read, {surfaces} meshes: {seen}{wrong})");
 
         var hipL = Joint(meshes, "j_kosi", "j_asi_a_l");
         var hipR = Joint(meshes, "j_kosi", "j_asi_a_r");
