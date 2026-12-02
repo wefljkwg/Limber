@@ -505,6 +505,16 @@ float3 Thermal(float t)
     return lerp(c, float3(1, 1, 0.85), saturate(t * 4 - 3));
 }
 
+// Where the scene's own depth puts a pixel (full precision: the mask's copy of the depth is coarser, and anything
+// worked out from small differences in it comes out striped).
+float3 WorldScene(int2 p)
+{
+    p = clamp(p, 0, (int2)Mask.xy - 1);
+    float2 uv = (p + 0.5) / Mask.xy;
+    float4 w = mul(float4(uv.x * 2 - 1, 1 - uv.y * 2, SceneDepth.Load(int3(p, 0)), 1), IVP);
+    return w.xyz / w.w;
+}
+
 static const float2 Ring8[8] = { float2(1, 0), float2(0.7071, 0.7071), float2(0, 1), float2(-0.7071, 0.7071), float2(-1, 0), float2(-0.7071, -0.7071), float2(0, -1), float2(0.7071, -0.7071) };
 
 float3 ApplyFx(Fx f, float3 c, float2 px, int2 mp, float3 wp, float3 rel, float3 n, float3 v, float rim)
@@ -744,25 +754,26 @@ float3 ApplyFx(Fx f, float3 c, float2 px, int2 mp, float3 wp, float3 rel, float3
         float2 uvc = (mp + 0.5) / Mask.xy;
         float4 wa = mul(float4((uvc.x + 4.0 / Mask.x) * 2 - 1, 1 - uvc.y * 2, DepthAt(mp), 1), IVP);
         float mpp = max(length(wa.xyz / wa.w - wp) / 4, 1e-6); // metres a mask pixel covers here
-        float dist0 = length(Cam.xyz - wp);
+        float dist0 = length(Cam.xyz - WorldScene(mp));
         float r1 = max(P.z, 0.1) * 0.01, r2 = max(f.Q.x, 0.5) * 0.01, r3 = max(f.Q.z, 0.2) * 0.01;
         float s1 = clamp(r1 / mpp, 1, 48), s2 = clamp(r2 / mpp, 2, 140), s3 = clamp(r3 / mpp, 1, 64);
         float cav = 0, occ = 0, blur = 0, n1 = 0, n3 = 0;
         [unroll] for (int k = 0; k < 8; k++)
         {
             int2 p1 = mp + (int2)round(Ring8[k] * s1);
-            if (VisibleLook(p1) >= 0) { cav += clamp((length(Cam.xyz - WorldAt(p1)) - dist0) / r1, -1, 1); n1 += 1; }
+            if (VisibleLook(p1) >= 0) { cav += clamp((length(Cam.xyz - WorldScene(p1)) - dist0) / r1, -1, 1); n1 += 1; }
             int2 p2 = mp + (int2)round(Ring8[k] * s2);
-            if (VisibleLook(p2) >= 0) occ += saturate((dist0 - length(Cam.xyz - WorldAt(p2))) / r2 - 0.2);
+            if (VisibleLook(p2) >= 0) occ += saturate((dist0 - length(Cam.xyz - WorldScene(p2))) / r2 - 0.25);
             float2 q = px + Ring8[k] * s3 * Screen.xy / Mask.xy;
             if (VisibleLook(MaskPixel(q * Screen.zw)) >= 0) { blur += Lum(Pic(q)); n3 += 1; }
         }
         cav = n1 > 0 ? cav / n1 : 0;   // above 0: a ridge (what's round it is further away); below: a crease
+        cav = sign(cav) * max(abs(cav) - 0.04, 0);
         occ /= 8;
         float l = Lum(c);
         float det = n3 > 0 ? l - blur / n3 : 0;
         o = c * max(0, 1 + det / max(l, 0.08) * f.Q.y);
-        float sh = saturate(saturate(-cav * 3) * P.x + occ * 2.5 * P.w);
+        float sh = saturate(saturate(-cav * 3) * P.x + occ * 1.5 * P.w);
         o = lerp(o, o * lerp(1, f.A.rgb, f.A.a) * 0.55, sh);
         o += Ba * saturate(cav * 3) * P.y * 0.25;
         break; }
