@@ -121,7 +121,7 @@ public static class ShaderProbe
                     if (a[2] is "on" or "off")
                         det.On = a[2] == "on";
                     else if (a.Length > 3 && typeof(SkinDetail).GetProperty(a[2], System.Reflection.BindingFlags.Public | System.Reflection.BindingFlags.Instance | System.Reflection.BindingFlags.IgnoreCase) is { } dp)
-                        dp.SetValue(det, dp.PropertyType == typeof(int) ? int.Parse(a[3]) : float.Parse(a[3], System.Globalization.CultureInfo.InvariantCulture));
+                        dp.SetValue(det, dp.PropertyType == typeof(int) ? (object)int.Parse(a[3]) : float.Parse(a[3], System.Globalization.CultureInfo.InvariantCulture));
                     return $"  look {dn} detail: {det.Key()}; {SkinDetailBaker.Status}";
                 }
                 case "fx":
