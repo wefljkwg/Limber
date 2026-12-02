@@ -48,6 +48,7 @@ public sealed class ShaderLook
 
     public bool HideBody { get; set; }              // their body not drawn, only the effects (glass, slime... show what's behind)
     public SkinDetail? Detail { get; set; }         // creases and muscle lines in the body's own bump map (Skin looks)
+    public bool PenisToo { get; set; }              // a penis model worn as gear takes this skin look too (Skin and All looks)
 
     public bool ChangesMaterial()
     {
@@ -79,7 +80,7 @@ public sealed class ShaderLook
         var t = Tint ?? [1f, 1f, 1f];
         var g = Glow ?? [1f, 1f, 1f];
         return FormattableString.Invariant(
-            $"{Part}|{(MaterialBody ? "b" : "")}{(MaterialOutfit ? "o" : "")}|{t[0]:0.###},{t[1]:0.###},{t[2]:0.###},{Shaders.Alpha(t):0.###}|{Brightness:0.###}|{g[0]:0.###},{g[1]:0.###},{g[2]:0.###},{Shaders.Alpha(g):0.###}|{GlowStrength:0.###}|{Shine:0.###}|{Reflection:0.###}|{Bumps:0.###}") + (Detail?.Key() ?? "");
+            $"{Part}|{(MaterialBody ? "b" : "")}{(MaterialOutfit ? "o" : "")}|{t[0]:0.###},{t[1]:0.###},{t[2]:0.###},{Shaders.Alpha(t):0.###}|{Brightness:0.###}|{g[0]:0.###},{g[1]:0.###},{g[2]:0.###},{Shaders.Alpha(g):0.###}|{GlowStrength:0.###}|{Shine:0.###}|{Reflection:0.###}|{Bumps:0.###}") + (Detail?.Key() ?? "") + (PenisToo ? "|p" : "");
     }
 }
 
@@ -245,6 +246,8 @@ public sealed unsafe class Shaders : IDisposable
             if (name.Length == 0)
                 continue;
             bool mine = byName.ContainsKey(name);
+            if (mine || effectsByName.ContainsKey(name) || name == Watching)
+                ScanPenis(name, obj.ObjectIndex, Environment.TickCount64);
             SkinDetailBaker.Live(name, obj.ObjectIndex, mine ? byName[name].FirstOrDefault(l => l.Detail is { Active: true })?.Detail : null);
             if (effectsByName.TryGetValue(name, out var fx))
                 effects.Add(new EffectTarget(obj.Address, obj.ObjectIndex, fx));
@@ -649,6 +652,11 @@ public sealed unsafe class Shaders : IDisposable
             if (got.Length == 0 || !got.EndsWith(".mtrl", StringComparison.OrdinalIgnoreCase) || got.StartsWith("chara/limber/shaders/", StringComparison.OrdinalIgnoreCase))
                 return path;
             string part = PartOf(got, slot, skin);
+            // (a penis model worn as gear: the skin's look, where that look asks for it)
+            if (part == "Gear" && PenisOf.TryGetValue(who.Name, out var penis) && penis.Contains(System.IO.Path.GetFileName(got))
+                && (looks.FirstOrDefault(l => l.Part.Equals("Skin", StringComparison.OrdinalIgnoreCase))
+                    ?? looks.FirstOrDefault(l => l.Part.Equals("All", StringComparison.OrdinalIgnoreCase))) is { PenisToo: true })
+                part = "Skin";
             // (the most specific look: one for this part, else one for everything)
             var look = looks.FirstOrDefault(l => l.Part.Equals(part, StringComparison.OrdinalIgnoreCase))
                        ?? looks.FirstOrDefault(l => l.Part.Equals("All", StringComparison.OrdinalIgnoreCase));
@@ -670,6 +678,113 @@ public sealed unsafe class Shaders : IDisposable
         {
         }
         return path;
+    }
+
+    // ---- Penis models worn as gear (an accessory or a piece of clothing skinned to the shaft's bones)
+
+    // Their materials' file names, by character.
+    private static readonly ConcurrentDictionary<string, HashSet<string>> PenisOf = new(StringComparer.OrdinalIgnoreCase);
+    private static readonly ConcurrentDictionary<string, string[]> PenisModels = new(StringComparer.OrdinalIgnoreCase); // by model file and its date
+    private static readonly Dictionary<string, (long At, string Seen, string Done)> PenisScans = new(StringComparer.OrdinalIgnoreCase);
+
+    /// <summary>The character the Shaders page is showing (looked through for a penis model even with no look on yet).</summary>
+    public static volatile string Watching = "";
+
+    /// <summary>Whether this character wears a penis model as gear (so its skin look can go on it too).</summary>
+    public static bool HasPenisModel(string name) => PenisOf.TryGetValue(name, out var s) && s.Count > 0;
+
+    /// <summary>Whether a model is a penis: a good part of it follows the shaft's bones.</summary>
+    public static bool IsPenisModel(byte[] mdl)
+    {
+        try
+        {
+            int all = 0, shaft = 0;
+            foreach (var k in Limber.BodyRig.MdlRigger.Skin(mdl, 0))
+            {
+                var isShaft = k.Bones.Select(b => b.StartsWith("iv_ochinko", StringComparison.Ordinal)).ToArray();
+                int n = k.Weights.Length / 8;
+                all += n;
+                for (int v = 0; v < n; v++)
+                {
+                    float best = 0f;
+                    int bone = -1;
+                    for (int j = 0; j < 8; j++)
+                        if (k.Weights[v * 8 + j] > best)
+                        {
+                            best = k.Weights[v * 8 + j];
+                            bone = k.Indices[v * 8 + j];
+                        }
+                    if (bone >= 0 && bone < isShaft.Length && isShaft[bone])
+                        shaft++;
+                }
+            }
+            return all > 0 && shaft >= all * 0.25f;
+        }
+        catch
+        {
+            return false;
+        }
+    }
+
+    // A character's worn models looked through for penis models (the game's thread; the reading on a worker).
+    private static void ScanPenis(string name, ushort index, long now)
+    {
+        PenisScans.TryGetValue(name, out var scan);
+        if (now < scan.At)
+            return;
+        var models = new List<string>();
+        try
+        {
+            var got = Plugin.PluginInterface.GetIpcSubscriber<ushort[], Dictionary<string, HashSet<string>>?[]>("Penumbra.GetGameObjectResourcePaths.V5").InvokeFunc([index]);
+            if (got.Length > 0 && got[0] != null)
+                foreach (var (real, games) in got[0]!)
+                    if (real.EndsWith(".mdl", StringComparison.OrdinalIgnoreCase)
+                        && games.Any(g => g.Contains("/equipment/", StringComparison.OrdinalIgnoreCase) || g.Contains("/accessory/", StringComparison.OrdinalIgnoreCase)))
+                        models.Add(real);
+        }
+        catch
+        {
+        }
+        models.Sort(StringComparer.Ordinal);
+        string seen = string.Join("|", models);
+        // (only once the list is the same twice running: it's partial while they load)
+        if (seen != scan.Seen || seen == scan.Done)
+        {
+            PenisScans[name] = (now + 1000, seen, scan.Done);
+            return;
+        }
+        PenisScans[name] = (now + 1000, seen, seen);
+        System.Threading.Tasks.Task.Run(() =>
+        {
+            var names = new HashSet<string>(StringComparer.OrdinalIgnoreCase);
+            foreach (var model in models)
+            {
+                try
+                {
+                    string key = model;
+                    try { key += "|" + new System.IO.FileInfo(model).LastWriteTimeUtc.Ticks; } catch { }
+                    if (!PenisModels.TryGetValue(key, out var materials))
+                    {
+                        var data = Limber.UI.LimberTab.ReadModelFile(model);
+                        materials = data != null && IsPenisModel(data)
+                            ? Limber.BodyRig.MdlRigger.MeshRanges(data, 0).Select(m => m.Material).Where(m => !Limber.BodyRig.MdlRigger.IsSkinMaterial(m))
+                                .Select(m => System.IO.Path.GetFileName(m.Replace('\\', '/'))).Distinct().ToArray()
+                            : [];
+                        PenisModels[key] = materials;
+                    }
+                    foreach (var m in materials)
+                        names.Add(m);
+                }
+                catch
+                {
+                }
+            }
+            bool had = PenisOf.TryGetValue(name, out var before);
+            PenisOf[name] = names;
+            // (newly found, with a look waiting for it: drawn again to take it)
+            if ((!had || !before!.SetEquals(names)) && names.Count > 0 && _active.TryGetValue(name, out var looks) && looks.Any(l => l.PenisToo))
+                SkinDetailBaker.Redraw.Enqueue(index);
+        });
     }
 
     /// <summary>A colour's opacity (its fourth value; 1 when it has none).</summary>

@@ -1398,8 +1398,10 @@ float4 PsOutline(float4 pos : SV_Position) : SV_Target0
             if(data == null)
                 return null;
             var result = new ModelData();
+            // (a penis model worn as gear: its own part, the skin's look where that look asks for it, gear otherwise)
+            bool penis = Shaders.IsPenisModel(data);
             foreach(var (_, start, count, table, material) in MdlRigger.MeshRanges(data, 0))
-                result.Meshes.Add((start, count, table, MdlRigger.IsSkinMaterial(material) ? "Skin" : Shaders.PartOf(material, 0, false)));
+                result.Meshes.Add((start, count, table, MdlRigger.IsSkinMaterial(material) ? "Skin" : penis ? "Penis" : Shaders.PartOf(material, 0, false)));
             return result;
         }
         catch
@@ -1610,6 +1612,8 @@ float4 PsOutline(float4 pos : SV_Position) : SV_Target0
             // face, hair; outfit: gear), and the skin's drawn glow only where its material changes are let on the body.
             int LookFor(string part)
             {
+                if(part == "Penis")
+                    part = (defOf.TryGetValue("Skin", out var skinDef) ? skinDef : defOf.TryGetValue("All", out var allDef) ? allDef : null) is { PenisToo: true } ? "Skin" : "Gear";
                 string from = lookOf.ContainsKey(part) ? part : "All";
                 if(!defOf.TryGetValue(from, out var def))
                     return -1;

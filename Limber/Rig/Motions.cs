@@ -14,6 +14,7 @@ public enum MotionKind
     Piston, // forward and back along a line
     Wheel,  // round a centre: a full spin, or back and forth over an angle
     Cycle,  // through a list of points
+    Turn,   // turns the bone where it is: back and forth over an angle, or a full spin (hips, chest, head...)
 }
 
 /// <summary>How the speed varies over one stroke / turn / lap.</summary>
@@ -96,6 +97,10 @@ public sealed class MotionProp
     public float Angle { get; set; } = 90f;
     public bool Reverse { get; set; }
     public bool TurnBone { get; set; }
+
+    // Turn (the axle is Yaw / Pitch, the swing is Angle, FullSpin and Reverse as the wheel's)
+    /// <summary>Swings the same amount each way from how the bone is held (off: from how it's held, one way, and back).</summary>
+    public bool Centered { get; set; } = true;
 
     // Cycle (offsets from where the bone is held; that spot is the first point)
     public List<MotionPoint> Points { get; set; } = new();
@@ -256,7 +261,7 @@ public sealed unsafe class MotionService
                     goal.Enabled = true;
                 }
                 goal.KeepPosition();
-                if (((m.Kind == MotionKind.Wheel && m.TurnBone) || m.CycleTurns) && !goal.LockRotation)
+                if (((m.Kind == MotionKind.Wheel && m.TurnBone) || m.Kind == MotionKind.Turn || m.CycleTurns) && !goal.LockRotation)
                 {
                     goal.LockRotation = true;
                     goal.CaptureRotation = true;
@@ -359,6 +364,32 @@ public sealed unsafe class MotionService
                         path[i] = center + Vector3.Transform(target.Position - center, Quaternion.CreateFromAxisAngle(axis, sweep * i / n));
                     closed = m.FullSpin;
                 }
+                break;
+            }
+
+            case MotionKind.Turn:
+            {
+                // (the bone stays where it's held and turns about the axle through it)
+                var axis = m.Axis();
+                float angle;
+                if (m.FullSpin)
+                    angle = (float)(Spin(m.Pattern, m.Phase) * Math.PI * 2.0);
+                else
+                {
+                    float s = Stroke(m.Pattern, m.Phase);
+                    if (m.Centered)
+                    {
+                        // out one way, back through the middle, out the other way, back: one swing a stroke
+                        float p = (float)(m.Phase - Math.Floor(m.Phase));
+                        s = m.Pattern == MotionPattern.Smooth ? MathF.Sin(p * MathF.PI * 2f) * 0.5f : s - 0.5f;
+                    }
+                    angle = s * m.Angle * MathF.PI / 180f;
+                }
+                if (m.Reverse)
+                    angle = -angle;
+                rotation = Quaternion.Normalize(Quaternion.CreateFromAxisAngle(axis, angle) * target.Rotation);
+                if (m.Visible)
+                    path = [target.Position - axis * 0.06f, target.Position + axis * 0.06f]; // (its axle)
                 break;
             }
 
@@ -617,6 +648,7 @@ public sealed unsafe class MotionService
             {
                 MotionKind.Piston => 0xFF40C0FFu, // orange
                 MotionKind.Wheel => 0xFFFFC040u,  // light blue
+                MotionKind.Turn => 0xFFFF60E0u,   // pink
                 _ => 0xFF60FF60u,                 // green
             };
             for (int i = 1; i < path.Length; i++)

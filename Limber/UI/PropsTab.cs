@@ -409,6 +409,9 @@ public sealed unsafe class PropsTab
             ImGui.SameLine();
             if (ImGui.SmallButton("Cycles###motion_restart_cycle"))
                 Restart(MotionKind.Cycle);
+            ImGui.SameLine();
+            if (ImGui.SmallButton("Turns###motion_restart_turn"))
+                Restart(MotionKind.Turn);
         }
 
         _addOn = _selection.Actor;
@@ -416,13 +419,20 @@ public sealed unsafe class PropsTab
         {
             string bone = BoneToAddOn();
             ImGui.TextDisabled($"Adds on {HandleCatalog.Label(bone)}:");
-            float third = (ImGui.GetContentRegionAvail().X - ImGui.GetStyle().ItemSpacing.X * 2) / 3f;
-            foreach (var kind in new[] { MotionKind.Piston, MotionKind.Wheel, MotionKind.Cycle })
+            float third = (ImGui.GetContentRegionAvail().X - ImGui.GetStyle().ItemSpacing.X * 3) / 4f;
+            foreach (var kind in new[] { MotionKind.Piston, MotionKind.Wheel, MotionKind.Cycle, MotionKind.Turn })
             {
                 if (kind != MotionKind.Piston)
                     ImGui.SameLine();
                 if (ImGui.Button($"{kind}###motion_add_{kind}", new Vector2(third, 0)))
                     AddMotion(kind, bone);
+                Tooltip(kind switch
+                {
+                    MotionKind.Piston => "Moves the bone forward and back along a line.",
+                    MotionKind.Wheel => "Moves the bone round a centre: a full circle, or back and forth over an angle.",
+                    MotionKind.Cycle => "Moves the bone through a list of points.",
+                    _ => "Turns the bone where it is, back and forth or all the way round: rocking or twisting the hips, the chest, the head...",
+                });
             }
         }
         else
@@ -491,6 +501,13 @@ public sealed unsafe class PropsTab
             IndexHint = _addOn.ObjectIndex,
             Bone = bone,
         };
+        if (kind == MotionKind.Turn)
+        {
+            // (a twist left and right, 30 degrees in all, to start from)
+            m.FullSpin = false;
+            m.Angle = 30f;
+            m.Pitch = -90f;
+        }
         if (kind == MotionKind.Cycle)
             m.Points = new() { new MotionPoint(new Vector3(0f, 0.05f, 0.05f)), new MotionPoint(new Vector3(0f, 0f, 0.1f)) };
         MotionList.Add(m);
@@ -535,6 +552,7 @@ public sealed unsafe class PropsTab
         {
             MotionKind.Piston => "Strokes per second.",
             MotionKind.Wheel => "Turns (or swings) per second.",
+            MotionKind.Turn => "Swings (or full turns) per second.",
             _ => "Laps per second.",
         });
 
@@ -565,6 +583,53 @@ public sealed unsafe class PropsTab
             }
             SaveWhenDone();
             Tooltip("Turn (around) and tilt (up / down), from straight forward of the character.");
+        }
+
+        if (m.Kind == MotionKind.Turn)
+        {
+            // the three plain ways to turn, one press each (they set the axle above)
+            ImGui.TextDisabled("Turns:");
+            ImGui.SameLine();
+            if (ImGui.SmallButton("Twist (left / right)###motion_turn_twist")) { m.Yaw = 0f; m.Pitch = -90f; _config.Save(); }
+            Tooltip("Round the up and down axle: the hips or chest twisting left and right.");
+            ImGui.SameLine();
+            if (ImGui.SmallButton("Rock (forward / back)###motion_turn_rock")) { m.Yaw = 90f; m.Pitch = 0f; _config.Save(); }
+            Tooltip("Round the side to side axle: the hips tilting forward and back.");
+            ImGui.SameLine();
+            if (ImGui.SmallButton("Sway (side to side)###motion_turn_sway")) { m.Yaw = 0f; m.Pitch = 0f; _config.Save(); }
+            Tooltip("Round the front to back axle: the hips tipping to one side and the other.");
+            bool full = m.FullSpin;
+            if (ImGui.Checkbox("Full spin###motion_tfull", ref full))
+            {
+                m.FullSpin = full;
+                _config.Save();
+            }
+            Tooltip("On: keeps turning all the way round. Off: swings back and forth over the angle.");
+            if (!m.FullSpin)
+            {
+                ImGui.SameLine();
+                float angle = m.Angle;
+                ImGui.SetNextItemWidth(ImGui.GetContentRegionAvail().X * 0.5f);
+                if (ImGui.SliderFloat("Angle###motion_tangle", ref angle, 1f, 180f, "%.0f°"))
+                    m.Angle = angle;
+                SaveWhenDone();
+                Tooltip("How far it swings in all.");
+                bool centred = m.Centered;
+                if (ImGui.Checkbox("Both ways###motion_tcentre", ref centred))
+                {
+                    m.Centered = centred;
+                    _config.Save();
+                }
+                Tooltip("On: swings the same amount each way from how the bone is held. Off: one way from how it's held, and back.");
+                ImGui.SameLine();
+            }
+            bool reverse = m.Reverse;
+            if (ImGui.Checkbox("Reverse###motion_treverse", ref reverse))
+            {
+                m.Reverse = reverse;
+                _config.Save();
+            }
+            Tooltip("Turns the other way.");
         }
 
         switch (m.Kind)
