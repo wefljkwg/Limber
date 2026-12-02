@@ -134,10 +134,14 @@ public static unsafe class SkinDetailBaker
     public static List<string> MapsFor(string name)
     {
         var found = new List<string>();
-        foreach (var s in States.Values)
+        // (beside the body's own map, its biggest: not the hands' and feet's)
+        long Size(State st)
         {
-            if (s.Name != name)
-                continue;
+            try { return Path.IsPathRooted(Plain(st.NormReal)) ? new FileInfo(Plain(st.NormReal)).Length : 0; } catch { return 0; }
+        }
+        var mine = States.Values.Where(st => st.Name == name && st.NormReal.Length > 0).OrderByDescending(Size).Take(1);
+        foreach (var s in mine)
+        {
             try
             {
                 string real = Plain(s.NormReal);
@@ -416,7 +420,7 @@ public static unsafe class SkinDetailBaker
             {
                 var (w, h, bgra) = ReadTex(l.File.Trim().Trim('"'));
                 if (w != W || h != H)
-                    bgra = Resize(bgra, w, h, W, H);
+                    continue; // (made for another of the body's textures: the hands' and feet's isn't the body's)
                 layers.Add((bgra, l.Strength * d.Strength));
             }
             catch (Exception e)
