@@ -724,6 +724,19 @@ float3 ApplyFx(Fx f, float3 c, float2 px, int2 mp, float3 wp, float3 rel, float3
         float bands = max(P.x, 2);
         float s = floor(d * bands) / (bands - 1);
         o = c * lerp(Am, 1, s) + Ba * step(1 - P.y * 0.1, pow(rim, 1)) ; break; }
+    case 52: { // Koikatsu skin shading: a soft tinted shadow by the light's direction and under curves, shine, rim
+        float ly = radians(P.w), lp = radians(f.Q.x);
+        float3 Lk = normalize(v * (cos(ly) * cos(lp)) + Right.xyz * (sin(ly) * cos(lp)) + Up.xyz * sin(lp));
+        float nl = dot(n, Lk);
+        float soft = 0.02 + P.z * 0.6;
+        float lit = smoothstep(P.y - soft, P.y + soft, nl);
+        lit *= 1 - f.Q.y * smoothstep(0.15, 0.9, -n.y);
+        float3 shadow = c * lerp(1, f.A.rgb, f.A.a) * (1 - P.x * 0.8);
+        o = lerp(shadow, c, lit);
+        float3 h = normalize(Lk + v);
+        o += Ba * f.Q.z * pow(saturate(dot(n, h)), 48) * (0.3 + 0.7 * lit);
+        o += Ba * f.Q.w * pow(saturate(rim), 3) * 0.6 * (0.4 + 0.6 * lit);
+        break; }
     case 46: { // Gold statue / chrome (metal keeping the shape)
         float3 r = reflect(-v, n);
         float env = 0.35 + 0.65 * saturate(r.y * 0.5 + 0.5) + 0.2 * sin(r.x * 8);
