@@ -284,6 +284,18 @@ public sealed class ShadersTab
             return done;
         }
         changed |= Slide("Strength", d.Strength, v => d.Strength = v, 3f, "All of the detail together.");
+        if(d.Source == 1)
+        {
+            string[] types = ["Muscular", "Soft", "Toned"];
+            int type = Math.Clamp(d.Type, 1, 3) - 1;
+            ImGui.SetNextItemWidth(Fit.Label(160f * ImGuiHelpers.GlobalScale));
+            if(ImGui.Combo("Skin type###sh_detail_type", ref type, types, types.Length))
+            {
+                d.Type = type + 1;
+                changed = true;
+            }
+            Tooltip("Koikatsu's three body detail types (its maker's Body > Skin type). Needs Koikatsu's folder set on Koikatsu > Import props.");
+        }
         if(d.Source == 0)
         {
             changed |= Slide("Hip lines", d.HipLines, v => d.HipLines = v, 3f, "The creases from the hips down to the groin, where the thighs meet the body.");

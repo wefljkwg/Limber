@@ -30,13 +30,14 @@ public sealed class SkinDetail
     public float Shins { get; set; } = 0.7f;
     public float ButtCrease { get; set; } = 0.8f;
     public float Back { get; set; } = 0.6f;
+    public int Type { get; set; } = 2;         // Koikatsu's map: 1 muscular, 2 soft, 3 toned
 
     public bool Active => On && Strength > 1e-3f;
 
     public SkinDetail Clone() => (SkinDetail)MemberwiseClone();
 
     public string Key() => Active
-        ? FormattableString.Invariant($"d{Source}|{Strength:0.##}|{HipLines:0.##}|{BellyFold:0.##}|{UpperBelly:0.##}|{Abs:0.##}|{Thighs:0.##}|{Knees:0.##}|{Shins:0.##}|{ButtCrease:0.##}|{Back:0.##}")
+        ? FormattableString.Invariant($"d{Source}.{Type}|{Strength:0.##}|{HipLines:0.##}|{BellyFold:0.##}|{UpperBelly:0.##}|{Abs:0.##}|{Thighs:0.##}|{Knees:0.##}|{Shins:0.##}|{ButtCrease:0.##}|{Back:0.##}")
         : "";
 }
 
@@ -118,7 +119,7 @@ public static class SkinDetailBaker
             string normGame = textures[at], normReal = normGame;
             try { normReal = Plugin.PluginInterface.GetIpcSubscriber<string, int, string>("Penumbra.ResolveGameObjectPath").InvokeFunc(normGame, index); } catch { }
             string suffix = Suffix(materialPath);
-            string pre = Hash(normReal + Stamp(normReal) + "|" + d.Key() + (FlipGreen ? "|f" : "") + "|" + suffix + "|v5");
+            string pre = Hash(normReal + Stamp(normReal) + "|" + d.Key() + (FlipGreen ? "|f" : "") + "|" + suffix + "|v6");
             var who = (index, pre);
             // (which models it wears is only known once it's drawn: asked a little later, see Tick)
             Waiting[who] = new Request(index, pre, normReal, suffix, d.Clone(), Environment.TickCount64 + 400, 0);
@@ -381,6 +382,390 @@ public static class SkinDetailBaker
         return h;
     }
 
+    // ---- Koikatsu's own detail maps, carried over onto this body
+
+    /// <summary>Koikatsu's folder (from the settings).</summary>
+    public static Func<string> KoikatsuFolder = () => "";
+
+    // A body measured the same way whichever game it's from: how far up it a point is (by its landmarks: floor, ankle,
+    // knee, hip, waist, chest, neck) and how far across its torso or its leg.
+    private sealed class Frame
+    {
+        public const int Bins = 128;
+        public const float SMin = -0.2f, SMax = 6.4f;
+        public readonly float[] L = new float[7];
+        public float Cx;
+        private readonly float[] _torso = new float[Bins];
+        private readonly float[][] _lo = [new float[Bins], new float[Bins]], _hi = [new float[Bins], new float[Bins]];
+        private readonly bool[] _torsoHas = new bool[Bins];
+        private readonly bool[][] _legHas = [new bool[Bins], new bool[Bins]];
+
+        public float S(float y)
+        {
+            for (int i = 0; i < 6; i++)
+                if (y < L[i + 1] || i == 5)
+                    return Math.Clamp(i + (y - L[i]) / MathF.Max(L[i + 1] - L[i], 1e-4f), SMin, SMax);
+            return SMax;
+        }
+
+        private static float Bin(float s) => (s - SMin) / (SMax - SMin) * (Bins - 1);
+
+        public void Add(Vector3 p)
+        {
+            float s = S(p.Y);
+            int bin = Math.Clamp((int)MathF.Round(Bin(s)), 0, Bins - 1);
+            if (s >= 3f)
+            {
+                _torso[bin] = MathF.Max(_torso[bin], MathF.Abs(p.X - Cx));
+                _torsoHas[bin] = true;
+            }
+            else
+            {
+                int side = p.X > Cx ? 0 : 1;
+                if (!_legHas[side][bin])
+                {
+                    _lo[side][bin] = _hi[side][bin] = p.X;
+                    _legHas[side][bin] = true;
+                }
+                _lo[side][bin] = MathF.Min(_lo[side][bin], p.X);
+                _hi[side][bin] = MathF.Max(_hi[side][bin], p.X);
+            }
+        }
+
+        private static void Fill(float[] a, bool[] has)
+        {
+            int first = Array.IndexOf(has, true);
+            if (first < 0)
+                return;
+            int last = Array.LastIndexOf(has, true);
+            for (int i = 0; i < first; i++) a[i] = a[first];
+            for (int i = last + 1; i < a.Length; i++) a[i] = a[last];
+            int prev = first;
+            for (int i = first + 1; i <= last; i++)
+            {
+                if (!has[i])
+                    continue;
+                for (int j = prev + 1; j < i; j++)
+                    a[j] = a[prev] + (a[i] - a[prev]) * ((j - prev) / (float)(i - prev));
+                prev = i;
+            }
+            for (int pass = 0; pass < 2; pass++)
+            {
+                var c = (float[])a.Clone();
+                for (int i = 1; i < a.Length - 1; i++)
+                    a[i] = (c[i - 1] + 2f * c[i] + c[i + 1]) * 0.25f;
+            }
+        }
+
+        public void Finish()
+        {
+            // (legs are only legs below the hips, the torso only above)
+            int hip = (int)MathF.Ceiling(Bin(3f));
+            var th = (bool[])_torsoHas.Clone();
+            for (int i = 0; i < hip && i < Bins; i++) th[i] = false;
+            // (above the armpits the arms are in the way: as wide as just under them)
+            int pit = (int)Bin(4.45f);
+            for (int i = pit + 1; i < Bins; i++)
+            {
+                th[i] = true;
+                _torso[i] = _torso[pit];
+            }
+            Fill(_torso, th);
+            for (int side = 0; side < 2; side++)
+            {
+                var lh = (bool[])_legHas[side].Clone();
+                for (int i = hip; i < Bins; i++) lh[i] = false;
+                Fill(_lo[side], lh);
+                Fill(_hi[side], lh);
+            }
+        }
+
+        private static float At(float[] a, float s)
+        {
+            float f = Math.Clamp(Bin(s), 0f, Bins - 1.001f);
+            int i = (int)f;
+            return a[i] + (a[i + 1] - a[i]) * (f - i);
+        }
+
+        /// <summary>Which part a point is on (0 torso, 1 and 2 the legs) and how far across it (-1..1).</summary>
+        public (int Region, float X) Rel(Vector3 p, float s, int region = -1)
+        {
+            if (region < 0)
+                region = s >= 3f ? 0 : p.X > Cx ? 1 : 2;
+            if (region == 0)
+                return (0, (p.X - Cx) / MathF.Max(At(_torso, s), 0.01f));
+            float lo = At(_lo[region - 1], s), hi = At(_hi[region - 1], s);
+            return (region, (p.X - (lo + hi) * 0.5f) / MathF.Max((hi - lo) * 0.5f, 0.01f));
+        }
+    }
+
+    private sealed class KoiDetail
+    {
+        private const int GW = 160, GH = 640;
+        private const float XMax = 1.2f;
+        private readonly float[] _u = new float[6 * GW * GH], _v = new float[6 * GW * GH], _z = new float[6 * GW * GH];
+        private readonly Vector3[] _t = new Vector3[6 * GW * GH], _b = new Vector3[6 * GW * GH];
+        private readonly byte[] _ok = new byte[6 * GW * GH];
+        private readonly Texture _map;
+
+        private static KoiDetail? _body;
+        private static readonly Dictionary<int, Texture> Maps = new();
+        private static (Vector3[] P, Vector2[] UV, int[] I)? _mesh;
+        private static readonly object Gate = new();
+
+        private static Dictionary<string, byte[]> Open(string name, out SerializedFile file)
+        {
+            string folder = KoikatsuFolder().Trim().Trim('"');
+            if (folder.Length == 0)
+                throw new InvalidOperationException("Koikatsu's folder isn't set (Koikatsu > Import props)");
+            string path = Path.Combine(folder, "abdata", "chara", name);
+            if (!File.Exists(path))
+                throw new InvalidOperationException($"abdata/chara/{name} wasn't found in Koikatsu's folder");
+            var files = UnityFs.Open(File.ReadAllBytes(path));
+            foreach (var (n, bytes) in files)
+                if (!n.EndsWith(".resS", StringComparison.OrdinalIgnoreCase) && !n.EndsWith(".resource", StringComparison.OrdinalIgnoreCase))
+                {
+                    file = new SerializedFile(bytes);
+                    return files;
+                }
+            throw new InvalidOperationException($"{name} couldn't be read");
+        }
+
+        public static KoiDetail Get(int type)
+        {
+            lock (Gate)
+            {
+                type = Math.Clamp(type, 1, 3);
+                if (!Maps.TryGetValue(type, out var map))
+                {
+                    var files = Open("mt_body_detail_00.unity3d", out var sf);
+                    foreach (var (id, e) in sf.Objects)
+                    {
+                        if (e.ClassId != 28)
+                            continue;
+                        var o = sf.Read(id);
+                        if (o == null || o.S("m_Name") != $"cf_body_0{type}_n")
+                            continue;
+                        map = Texture.Decode(o, files);
+                        break;
+                    }
+                    if (map == null)
+                        throw new InvalidOperationException($"Koikatsu's detail map cf_body_0{type}_n couldn't be read");
+                    Maps[type] = map;
+                }
+                if (_mesh == null)
+                {
+                    Open("oo_base.unity3d", out var sf);
+                    MeshData? best = null;
+                    foreach (var (id, e) in sf.Objects)
+                    {
+                        if (e.ClassId != 43)
+                            continue;
+                        var o = sf.Read(id);
+                        if (o == null || o.S("m_Name") != "o_body_a")
+                            continue;
+                        var m = MeshData.Read(o);
+                        if (m != null && m.UV.Length == m.P.Length && (best == null || m.P.Length > best.P.Length))
+                            best = m;
+                    }
+                    if (best == null)
+                        throw new InvalidOperationException("Koikatsu's body (o_body_a in oo_base) couldn't be read");
+                    _mesh = (best.P, best.UV, best.Indices);
+                }
+                return new KoiDetail(map, _mesh.Value);
+            }
+        }
+
+        private readonly Frame _frame = new();
+
+        private KoiDetail(Texture map, (Vector3[] P, Vector2[] UV, int[] I) mesh)
+        {
+            _map = map;
+            var (p, uv, ix) = mesh;
+            // Koikatsu's female body's landmarks (it's always the same body), from its floor
+            float floor = p.Min(v => v.Y);
+            float[] rel = [0f, 0.063f, 0.523f, 0.915f, 1.115f, 1.193f, 1.4495f];
+            for (int i = 0; i < 7; i++)
+                _frame.L[i] = floor + rel[i];
+            _frame.Cx = 0f;
+            foreach (var v in p)
+                if (MathF.Abs(v.X) < 0.24f) // (its arms are straight out: not the body's width)
+                    _frame.Add(v);
+            _frame.Finish();
+            Array.Fill(_z, float.NaN);
+            for (int t = 0; t + 2 < ix.Length; t += 3)
+            {
+                int i0 = ix[t], i1 = ix[t + 1], i2 = ix[t + 2];
+                Vector3 p0 = p[i0], p1 = p[i1], p2 = p[i2];
+                var c = (p0 + p1 + p2) / 3f;
+                if (MathF.Abs(c.X) > 0.26f && c.Y > _frame.L[5])
+                    continue; // (an arm)
+                var normal = Vector3.Cross(p1 - p0, p2 - p0);
+                if (normal.LengthSquared() < 1e-16f)
+                    continue;
+                // (which way round its triangles go: by which way the chest's faces face, see Winding)
+                normal *= Winding(p, ix);
+                int face = normal.Z >= 0f ? 0 : 1;
+                Vector2 u0 = uv[i0], u1 = uv[i1], u2 = uv[i2];
+                float du1 = u1.X - u0.X, dv1 = u1.Y - u0.Y, du2 = u2.X - u0.X, dv2 = u2.Y - u0.Y;
+                float det = du1 * dv2 - du2 * dv1;
+                if (MathF.Abs(det) < 1e-12f)
+                    continue;
+                var T = ((p1 - p0) * dv2 - (p2 - p0) * dv1) / det;
+                var B = ((p2 - p0) * du1 - (p1 - p0) * du2) / det;
+                if (T.LengthSquared() < 1e-14f || B.LengthSquared() < 1e-14f)
+                    continue;
+                T = Vector3.Normalize(T);
+                B = Vector3.Normalize(B);
+                float sc = _frame.S(c.Y);
+                int region = _frame.Rel(c, sc).Region;
+                Span<float> gx = stackalloc float[3], gy = stackalloc float[3];
+                Span<Vector3> pp = [p0, p1, p2];
+                for (int k = 0; k < 3; k++)
+                {
+                    float s = _frame.S(pp[k].Y);
+                    // (a corner over the hip line: measured as the part the triangle is on)
+                    if (region == 0) s = MathF.Max(s, 3f); else s = MathF.Min(s, 2.9999f);
+                    float rx = _frame.Rel(pp[k], s, region).X;
+                    gx[k] = (rx + XMax) / (2f * XMax) * (GW - 1);
+                    gy[k] = (s - Frame.SMin) / (Frame.SMax - Frame.SMin) * (GH - 1);
+                }
+                float area = (gx[1] - gx[0]) * (gy[2] - gy[0]) - (gx[2] - gx[0]) * (gy[1] - gy[0]);
+                if (MathF.Abs(area) < 1e-9f)
+                    continue;
+                int minX = Math.Max(0, (int)MathF.Floor(MathF.Min(gx[0], MathF.Min(gx[1], gx[2])))), maxX = Math.Min(GW - 1, (int)MathF.Ceiling(MathF.Max(gx[0], MathF.Max(gx[1], gx[2]))));
+                int minY = Math.Max(0, (int)MathF.Floor(MathF.Min(gy[0], MathF.Min(gy[1], gy[2])))), maxY = Math.Min(GH - 1, (int)MathF.Ceiling(MathF.Max(gy[0], MathF.Max(gy[1], gy[2]))));
+                int layer = (region * 2 + face) * GW * GH;
+                for (int y = minY; y <= maxY; y++)
+                    for (int x = minX; x <= maxX; x++)
+                    {
+                        float w0 = ((gx[1] - x) * (gy[2] - y) - (gx[2] - x) * (gy[1] - y)) / area;
+                        float w1 = ((gx[2] - x) * (gy[0] - y) - (gx[0] - x) * (gy[2] - y)) / area;
+                        float w2 = 1f - w0 - w1;
+                        if (w0 < -0.05f || w1 < -0.05f || w2 < -0.05f)
+                            continue;
+                        float z = p0.Z * w0 + p1.Z * w1 + p2.Z * w2;
+                        int at = layer + y * GW + x;
+                        if (!float.IsNaN(_z[at]) && (face == 0 ? z <= _z[at] : z >= _z[at]))
+                            continue;
+                        _z[at] = z;
+                        _u[at] = u0.X * w0 + u1.X * w1 + u2.X * w2;
+                        _v[at] = u0.Y * w0 + u1.Y * w1 + u2.Y * w2;
+                        _t[at] = T;
+                        _b[at] = B;
+                        _ok[at] = 1;
+                    }
+            }
+            // (gaps between its pieces: from beside them)
+            for (int l = 0; l < 6; l++)
+                for (int pass = 0; pass < 6; pass++)
+                {
+                    var was = (byte[])_ok.Clone();
+                    for (int y = 0; y < GH; y++)
+                        for (int x = 0; x < GW; x++)
+                        {
+                            int at = l * GW * GH + y * GW + x;
+                            if (was[at] != 0)
+                                continue;
+                            int from = x > 0 && was[at - 1] != 0 ? at - 1 : x < GW - 1 && was[at + 1] != 0 ? at + 1
+                                : y > 0 && was[at - GW] != 0 ? at - GW : y < GH - 1 && was[at + GW] != 0 ? at + GW : -1;
+                            if (from < 0)
+                                continue;
+                            _u[at] = _u[from]; _v[at] = _v[from]; _t[at] = _t[from]; _b[at] = _b[from];
+                            _ok[at] = 1;
+                        }
+                }
+        }
+
+        private static float _winding;
+
+        // +1 when the body's triangles face outwards counted one way round, -1 the other (the chest's must face forwards).
+        private static float Winding(Vector3[] p, int[] ix)
+        {
+            if (_winding != 0f)
+                return _winding;
+            float sum = 0f;
+            for (int t = 0; t + 2 < ix.Length; t += 3)
+            {
+                var n = Vector3.Cross(p[ix[t + 1]] - p[ix[t]], p[ix[t + 2]] - p[ix[t]]);
+                var c = (p[ix[t]] + p[ix[t + 1]] + p[ix[t + 2]]) / 3f;
+                // (outwards from the body's middle line, for everything near it)
+                if (MathF.Abs(c.X) < 0.2f)
+                    sum += n.Z * MathF.Sign(c.Z + 0.02f);
+            }
+            return _winding = sum >= 0f ? 1f : -1f;
+        }
+
+        /// <summary>The detail at a point of another body (measured by its own frame): which way the skin leans there.</summary>
+        public Vector3 Sample(Frame f, Vector3 p, Vector3 n)
+        {
+            float s = f.S(p.Y);
+            var (region, rx) = f.Rel(p, s);
+            float fade = S((MathF.Abs(n.Z) - 0.05f) / 0.3f) * S((s - 0.6f) / 0.4f) * S((6.25f - s) / 0.3f) * S((1.2f - MathF.Abs(rx)) / 0.1f);
+            if (fade <= 0f)
+                return Vector3.Zero;
+            rx = Math.Clamp(rx, -XMax, XMax);
+            int face = n.Z >= 0f ? 0 : 1;
+            float fx = (rx + XMax) / (2f * XMax) * (GW - 1), fy = (s - Frame.SMin) / (Frame.SMax - Frame.SMin) * (GH - 1);
+            int x0 = Math.Clamp((int)fx, 0, GW - 2), y0 = Math.Clamp((int)fy, 0, GH - 2);
+            float ax = fx - x0, ay = fy - y0;
+            int layer = (region * 2 + face) * GW * GH, at = layer + y0 * GW + x0;
+            float u, v;
+            int near = at + (ay > 0.5f ? GW : 0) + (ax > 0.5f ? 1 : 0);
+            if (_ok[at] != 0 && _ok[at + 1] != 0 && _ok[at + GW] != 0 && _ok[at + GW + 1] != 0
+                && MathF.Abs(_u[at] - _u[at + GW + 1]) < 0.05f && MathF.Abs(_v[at] - _v[at + GW + 1]) < 0.05f)
+            {
+                u = (_u[at] * (1 - ax) + _u[at + 1] * ax) * (1 - ay) + (_u[at + GW] * (1 - ax) + _u[at + GW + 1] * ax) * ay;
+                v = (_v[at] * (1 - ax) + _v[at + 1] * ax) * (1 - ay) + (_v[at + GW] * (1 - ax) + _v[at + GW + 1] * ax) * ay;
+            }
+            else if (_ok[near] != 0)
+            {
+                u = _u[near];
+                v = _v[near];
+            }
+            else
+                return Vector3.Zero;
+            // the map: Unity's packed bump map (across in alpha, up in green), row 0 at v = 0
+            float mx = u * _map.W - 0.5f, my = v * _map.H - 0.5f;
+            int px = Math.Clamp((int)MathF.Floor(mx), 0, _map.W - 2), py = Math.Clamp((int)MathF.Floor(my), 0, _map.H - 2);
+            float bx = Math.Clamp(mx - px, 0f, 1f), by = Math.Clamp(my - py, 0f, 1f);
+            float Px(int x, int y, int ch) => _map.Rgba[(y * _map.W + x) * 4 + ch] / 255f * 2f - 1f;
+            float Bi(int ch) => (Px(px, py, ch) * (1 - bx) + Px(px + 1, py, ch) * bx) * (1 - by) + (Px(px, py + 1, ch) * (1 - bx) + Px(px + 1, py + 1, ch) * bx) * by;
+            float nx = Bi(3), ny = Bi(1);
+            if (MathF.Abs(nx) < 0.012f) nx = 0f;
+            if (MathF.Abs(ny) < 0.012f) ny = 0f;
+            return (_t[near] * nx + _b[near] * ny) * fade;
+        }
+    }
+
+    private static readonly System.Text.RegularExpressions.Regex ArmBone = new("ude|j_te_|hito|naka|kusu|j_ko_|oya|n_hte|buki", System.Text.RegularExpressions.RegexOptions.Compiled);
+
+    // How much of each vertex is the body itself and not an arm or a hand.
+    private static float[] BodyShare(MdlRigger.MeshSurface s, MdlRigger.MeshSkin k)
+    {
+        var arm = k.Bones.Select(b => ArmBone.IsMatch(b)).ToArray();
+        var share = new float[s.P.Length];
+        for (int v = 0; v < share.Length; v++)
+        {
+            float a = 0f, all = 0f;
+            for (int j = 0; j < 8; j++)
+            {
+                int at = v * 8 + j;
+                if (at >= k.Weights.Length)
+                    break;
+                float w = k.Weights[at];
+                if (w <= 0f)
+                    continue;
+                all += w;
+                int bone = k.Indices[at];
+                if (bone < arm.Length && arm[bone])
+                    a += w;
+            }
+            share[v] = all > 1e-5f ? 1f - a / all : 1f;
+        }
+        return share;
+    }
+
     // ---- Making the map (a worker thread)
 
     private static string Bake(string normReal, List<string> models, SkinDetail d, string disk, string suffix)
@@ -441,6 +826,29 @@ public static class SkinDetailBaker
         b.ChestY = (Joint(meshes, "j_sebo_a", "j_sebo_b") ?? new Vector3(0f, b.WaistY + 0.12f, 0f)).Y;
         b.NeckY = (Joint(meshes, "j_sebo_c", "j_kubi") ?? new Vector3(0f, b.ChestY + 0.28f, 0f)).Y;
 
+        // Koikatsu's map: both bodies measured the same way
+        KoiDetail? koi = null;
+        Frame? frame = null;
+        var shares = new Dictionary<MdlRigger.MeshSurface, float[]>();
+        if (d.Source == 1)
+        {
+            koi = KoiDetail.Get(d.Type);
+            frame = new Frame { Cx = b.Cx };
+            float floor = meshes.Min(m => m.S.P.Length > 0 ? m.S.P.Min(v => v.Y) : 0f);
+            float[] marks = [floor, (b.AnkleL.Y + b.AnkleR.Y) * 0.5f, (b.KneeL.Y + b.KneeR.Y) * 0.5f, b.Hy, b.WaistY, b.ChestY, b.NeckY];
+            for (int i = 0; i < 7; i++)
+                frame.L[i] = i == 0 ? marks[0] : MathF.Max(marks[i], frame.L[i - 1] + 0.02f);
+            foreach (var (s, k) in meshes)
+            {
+                var share = BodyShare(s, k);
+                shares[s] = share;
+                for (int v = 0; v < s.P.Length; v++)
+                    if (share[v] > 0.5f)
+                        frame.Add(s.P[v]);
+            }
+            frame.Finish();
+        }
+
         var dx = new float[W * H];
         var dy = new float[W * H];
         var covered = new byte[W * H];
@@ -450,6 +858,7 @@ public static class SkinDetailBaker
             if (Suffix(s.Material) != suffix)
                 continue; // (another of the body's skins: its own texture)
             var tris = s.Triangles;
+            shares.TryGetValue(s, out var bodyShare);
             Parallel.For(0, tris.Length / 3, ti =>
             {
                 int i0 = tris[ti * 3], i1 = tris[ti * 3 + 1], i2 = tris[ti * 3 + 2];
@@ -491,8 +900,19 @@ public static class SkinDetailBaker
                         var p = p0 * w0 + p1 * w1 + p2 * w2;
                         var n = s.N[i0] * w0 + s.N[i1] * w1 + s.N[i2] * w2;
                         n = n.LengthSquared() > 1e-12f ? Vector3.Normalize(n) : Vector3.UnitZ;
-                        float gx = (Height(b, d, p + T * Eps, n) - Height(b, d, p - T * Eps, n)) / (2f * Eps);
-                        float gy = (Height(b, d, p + B * Eps, n) - Height(b, d, p - B * Eps, n)) / (2f * Eps);
+                        float gx, gy;
+                        if (koi != null)
+                        {
+                            float share = bodyShare == null ? 1f : bodyShare[i0] * w0 + bodyShare[i1] * w1 + bodyShare[i2] * w2;
+                            var lean = koi.Sample(frame!, p, n) * (S((share - 0.5f) / 0.4f) * 0.5f);
+                            gx = -Vector3.Dot(lean, T);
+                            gy = -Vector3.Dot(lean, B);
+                        }
+                        else
+                        {
+                            gx = (Height(b, d, p + T * Eps, n) - Height(b, d, p - T * Eps, n)) / (2f * Eps);
+                            gy = (Height(b, d, p + B * Eps, n) - Height(b, d, p - B * Eps, n)) / (2f * Eps);
+                        }
                         int at = py * W + px;
                         dx[at] = -gx;
                         dy[at] = -gy;
