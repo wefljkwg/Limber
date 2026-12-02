@@ -52,6 +52,7 @@ public sealed class MainWindow : Window
     public LimberPosesTab? LimberPosesTab { get; set; }
     public EntitiesTab? EntitiesTab { get; set; }
     public KoiImportTab? KoiImportTab { get; set; }
+    public KoiAnimTab? KoiAnimTab { get; set; }
     public HousingPropsTab? KoiPropsTab { get; set; }
     public LookAtTab? LookAtTab { get; set; }
     public MeasureTab? MeasureTab { get; set; }
@@ -157,6 +158,7 @@ public sealed class MainWindow : Window
 
         new("link", "Koikatsu", "Koikatsu link", "Pose FFXIV characters live from Koikatsu / KoiPose.", DrawKoikatsuPage),
         new("koiimport", "Koikatsu", "Import props", "Koikatsu's studio items converted into game models in a mod, to place in the scene.", () => KoiImportTab?.Draw(), () => KoiImportTab != null),
+        new("koianims", "Koikatsu", "Import animations", "Koikatsu's character animations converted into clips that play on a character here.", () => KoiAnimTab?.Draw(), () => KoiAnimTab != null),
         new("koiprops", "Koikatsu", "Props", "Place the Koikatsu props you converted: move, turn, size, or attach them to a bone.", () => KoiPropsTab?.Draw(), () => KoiPropsTab != null),
 
         new("video", "Experimental", "Video", "Motion capture from a video file.", () => _videoTab.Draw(), () => Cfg.ShowVideoTab),

@@ -473,6 +473,18 @@ public sealed class VideoTab : IDisposable
 
     // ---- Helpers
 
+    /// <summary>The clip list read again (clips made elsewhere, as by Koikatsu > Import animations).</summary>
+    public void RefreshClipList() => RefreshClips();
+
+    /// <summary>The clip list and the player, for another page.</summary>
+    public void DrawClipPlayer()
+    {
+        DrawClips();
+        DrawPlayback();
+        if (_message != null)
+            ImGui.TextColored(_messageIsError ? Bad : Dim, _message);
+    }
+
     private void RefreshClips()
     {
         try
