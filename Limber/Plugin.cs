@@ -2414,6 +2414,30 @@ public sealed class Plugin : IDalamudPlugin
                     return "  no such bone";
                 return System.FormattableString.Invariant($"  {who.Name} {a[2]} at {wf.Position.X:0.000} {wf.Position.Y:0.000} {wf.Position.Z:0.000}; root {wsk.RootPosition.X:0.000} {wsk.RootPosition.Y:0.000} {wsk.RootPosition.Z:0.000}; address {who.Address:X}");
             }
+            case "shape":
+            {
+                // actor shape INDEX [KEY VALUE ... | clear]: a character's Body shape sliders (1 = 100%); not saved by this
+                var so = ObjectTable[int.Parse(a[1])];
+                if(so == null)
+                    return "  not there";
+                var allShapes = _config.Ik.BodyShapes ??= new();
+                string sn = so.Name.TextValue;
+                if(a.Length > 2 && a[2] == "clear")
+                    allShapes.Remove(sn);
+                else
+                {
+                    if(!allShapes.TryGetValue(sn, out var sv))
+                        allShapes[sn] = sv = new Dictionary<string, float>();
+                    for(int k = 2; k + 1 < a.Length; k += 2)
+                    {
+                        if(!Limber.BodyShape.BodySliders.ByKey.ContainsKey(a[k]))
+                            return $"  no slider {a[k]}";
+                        sv[a[k]] = float.Parse(a[k + 1], System.Globalization.CultureInfo.InvariantCulture);
+                    }
+                }
+                return $"  {sn}: " + (allShapes.TryGetValue(sn, out var now) ? string.Join(", ", now.Select(kv => $"{kv.Key} {kv.Value:0.##}")) : "nothing")
+                    + $"; body shape on {_config.Ik.BodyShapeOn}, preview {_config.Ik.BodyShapePreview}, live rig {_config.Ik.LiveRig}; {Limber.Gpu.LiveRig.ReportFor(so.Address)}";
+            }
             case "files":
             {
                 // actor files INDEX [TEXT]: what the character is drawn with now (game path -> file), those containing TEXT

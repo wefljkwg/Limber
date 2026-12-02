@@ -445,6 +445,7 @@ public static class BodyShapeBuild
         public Vector3 Lobe;          // body axes, x outward for this side (zero: all round)
         public float Side;            // +1 / -1 for a side bone; 0 for the trunk (outward by where the vertex is)
         public float From, To, Amount;
+        public bool Ball;             // round: straight out from A (not from the line)
         public int Slider;            // (the live rig's terms: which slider)
 
         // How far straight out from the line it pushes this point.
@@ -457,6 +458,24 @@ public static class BodyShapeBuild
             dir = Vector3.Zero;
             amount = limit = 0f;
             var d = p - A;
+            if (Ball)
+            {
+                float far = d.Length();
+                if (far < 1e-5f)
+                    return false;
+                dir = d / far;
+                float round = 1f;
+                if (Lobe != Vector3.Zero)
+                {
+                    float side = Side != 0f ? Side : (p.X >= 0f ? 1f : -1f);
+                    // (most where the lobe points, easing to nothing a little behind it: no hard edge)
+                    float c = Vector3.Dot(dir, Vector3.Normalize(new Vector3(Lobe.X * side, Lobe.Y, Lobe.Z)));
+                    round = Smooth((c + 0.35f) / 1.35f * 2f);
+                }
+                amount = Amount * round;
+                limit = -0.85f * far;
+                return amount != 0f;
+            }
             float along = Vector3.Dot(d, U);
             var radial = d - U * along;
             float r = radial.Length();
@@ -521,9 +540,11 @@ public static class BodyShapeBuild
                         if (length > 1e-5f)
                             u = d / length;
                     }
+                    float outward = b.Position.X >= 0f ? 1f : -1f;
                     list.Add(new Sculpt
                     {
-                        Bone = bone, A = b.Position, U = u, L = length, Heights = m.Heights || m.Next == null, Lobe = m.Lobe,
+                        Ball = m.Ball,
+                        Bone = bone, A = b.Position + (m.Ball ? new Vector3(m.Centre.X * (BodySliders.HasSides(m.Bone) ? outward : 1f), m.Centre.Y, m.Centre.Z) : Vector3.Zero), U = u, L = length, Heights = m.Heights || m.Next == null, Lobe = m.Lobe,
                         Side = BodySliders.HasSides(m.Bone) ? (b.Position.X >= 0f ? 1f : -1f) : 0f,
                         From = m.From, To = m.To, Amount = m.Amount * v, Slider = unitIndex?.GetValueOrDefault(key) ?? 0,
                     });

@@ -82,12 +82,16 @@ public sealed record Morph
     public float To { get; init; } = 1f;
     public bool Heights { get; init; }
     public float Amount { get; init; }           // metres per unit
+    /// <summary>Round: the skin pushed straight out from a point (the bone, moved by <see cref="Centre"/>: body axes,
+    /// x outward for a side bone), not from a line: a part swelling all round (a breast, a cheek).</summary>
+    public bool Ball { get; init; }
+    public Vector3 Centre { get; init; }
 }
 
 /// <summary>Every slider the Body Shape tab has, in its groups.</summary>
 public static class BodySliders
 {
-    public static readonly string[] Groups = ["Size", "Breasts", "Butt", "Hips & waist", "Legs", "Arms & shoulders", "Torso"];
+    public static readonly string[] Groups = ["Venus body", "Size", "Breasts", "Butt", "Hips & waist", "Legs", "Arms & shoulders", "Torso"];
 
     /// <summary>A sculpting slider (shown live by the live rig, like the stomach bulge; Build can still bake it in).</summary>
     public static bool IsDetail(BodySlider s) => s.Morphs.Length > 0;
@@ -108,6 +112,10 @@ public static class BodySliders
     // The trunk: fuller where the lobe points, between heights (metres from the bone, + up).
     private static Morph Trunk(string bone, Vector3 lobe, float from, float to, float amount = 1f)
         => new() { Bone = bone, Lobe = lobe, From = from, To = to, Amount = amount * Step, Heights = true };
+
+    // A part swelling all round, out from a point in it (the bone, moved by centre), most where the lobe points.
+    private static Morph Round(string bone, Vector3 centre, Vector3 lobe, float amount)
+        => new() { Bone = bone, Ball = true, Centre = centre, Lobe = lobe, Amount = amount * Step, From = -1f, To = 1f };
 
     private const string Thigh = "j_asi_a_{side}", Knee = "j_asi_b_{side}", Shin = "j_asi_c_{side}", Ankle = "j_asi_d_{side}", Toes = "j_asi_e_{side}",
         UpperArm = "j_ude_a_{side}", Forearm = "j_ude_b_{side}", Hand = "j_te_{side}";
@@ -165,6 +173,69 @@ public static class BodySliders
     ];
 
     private const string Mune = "j_mune_{side}", Shiri = "iv_shiri_{side}";
+
+    // ---- The Venus body: an hourglass with very full breasts, wide hips, a big round butt and thick thighs. Blend
+    // shapes on the skin itself (the worn models' vertices, as the detail sliders are): no bone is scaled or moved.
+    // Amounts are centimetres at 100%.
+    private static readonly Morph[] VenusBreasts =
+    [
+        Round(Mune, new Vector3(0f, -0.01f, 0.02f), new Vector3(0f, -0.25f, 1f), 9f),   // forward and a little down
+        Round(Mune, new Vector3(0f, 0f, 0.02f), Any, 3.5f),                            // and fuller all round
+    ];
+    private static readonly Morph[] VenusHips =
+    [
+        Trunk("j_kosi", Out, -0.16f, 0.05f, 8f),
+        Trunk(Shiri, Out, -0.14f, 0.08f, 8f),
+        Limb(Thigh, Knee, Out, 0f, 0.5f, 7f),
+    ];
+    private static readonly Morph[] VenusButt =
+    [
+        Round(Shiri, new Vector3(-0.01f, 0.01f, 0.03f), new Vector3(0.25f, -0.1f, -1f), 10f),
+        Trunk("j_kosi", Back, -0.16f, 0.03f, 7f),
+        Limb(Thigh, Knee, Back, 0f, 0.4f, 6f),
+    ];
+    private static readonly Morph[] VenusThighs =
+    [
+        Limb(Thigh, Knee, Out, 0f, 0.9f, 6f),
+        Limb(Thigh, Knee, Forward, 0f, 0.9f, 5f),
+        Limb(Thigh, Knee, Back, 0.15f, 0.9f, 5f),
+        Limb(Thigh, Knee, In, 0.1f, 0.9f, 1.5f),
+    ];
+    private static readonly Morph[] VenusCalves =
+    [
+        Limb(Shin, Ankle, Any, 0f, 0.65f, 1.5f),
+        Limb(Shin, Ankle, Back, 0f, 0.6f, 2f),
+    ];
+    private static readonly Morph[] VenusWaist =
+    [
+        Trunk("j_sebo_a", Out, -0.05f, 0.1f, -2.5f),
+        Trunk("j_sebo_b", Out, -0.1f, -0.02f, -1.2f),
+    ];
+    private static readonly Morph[] VenusBelly =
+    [
+        Trunk("j_kosi", Forward, 0f, 0.1f, 2f),
+        Trunk("j_sebo_a", Forward, -0.08f, 0.04f, 1.2f),
+    ];
+
+    private static BodySlider Venus(string key, string name, string tip, params Morph[][] morphs) => new()
+    {
+        Key = key, Group = "Venus body", Name = name, Tip = tip + " A blend shape on the skin itself (no bones moved). 100% = the full look, up to 300%.",
+        Morphs = morphs.SelectMany(m => m).ToArray(), BuildOnly = true, Min = -1f, Max = 3f,
+    };
+
+    private static readonly BodySlider[] VenusSliders =
+    [
+        Venus("venus_all", "Venus body (everything)", "The whole look at once: very full breasts, a pinched waist, wide hips, a big round butt, thick thighs and fuller calves.",
+            VenusBreasts, VenusWaist, VenusBelly, VenusHips, VenusButt, VenusThighs, VenusCalves),
+        Venus("venus_breasts", "Venus breasts", "Very full, heavy breasts.", VenusBreasts),
+        Venus("venus_waist", "Venus waist", "The waist pinched in (an hourglass).", VenusWaist),
+        Venus("venus_belly", "Venus belly", "A soft, slightly round lower belly.", VenusBelly),
+        Venus("venus_hips", "Venus hips", "Very wide hips, flowing into the tops of the thighs.", VenusHips),
+        Venus("venus_butt", "Venus butt", "A very big, round butt.", VenusButt),
+        Venus("venus_thighs", "Venus thighs", "Very thick thighs (outward, front and back; only a little between them, so they don't cross).", VenusThighs),
+        Venus("venus_calves", "Venus calves", "Fuller calves to match the thighs.", VenusCalves),
+    ];
+
     // The pelvis's children that keep their own shape when the hips widen: the spine, the legs, the genitals.
     private static readonly string[] PelvisKeep = ["j_sebo_a", "j_asi_a_", "iv_ochinko", "iv_kougan", "iv_kintama", "iv_funyachin", "iv_ochin"];
 
@@ -315,6 +386,7 @@ public static class BodySliders
         new() { Key = "neck_thickness", Group = "Torso", Name = "Neck depth", Tip = "The neck thicker or thinner front to back only.",
             Ops = [new() { Bone = "j_kubi", Axes = OpAxes.FrontBack, Scale = 0.35f, Keep = OpKeep.Children }] },
         .. Details,
+        .. VenusSliders,
     ];
 
     public static readonly Dictionary<string, BodySlider> ByKey = All.ToDictionary(s => s.Key);
