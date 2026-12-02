@@ -361,14 +361,23 @@ public sealed class Plugin : IDalamudPlugin
             Limber.Gpu.LiveMeshSettings.BellyWanted = () => (_config.Ik.SoftBodyBelly?.Enabled ?? false) || _expansion.AnyBelly;
             Limber.Gpu.LiveMeshSettings.PartsWanted = () => ~7
                 | ((_config.Ik.SoftBody?.Enabled ?? true) ? 1 : 0) | ((_config.Ik.SoftBodyButt?.Enabled ?? true) ? 2 : 0) | ((_config.Ik.SoftBodyTesticles?.Enabled ?? true) ? 4 : 0);
+            // (the older "no belly physics on" list: now one of each character's part switches)
+            if(_config.Ik.NoBellyOn is { Count: > 0 } oldNoBelly)
+            {
+                var off = _config.Ik.PartsOff ??= new();
+                foreach(var n in oldNoBelly)
+                    off[n] = (off.TryGetValue(n, out int b) ? b : 0) | 8;
+                oldNoBelly.Clear();
+                _config.Ik.Save();
+            }
             Limber.Gpu.LiveRig.PartsFor = address =>
             {
-                var none = _config.Ik.NoBellyOn;
+                var none = _config.Ik.PartsOff;
                 if(none == null || none.Count == 0)
                     return -1;
                 foreach(var o in ObjectTable)
                     if(o != null && o.Address == address)
-                        return none.Contains(o.Name.TextValue) ? ~8 : -1;
+                        return none.TryGetValue(o.Name.TextValue, out int bits) ? ~bits : -1;
                 return -1;
             };
             _softBody.BoneStrength = () => _config.Ik.PropBoneStrength;
@@ -1906,13 +1915,15 @@ public sealed class Plugin : IDalamudPlugin
         }
         list.Sort((a, b) => a.Item3.CompareTo(b.Item3));
         var candidates = list.Take(12).Select(c => (c.Item1, c.Item2)).ToArray();
-        _softBody.Candidates = candidates;
-        _softBodyTesticles.Candidates = candidates;
-        _softBodyButt.Candidates = candidates;
-        // (no belly physics on the characters ticked for that)
-        var noBelly = _config.Ik.NoBellyOn;
-        _softBodyBelly.Candidates = noBelly == null || noBelly.Count == 0 ? candidates
-            : list.Where(c => ObjectTable[c.Item2] is not { } o || !noBelly.Contains(o.Name.TextValue)).Take(12).Select(c => (c.Item1, c.Item2)).ToArray();
+        // (each character's own part switches: a part ticked off on someone isn't simulated on them)
+        var partsOff = _config.Ik.PartsOff;
+        (nint, ushort)[] For(int bit) => partsOff == null || partsOff.Count == 0 ? candidates
+            : list.Where(c => ObjectTable[c.Item2] is not { } o || !partsOff.TryGetValue(o.Name.TextValue, out int bits) || (bits & bit) == 0)
+                .Take(12).Select(c => (c.Item1, c.Item2)).ToArray();
+        _softBody.Candidates = For(1);
+        _softBodyButt.Candidates = For(2);
+        _softBodyTesticles.Candidates = For(4);
+        _softBodyBelly.Candidates = For(8);
     }
 
     // The chosen character for the ray tracing page's fog (where they stand) and breath (their mouth, which way they face).

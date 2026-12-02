@@ -12,9 +12,9 @@ public static class GamePhysicsSection
     private static readonly Vector4 Warning = new(0.95f, 0.75f, 0.30f, 1f);
     private static readonly Vector4 Dim = new(0.65f, 0.65f, 0.65f, 1f);
 
-    public static void Draw(RigSettings config, ActorRef actor)
+    public static void Draw(RigSettings config, ActorRef actor, bool header = true)
     {
-        if(!ImGui.CollapsingHeader("The game's own physics (hair, clothes, body mods)###lmb_game_physics"))
+        if(header && !ImGui.CollapsingHeader("The game's own physics (hair, clothes, body mods)###lmb_game_physics"))
             return;
         var s = config.GamePhysics ??= new GamePhysicsSettings();
         var gp = GamePhysics.Current;

@@ -1342,105 +1342,6 @@ public sealed partial class LimberTab
                     ? _config.SoftBodyBelly ??= Limber.BodyRig.SoftBodySettings.BellyDefaults()
                     : _config.SoftBody ??= new Limber.BodyRig.SoftBodySettings();
 
-    /// <summary>The Rigging tab: one collapsible section per rigged part, then one build for all of them.</summary>
-    /// <summary>Opens the Body physics guide window.</summary>
-    public Action? ShowPhysicsHelp { get; set; }
-
-    public void DrawRiggingTab()
-    {
-        bool physicsOn = _config.BodyPhysicsOn;
-        if(ImGui.Checkbox("Body physics on###lmb_physics_on", ref physicsOn))
-        {
-            _config.BodyPhysicsOn = physicsOn;
-            _config.Save();
-        }
-        Tooltip("Turns all body physics on or off: the soft breasts, butt, testicles and belly, and the live mesh (off whenever Limber starts).");
-        {
-            bool only = _config.PhysicsOnlyTicked;
-            if(CharacterFilter.Draw("lmb_physics", "Body physics", ref only, _config.PhysicsCharacters ??= new(), _selection.ListCharacters(), _selection.Actor))
-            {
-                _config.PhysicsOnlyTicked = only;
-                _config.Save();
-            }
-        }
-        bool liveRig = _config.LiveRig;
-        if(ImGui.Checkbox("Live rig (no rigging, no redraw)###lmb_live_rig", ref liveRig))
-        {
-            _config.LiveRig = liveRig;
-            _config.Save();
-        }
-        Tooltip("Physics works on the chosen character straight away: Limber keeps the extra bones itself and bends the worn "
-            + "models on the graphics card, so nothing is rigged, built or redrawn. The Body shape page's detail sliders show "
-            + "live too.\nOne character at a time per outfit (the game shares a model between everyone wearing it). "
-            + "\"Rig everything\" below still works, and is lighter on the PC for several characters at once.");
-        if(liveRig)
-        {
-            bool ownModels = _config.OwnModelCopies;
-            ImGui.Indent();
-            if(ImGui.Checkbox("Added actors get their own models###lmb_own_models", ref ownModels))
-            {
-                _config.OwnModelCopies = ownModels;
-                _config.Save();
-            }
-            Tooltip("An actor you added that wears the same body or outfit as another character with physics gets its own copy of "
-                + "those models, so each has a soft body of its own (the game otherwise keeps one model for everyone wearing it, and "
-                + "what touches one shows on all). Done through a temporary collection in the mod manager, with one redraw of the "
-                + "actor; never on your own character. If you change what the actor wears it's redrawn a couple of times while its "
-                + "copies are made again.");
-            if(Limber.Rig.OwnModels.Note.Length > 0)
-                ImGui.TextDisabled(Limber.Rig.OwnModels.Note);
-            ImGui.Unindent();
-            bool separate = _config.LiveRigSeparate;
-            ImGui.Indent();
-            if(ImGui.Checkbox("Separate wobbles (experimental)###lmb_live_rig_separate", ref separate))
-            {
-                _config.LiveRigSeparate = separate;
-                _config.Save();
-            }
-            Tooltip("Characters wearing the same outfit or body each wobble on their own: the chosen character and the three "
-                + "nearest others with physics. Each gets its own copy of what it wears, and the game's draws of it are sent to "
-                + "that copy. Off: only the chosen character moves on a shared outfit.");
-            if(separate && Limber.Gpu.LiveRig.SeparateProblem.Length > 0)
-                ImGui.TextColored(Warning, "Separate wobbles: " + Limber.Gpu.LiveRig.SeparateProblem);
-            ImGui.Unindent();
-            var actor = _selection.Actor;
-            var report = actor.IsSet ? Limber.Gpu.LiveRig.ReportFor(actor.Address) : "";
-            if(report.Length > 0)
-                ImGui.TextWrapped(report);
-            if(Limber.Gpu.LiveRig.Status.Length > 0)
-                ImGui.TextDisabled(Limber.Gpu.LiveRig.Status);
-        }
-        ImGui.Separator();
-        if(ShowPhysicsHelp != null)
-        {
-            if(ImGui.Button("How to use this (step by step)###lmb_physics_help"))
-                ShowPhysicsHelp();
-            Tooltip("Opens a guide: what Body physics does, what you need, setting it up, the sliders, and what to do if it doesn't work.");
-            ImGui.Spacing();
-        }
-        // 1. Rig: one button for everything.
-        SeparatorText("Rig");
-        DrawOneClick();
-        DrawModelCheck();
-
-        // 2. Each part: on or off by itself, its physics settings tucked under it.
-        SeparatorText("Parts");
-        foreach(var part in Limber.BodyRig.RigParts.All)
-        {
-            using(ImRaii.PushId(part.Key))
-                DrawPartRow(part);
-        }
-
-        // 3. The skin's own physics: what the parts' "Skin" switches turn on, and the sliders used most.
-        SeparatorText("Skin physics");
-        DrawSkinPhysics();
-
-        ImGui.Spacing();
-        if(ImGui.CollapsingHeader("Skin physics: every setting, and starting it by hand###lmb_live_mesh"))
-            DrawLiveMesh();
-        GamePhysicsSection.Draw(_config, _selection.Actor);
-    }
-
     // Which setting is a part's "Skin" switch (the skin's own physics on that part).
     private static (Func<Limber.Gpu.LiveMeshSettings, bool> Get, Action<Limber.Gpu.LiveMeshSettings, bool> Set)? SkinSwitchOf(string key) => key switch
     {
@@ -1473,11 +1374,7 @@ public sealed partial class LimberTab
     private void DrawSkinPhysics()
     {
         var live = Limber.Gpu.LiveSoftBody.Settings();
-        ImGui.TextWrapped("What touches a part dents, squeezes and lifts its skin itself. Each part above has its own Skin switch; a part nothing is near costs nothing.");
-        ImGui.AlignTextToFramePadding();
-        ImGui.TextUnformatted("Thighs");
-        ImGui.SameLine(160 * ImGuiHelpers.GlobalScale);
-        DrawSkinSwitch("thighs", "Thighs");
+        ImGui.TextWrapped("What touches a part dents, squeezes and lifts its skin itself. Each part has its own Skin switch on the Parts tab; a part nothing is near costs nothing.");
         void Slider(string label, float value, Action<float> set, float min, float max, string tip, string format = "%.2f")
         {
             ImGui.SetNextItemWidth(Limber.UI.Fit.Fixed(180f * ImGuiHelpers.GlobalScale));
@@ -1499,9 +1396,10 @@ public sealed partial class LimberTab
     }
 
     // Step 1 of a per-vertex soft body: finding and rewriting the worn models' vertices on the GPU.
-    private unsafe void DrawLiveMesh()
+    private unsafe void DrawLiveMesh(int section)
     {
         var actor = _selection.Actor;
+        if(section == 0)
         {
             var liveSettings = Limber.Gpu.LiveSoftBody.Settings();
             bool auto = liveSettings.AutoStart;
@@ -1522,9 +1420,9 @@ public sealed partial class LimberTab
             if(Limber.Gpu.LiveSoftBody.AutoStatus.Length > 0 && _gpuStatus == null)
                 ImGui.TextDisabled(Limber.Gpu.LiveSoftBody.AutoStatus);
         }
-        bool manual = ImGui.TreeNode("Buffer list (manual, advanced)###lmb_gpu_manual");
-        if(manual)
+        if(section == 0)
         {
+        SeparatorText("Finding the model by hand");
         using(ImRaii.Disabled(!actor.IsSet))
         {
             if(ImGui.Button("Find the GPU buffers###lmb_gpu_probe"))
@@ -1552,8 +1450,6 @@ public sealed partial class LimberTab
             }
         }
             Tooltip("Then click Soft body on a \"vertices\" line of the body / top model.");
-            ImGui.TreePop();
-        }
         if(Limber.Gpu.LiveMesh.Wobbling)
         {
             ImGui.SameLine();
@@ -1569,6 +1465,9 @@ public sealed partial class LimberTab
             if(Limber.Gpu.LiveSoftBody.UsePhysics && Limber.Gpu.LiveSoftBody.PhysicsParticles > 0)
                 ImGui.TextDisabled($"Soft body: {Limber.Gpu.LiveSoftBody.PhysicsParticles} particles, {Limber.Gpu.LiveSoftBody.PhysicsMilliseconds:0.0} ms a step");
         }
+        }
+        if(section == 1)
+        {
         bool physics = Limber.Gpu.LiveSoftBody.UsePhysics;
         if(ImGui.Checkbox("Soft body physics###lmb_live_physics", ref physics))
         {
@@ -1585,15 +1484,6 @@ public sealed partial class LimberTab
                 _config.Save();
             Tooltip(tip);
         }
-        // Size works with the live mesh on too (it scales the breast bones; the live mesh follows them).
-        var breasts = SoftFor(Limber.BodyRig.RigParts.Breasts);
-        float size = breasts.Size;
-        ImGui.SetNextItemWidth(Limber.UI.Fit.Fixed(180f * ImGuiHelpers.GlobalScale));
-        if(ImGui.SliderFloat("Breast size###lmb_live_size", ref size, 0.1f, 3f, "%.2f"))
-            breasts.Size = size;
-        if(ImGui.IsItemDeactivatedAfterEdit())
-            _config.Save();
-        Tooltip("1 = unchanged. Same as Size under Breasts > Shape; the blend shapes work too.");
         LiveSlider("Mesh collision strength###lmb_live_strength", Limber.Gpu.LiveSoftBody.Strength, v => Limber.Gpu.LiveSoftBody.Strength = v, 0f, 1f,
             "How hard colliders dent the skin. 1 = stays outside colliders; lower = it sinks in.");
         float bone = Math.Clamp(_config.PropBoneStrength, 0f, 1f);
@@ -1610,17 +1500,14 @@ public sealed partial class LimberTab
             LiveSlider("Bulge###lmb_live_bulge", Limber.Gpu.LiveSoftBody.Bulge, v => Limber.Gpu.LiveSoftBody.Bulge = v, 0f, 2f,
                 "Swelling around a dent.");
         }
-        LiveSlider("Firmness###lmb_live_firm", Limber.Gpu.LiveSoftBody.Firmness, v => Limber.Gpu.LiveSoftBody.Firmness = v, 0f, 1f,
-            physics ? "How firmly it holds its shape (and springs back)." : "How fast it springs back.");
-        LiveSlider("Bounce###lmb_live_bounce", Limber.Gpu.LiveSoftBody.Bounce, v => Limber.Gpu.LiveSoftBody.Bounce = v, 0f, 1f,
-            physics ? "How long it keeps wobbling." : "Wobble on the way back.");
         {
             var live = Limber.Gpu.LiveSoftBody.Settings();
             LiveSlider("Smoothing###lmb_live_smooth", live.Smoothing, v => live.Smoothing = v, 0f, 1f,
                 "How smooth dents look. Higher: rounder edges; the dent keeps its depth (nothing shrinks).");
         }
-        if(physics && ImGui.TreeNode("More soft body settings###lmb_live_more"))
+        if(physics)
         {
+            SeparatorText("Fine tuning");
             var live = Limber.Gpu.LiveSoftBody.Settings();
             LiveSlider("Side firmness###lmb_live_side", live.SideFirmness, v => live.SideFirmness = v, 0f, 1f,
                 "How much firmer the skin is sideways than in and out. Higher: dents go in, but less sloshing about.");
@@ -1667,7 +1554,8 @@ public sealed partial class LimberTab
                 live.SideFirmness = d.SideFirmness; live.MaxBulge = d.MaxBulge; live.Carry = d.Carry; live.Smoothing = d.Smoothing;
                 _config.Save();
             }
-            ImGui.TreePop();
+        }
+        return;
         }
         if(_gpuStatus == Limber.Gpu.LiveSoftBody.ReadyingText && !Limber.Gpu.LiveSoftBody.Preparing)
             _gpuStatus = Limber.Gpu.LiveSoftBody.AutoStatus;
@@ -1757,50 +1645,6 @@ public sealed partial class LimberTab
         }
     }
 
-    // One part: its switch, collisions and whether it's running, on one line; the rest under "Settings".
-    private void DrawPartRow(Limber.BodyRig.RigPart part)
-    {
-        var soft = SoftFor(part);
-        bool enabled = soft.Enabled;
-        ImGui.AlignTextToFramePadding();
-        if(ImGui.Checkbox($"{part.Label}###lmb_part_on", ref enabled))
-        {
-            soft.Enabled = enabled;
-            _config.Save();
-        }
-        Tooltip($"Soft {part.Label.ToLowerInvariant()}: physics on every nearby character whose models are rigged.");
-        ImGui.SameLine(160 * ImGuiHelpers.GlobalScale);
-        DrawSkinSwitch(part.Key, part.Label);
-        ImGui.SameLine(250 * ImGuiHelpers.GlobalScale);
-        DrawSoftStatus(part);
-        if(part == Limber.BodyRig.RigParts.Belly && _selection.Actor.IsSet && !string.IsNullOrEmpty(_selection.Actor.Name))
-        {
-            // (per character: a slim one's belly shouldn't wobble because someone else's does)
-            var none = _config.NoBellyOn ??= new();
-            string who = _selection.Actor.Name!;
-            bool off = none.Contains(who);
-            if(ImGui.Checkbox($"No belly physics on {who}###lmb_no_belly", ref off))
-            {
-                if(off)
-                    none.Add(who);
-                else
-                    none.Remove(who);
-                _config.Save();
-            }
-            Tooltip("This character's belly stays still (no soft belly, no skin physics on it), whatever the switches above say. For slim characters. Kept by name.");
-        }
-        if(ImGui.TreeNode($"Settings###lmb_part_settings"))
-        {
-            DrawRigPart(part);
-            ImGui.TreePop();
-        }
-    }
-
-    /// <summary>
-    /// The Physics collisions page (Body): per soft part, what pushes it (its own arms, hands and thighs, other
-    /// characters' hands, the floor, a grown belly, collider props) and how it reacts (strength, margin, friction,
-    /// rebound, softness).
-    /// </summary>
     /// <summary>The Research page: the switch that lets Claude run tests through files.</summary>
     public void DrawResearchTab()
     {
@@ -1860,187 +1704,6 @@ public sealed partial class LimberTab
         }
     }
 
-    public void DrawCollisionsTab()
-    {
-        ImGui.TextWrapped("What pushes each soft part, and how it gives way. Works with Body physics on (and the part's physics on).");
-        if(!_config.BodyPhysicsOn)
-            ImGui.TextColored(Warning, "Body physics is off (Body > Body physics).");
-        // Every part's switches in one place (each part's own tab below has the rest).
-        if(ImGui.BeginTable("###lmb_collide_overview", 4, ImGuiTableFlags.SizingFixedFit | ImGuiTableFlags.RowBg))
-        {
-            ImGui.TableSetupColumn("Part");
-            ImGui.TableSetupColumn("Physics");
-            ImGui.TableSetupColumn("Collisions");
-            ImGui.TableSetupColumn("Skin");
-            ImGui.TableHeadersRow();
-            foreach(var part in Limber.BodyRig.RigParts.All)
-            {
-                using var rowId = ImRaii.PushId("ov_" + part.Key);
-                var soft = SoftFor(part);
-                ImGui.TableNextRow();
-                ImGui.TableNextColumn();
-                ImGui.AlignTextToFramePadding();
-                ImGui.TextUnformatted(part.Label);
-                ImGui.TableNextColumn();
-                bool enabled = soft.Enabled;
-                if(ImGui.Checkbox("###ov_on", ref enabled))
-                {
-                    soft.Enabled = enabled;
-                    _config.Save();
-                }
-                Tooltip($"{part.Label} physics (its bones: the jiggle).");
-                ImGui.TableNextColumn();
-                bool collide = soft.Collisions;
-                if(ImGui.Checkbox("###ov_collide", ref collide))
-                {
-                    soft.Collisions = collide;
-                    _config.Save();
-                }
-                Tooltip("What's on the body pushes it (set up in its tab below).");
-                ImGui.TableNextColumn();
-                DrawSkinSwitch(part.Key, part.Label);
-            }
-            ImGui.TableNextRow();
-            ImGui.TableNextColumn();
-            ImGui.AlignTextToFramePadding();
-            ImGui.TextUnformatted("Thighs");
-            ImGui.TableNextColumn();
-            ImGui.TableNextColumn();
-            ImGui.TableNextColumn();
-            DrawSkinSwitch("thighs", "Thighs");
-            ImGui.EndTable();
-        }
-        ImGui.Spacing();
-        using var bar = ImRaii.TabBar("###lmb_collide_tabs");
-        if(!bar.Success)
-            return;
-        foreach(var part in Limber.BodyRig.RigParts.All)
-        {
-            using var item = ImRaii.TabItem($"{part.Label}###lmb_collide_{part.Key}");
-            if(!item.Success)
-                continue;
-            using var id = ImRaii.PushId(part.Key);
-            DrawCollisions(part);
-        }
-    }
-
-    private void DrawCollisions(Limber.BodyRig.RigPart part)
-    {
-        var soft = SoftFor(part);
-        var col = soft.Collide ??= new();
-        bool changed = false;
-        if(!soft.Enabled)
-            ImGui.TextColored(Warning, $"{part.Label} physics is off (Body physics > Parts).");
-        bool on = soft.Collisions;
-        if(ImGui.Checkbox("Collisions on###c_on", ref on))
-        {
-            soft.Collisions = on;
-            changed = true;
-        }
-        Tooltip("Off: nothing on the body pushes it (collider props with Bone collision still do, if ticked below).");
-        void Check(string label, bool value, Action<bool> set, string tip)
-        {
-            if(ImGui.Checkbox(label, ref value))
-            {
-                set(value);
-                changed = true;
-            }
-            Tooltip(tip);
-        }
-        void Slider(string label, float value, Action<float> set, float min, float max, string tip, string format = "%.2f")
-        {
-            ImGui.SetNextItemWidth(Limber.UI.Fit.Fixed(200f * ImGuiHelpers.GlobalScale));
-            if(ImGui.SliderFloat(label, ref value, min, max, format))
-            {
-                set(value);
-                changed = true;
-            }
-            Tooltip(tip + " Ctrl+click to type.");
-        }
-        using(ImRaii.Disabled(!on))
-        {
-            SeparatorText("What pushes it");
-            Check("Its own upper arms###c_arms", col.OwnArms, v => col.OwnArms = v, "The character's own upper arms (squeezing the arms together pushes the breasts).");
-            if(col.OwnArms)
-            {
-                ImGui.Indent();
-                Slider("Arm size###c_arm_size", col.ArmSize, v => col.ArmSize = v, 0.2f, 3f, "How thick the arms are to it (1 = Limber's estimate).");
-                ImGui.Unindent();
-            }
-            Check("Its own hands and forearms###c_own_hands", col.OwnHands, v => col.OwnHands = v, "The character's own hands pressing in dent it and push it aside.");
-            Check("Other characters' hands and forearms###c_other_hands", col.OthersHands, v => col.OthersHands = v, "Anyone else nearby with Body physics: their hands push it.");
-            if(col.OwnHands || col.OthersHands)
-            {
-                ImGui.Indent();
-                Slider("Hand size###c_hand_size", col.HandSize, v => col.HandSize = v, 0.2f, 3f, "How thick hands and forearms are to it (1 = Limber's estimate).");
-                ImGui.Unindent();
-            }
-            Check("Its own thighs###c_thighs", col.Thighs, v => col.Thighs = v,
-                "Hip to knee. Only pushes where it goes deeper into the thigh than it rests (so it never pushes all the time).");
-            if(col.Thighs)
-            {
-                ImGui.Indent();
-                Slider("Thigh size###c_thigh_size", col.ThighSize, v => col.ThighSize = v, 0.2f, 3f, "How thick the thighs are to it (1 = Limber's estimate).");
-                ImGui.Unindent();
-            }
-            Check("The floor###c_floor", col.Floor, v => col.Floor = v, "It flattens on the ground under the character instead of going through.");
-            if(col.Floor)
-            {
-                ImGui.Indent();
-                Slider("Floor height (cm)###c_floor_h", col.FloorHeight, v => col.FloorHeight = v, -50f, 50f, "Moves the floor it meets up (+) or down (-) from the feet.", "%.1f");
-                ImGui.Unindent();
-            }
-            if(part != Limber.BodyRig.RigParts.Belly)
-                Check("A grown belly###c_belly", col.GrownBelly, v => col.GrownBelly = v, "A pregnant belly (Limber Animations) pushes it out of its way.");
-        }
-        Check("Collider props###c_props", col.Props, v => col.Props = v, "Collider props with Bone collision on (Scene > Props / Devices) push it.");
-
-        using(ImRaii.Disabled(!on && !col.Props))
-        {
-            SeparatorText("How it reacts");
-            Slider("Strength###c_strength", col.Strength, v => col.Strength = v, 0f, 1f, "1 = pushed fully out of what touches it; lower: it sinks in part way.");
-            Slider("Margin (cm)###c_margin", col.Margin, v => col.Margin = v, 0f, 5f, "Space kept between it and the body's colliders.", "%.1f");
-            Slider("Friction###c_friction", col.Friction, v => col.Friction = v, 0f, 1f, "How much it's held from sliding along what touches it (higher: it's dragged along).");
-            Slider("Rebound###c_rebound", col.Rebound, v => col.Rebound = v, 0f, 1f, "How much it bounces back off when it hits something (0: stops against it).");
-            Slider("Softness###c_soft", col.Softness, v => col.Softness = v, 0f, 1f, "0 = a hard edge; higher: light touches sink in a little and contact eases in (less jitter).");
-            if(part == Limber.BodyRig.RigParts.Testicles)
-                Slider("Sac slide###c_slide", col.SacSlide, v => col.SacSlide = v, 0f, 3f,
-                    "How far the whole sac slides out of the way when squeezed (thighs together, hands, props), instead of being dented.");
-            float steps = col.Substeps;
-            Slider("Steps a frame###c_substeps", steps, v => col.Substeps = (int)MathF.Round(v), 1f, 8f,
-                "How many small physics steps it takes each frame (at 60 fps; the same number per second at any frame rate). "
-                + "Collisions are worked out in every step, so fast arms and hands don't slip through. More: steadier, a little slower.", "%.0f");
-            Slider("Top speed (m/s)###c_maxspeed", col.MaxSpeed, v => col.MaxSpeed = v, 1f, 30f,
-                "The fastest it may wobble against the body (stops wild flicks after a hard hit).", "%.1f");
-        }
-
-        ImGui.Spacing();
-        if(ImGui.SmallButton("Defaults###c_defaults"))
-        {
-            soft.Collide = part == Limber.BodyRig.RigParts.Testicles ? Limber.BodyRig.CollisionSettings.TesticleDefaults()
-                : part == Limber.BodyRig.RigParts.Butt ? Limber.BodyRig.CollisionSettings.ButtDefaults()
-                : part == Limber.BodyRig.RigParts.Belly ? Limber.BodyRig.CollisionSettings.BellyDefaults()
-                : new Limber.BodyRig.CollisionSettings();
-            soft.Collisions = true;
-            changed = true;
-        }
-        ImGui.SameLine();
-        foreach(var other in Limber.BodyRig.RigParts.All.Where(p => p != part))
-        {
-            if(ImGui.SmallButton($"Copy to {other.Label.ToLowerInvariant()}###c_copy_{other.Key}"))
-            {
-                var target = SoftFor(other);
-                target.Collide = col.Clone();
-                target.Collisions = soft.Collisions;
-                changed = true;
-            }
-            ImGui.SameLine();
-        }
-        ImGui.NewLine();
-        if(changed)
-            _config.Save();
-    }
-
     // The belly: how pregnant the chosen character is (kept with its expansion, Limber Animations).
     private void DrawPregnancy()
     {
@@ -2078,14 +1741,9 @@ public sealed partial class LimberTab
         ImGui.Spacing();
     }
 
-    private void DrawRigPart(Limber.BodyRig.RigPart part)
+    private void DrawBonePlacement(Limber.BodyRig.RigPart part)
     {
-        if(part == Limber.BodyRig.RigParts.Belly)
-            DrawPregnancy();
-        DrawSoftBody(part);
-
-        if(!ImGui.TreeNode("Bone placement (advanced)###lmb_rig_placement"))
-            return;
+        ImGui.TextWrapped("The box the part's rig bones fill. Fitted by itself when the part is rigged; only change it if the part moves in the wrong place.");
         var shape = ShapeFor(part);
         bool changed = false;
         float size = shape.Size, forward = shape.Forward, up = shape.Up, outward = shape.Out, depth = shape.Depth;
@@ -2137,7 +1795,6 @@ public sealed partial class LimberTab
 
         if(_config.PreviewBreastRig && _config.RigPartKey == part.Key)
             DrawRigPreview(part, ShapeFor(part));
-        ImGui.TreePop();
     }
 
     private Limber.BodyRig.OneClickRig.Progress? _oneClick;
@@ -2360,18 +2017,24 @@ public sealed partial class LimberTab
         });
     }
 
-    private void DrawSoftBody(Limber.BodyRig.RigPart part)
+    private void DrawSoftBody(Limber.BodyRig.RigPart part, int section)
     {
         string softName = "Soft " + part.Label.ToLowerInvariant();
         var soft = SoftFor(part);
         bool changed = false;
 
+        bool cols = false;
         void Slider(string label, float value, Action<float> set, string tip, float min = -3f, float max = 3f)
         {
-            ImGui.SetNextItemWidth(Limber.UI.Fit.Fixed(180f * ImGuiHelpers.GlobalScale));
+            if(cols)
+                ImGui.TableNextColumn();
+            ImGui.SetNextItemWidth(Limber.UI.Fit.Fixed((cols ? 150f : 180f) * ImGuiHelpers.GlobalScale));
             if(ImGui.SliderFloat(label, ref value, min, max, "%.2f")) { set(value); changed = true; }
-            Tooltip(tip);
+            Tooltip(tip + " Ctrl+click to type.");
         }
+        if(section == 0)
+        {
+        cols = ImGui.GetContentRegionAvail().X > 520f * ImGuiHelpers.GlobalScale && ImGui.BeginTable("###lmb_soft_cols", 2, ImGuiTableFlags.SizingStretchSame);
         Slider("Firmness##lmb_soft", soft.Firmness, v => soft.Firmness = v, "How quickly it springs back.");
         Slider("Bounce##lmb_soft", soft.Bounce, v => soft.Bounce = v, "How long it keeps bouncing.");
         Slider("Weight##lmb_soft", soft.Weight, v => soft.Weight = v, "Heavier swings further and slower.");
@@ -2389,6 +2052,8 @@ public sealed partial class LimberTab
         if(part != Limber.BodyRig.RigParts.Belly)
         {
             bool still = soft.IgnoreModJiggle;
+            if(cols)
+                ImGui.TableNextColumn();
             if(ImGui.Checkbox("Ignore the body mod's own jiggle##lmb_soft", ref still)) { soft.IgnoreModJiggle = still; changed = true; }
             Tooltip("On: the part is held where the body mod's bone for it sits at rest, so only these settings move it. "
                 + "Off: the body mod's own physics (a Jiggle version's breast or butt bones) moves it too, on top of these, "
@@ -2402,9 +2067,14 @@ public sealed partial class LimberTab
             Slider("One sac##lmb_soft", soft.Together, v => soft.Together = v,
                 "How much both sides move together as one sac (0 = each swings on its own).", 0f, 1f);
         }
+        if(cols)
+        {
+            ImGui.EndTable();
+            cols = false;
+        }
+        }
 
-
-        if(ImGui.TreeNode("Shape###lmb_shape_node"))
+        if(section == 1)
         {
 
         Slider("Size##lmb_shape", soft.Size, v => soft.Size = v, "Overall size (1 = unchanged).", 0.1f, 3f);
@@ -2488,12 +2158,11 @@ public sealed partial class LimberTab
                 Move(4);
             }
         }
-        ImGui.TreePop();
         }
 
-        if(ImGui.TreeNode("Blend shapes###lmb_blend_node"))
+        if(section == 2)
         {
-        Tooltip("0 = off, 1 = full. Ctrl+click to type up to 3.");
+        ImGui.TextDisabled("0 = off, 1 = full. Ctrl+click to type up to 3.");
         var shapeList = Limber.BodyRig.BodyShapes.For(part);
         soft.Shapes ??= new();
         foreach(var shape in shapeList)
@@ -2511,10 +2180,10 @@ public sealed partial class LimberTab
             }
             Tooltip(shape.Tip);
         }
-        ImGui.TreePop();
         }
 
-        if(ImGui.SmallButton("Reset shape##lmb_shape"))
+        ImGui.Spacing();
+        if(section != 0 && ImGui.SmallButton("Reset shape and blend shapes##lmb_shape"))
         {
             soft.Size = soft.Width = soft.Height = soft.Projection = 1f;
             soft.Lift = soft.Spacing = 0f;
@@ -2524,7 +2193,7 @@ public sealed partial class LimberTab
             soft.Shapes = new();
             changed = true;
         }
-        if(ImGui.SmallButton($"Default {softName.ToLowerInvariant()}##lmb_soft"))
+        if(section == 0 && ImGui.SmallButton($"Default {softName.ToLowerInvariant()} motion##lmb_soft"))
         {
             // Physics back to this part's defaults; the shape is kept.
             var fresh = part == Limber.BodyRig.RigParts.Testicles
