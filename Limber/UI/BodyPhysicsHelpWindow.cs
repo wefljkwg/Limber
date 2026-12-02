@@ -12,6 +12,13 @@ public sealed class BodyPhysicsHelpWindow : Window
 
     private static readonly (string Title, string[] Lines)[] Sections =
     [
+        ("You need",
+        [
+            "1. A mod manager (Penumbra).",
+            "2. A body mod on your character (Bibo+, RUEXB+, YAB, TBSE...).",
+            "3. The skeleton mod your body mod asks for (IVCS or YAS). Without it only the breasts work.",
+            "4. To be in GPose (or tick \"Also run outside GPose\" in Settings > Advanced).",
+        ]),
         ("Turn it on",
         [
             "1. Go into GPose.",
@@ -29,13 +36,13 @@ public sealed class BodyPhysicsHelpWindow : Window
         [
             "Nothing moves: check \"Body physics on\" is ticked, the part is ticked, and you're in GPose.",
             "A part says \"not running\": wait a moment, or change outfit and back.",
-            "Still nothing: your character needs a body mod and its skeleton mod (IVCS or YAS).",
+            "Still nothing: go through \"You need\" above again.",
         ]),
     ];
 
     public BodyPhysicsHelpWindow() : base("Body physics - how to use it###LimberBodyPhysicsHelp")
     {
-        Size = new Vector2(480, 400);
+        Size = new Vector2(480, 500);
         SizeCondition = ImGuiCond.FirstUseEver;
     }
 
