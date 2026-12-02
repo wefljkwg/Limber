@@ -76,7 +76,7 @@ public sealed partial class LimberTab
     {
         if(!ImGui.BeginTable("###lmb_parts_table", status ? 5 : 4, ImGuiTableFlags.SizingFixedFit | ImGuiTableFlags.RowBg | ImGuiTableFlags.BordersInnerH))
             return;
-        ImGui.TableSetupColumn("Part");
+        ImGui.TableSetupColumn("Part", ImGuiTableColumnFlags.WidthFixed, 90f * ImGuiHelpers.GlobalScale);
         ImGui.TableSetupColumn("Physics");
         ImGui.TableSetupColumn("Collisions");
         ImGui.TableSetupColumn("Skin");
@@ -114,7 +114,7 @@ public sealed partial class LimberTab
                 }
             Tooltip("Arms, hands, thighs and the floor push it (which ones, and how: Body > Physics collisions).");
             Centre();
-            DrawSkinSwitch(part.Key, part.Label);
+            DrawSkinSwitch(part.Key, part.Label, true);
             if(status)
             {
                 ImGui.TableNextColumn();
@@ -130,7 +130,7 @@ public sealed partial class LimberTab
         ImGui.TableNextColumn();
         ImGui.TableNextColumn();
         Centre();
-        DrawSkinSwitch("thighs", "Thighs");
+        DrawSkinSwitch("thighs", "Thighs", true);
         if(status)
         {
             ImGui.TableNextColumn();
@@ -210,7 +210,8 @@ public sealed partial class LimberTab
         (string Key, string Label)[] parts = [("breasts", "Breasts"), ("butt", "Butt"), ("testicles", "Testicles"), ("belly", "Belly"), ("thighs", "Thighs")];
         if(ImGui.BeginTable("###lmb_who_table", 2 + parts.Length, ImGuiTableFlags.SizingFixedFit | ImGuiTableFlags.RowBg | ImGuiTableFlags.BordersInnerH))
         {
-            ImGui.TableSetupColumn("Character");
+            ImGui.TableSetupColumn("Character", ImGuiTableColumnFlags.WidthFixed,
+                MathF.Max(120f * ImGuiHelpers.GlobalScale, names.Select(n => ImGui.CalcTextSize(n + " (not here)").X).DefaultIfEmpty(0f).Max()));
             ImGui.TableSetupColumn("On");
             foreach(var p in parts)
                 ImGui.TableSetupColumn(p.Label);
@@ -428,7 +429,7 @@ public sealed partial class LimberTab
 
         void Slider(string label, float value, Action<float> set, float min, float max, string tip, string format = "%.2f", float width = 170f)
         {
-            ImGui.SetNextItemWidth(Limber.UI.Fit.Fixed(width * scale));
+            ImGui.SetNextItemWidth(label.StartsWith("###") ? width * scale : Limber.UI.Fit.Fixed(width * scale));
             if(ImGui.SliderFloat(label, ref value, min, max, format))
             {
                 set(value);
@@ -461,6 +462,8 @@ public sealed partial class LimberTab
             SeparatorText("What pushes it");
             if(ImGui.BeginTable("###c_pushers", 2, ImGuiTableFlags.SizingFixedFit))
             {
+                ImGui.TableSetupColumn("###c_what");
+                ImGui.TableSetupColumn("###c_size", ImGuiTableColumnFlags.WidthFixed, 120f * scale);
                 Pusher("Own upper arms###c_arms", col.OwnArms, v => col.OwnArms = v, "The character's own upper arms (squeezing the arms together pushes the breasts).",
                     () => Slider("###c_arm_size", col.ArmSize, v => col.ArmSize = v, 0.2f, 3f, "How thick the arms are to it (1 = Limber's estimate).", "size %.2f", 110f));
                 Pusher("Own hands and forearms###c_own_hands", col.OwnHands, v => col.OwnHands = v, "The character's own hands pressing in dent it and push it aside.",

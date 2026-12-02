@@ -1354,13 +1354,13 @@ public sealed partial class LimberTab
     };
 
     /// <summary>A part's "Skin" switch: the skin's own physics on it (dents, squeezes, being lifted), on or off by itself.</summary>
-    private void DrawSkinSwitch(string key, string label)
+    private void DrawSkinSwitch(string key, string label, bool bare = false)
     {
         if(SkinSwitchOf(key) is not { } sw)
             return;
         var live = Limber.Gpu.LiveSoftBody.Settings();
         bool on = sw.Get(live);
-        if(ImGui.Checkbox($"Skin###lmb_skin_{key}", ref on))
+        if(ImGui.Checkbox($"{(bare ? "" : "Skin")}###lmb_skin_{key}", ref on))
         {
             sw.Set(live, on);
             _config.Save();
@@ -1475,9 +1475,12 @@ public sealed partial class LimberTab
             _config.Save();
         }
         Tooltip("On: the whole breast is a soft body (hands dent the skin and move the breast, it bulges, both breasts push on each other, it wobbles).\nOff: the older skin-only dent.");
+        bool liveCols = false;
         void LiveSlider(string label, float value, Action<float> set, float min, float max, string tip, string format = "%.2f")
         {
-            ImGui.SetNextItemWidth(Limber.UI.Fit.Fixed(180f * ImGuiHelpers.GlobalScale));
+            if(liveCols)
+                ImGui.TableNextColumn();
+            ImGui.SetNextItemWidth(Limber.UI.Fit.Fixed((liveCols ? 150f : 180f) * ImGuiHelpers.GlobalScale));
             if(ImGui.SliderFloat(label, ref value, min, max, format))
                 set(value);
             if(ImGui.IsItemDeactivatedAfterEdit())
@@ -1509,6 +1512,7 @@ public sealed partial class LimberTab
         {
             SeparatorText("Fine tuning");
             var live = Limber.Gpu.LiveSoftBody.Settings();
+            liveCols = ImGui.GetContentRegionAvail().X > 520f * ImGuiHelpers.GlobalScale && ImGui.BeginTable("###lmb_live_cols", 2, ImGuiTableFlags.SizingStretchSame);
             LiveSlider("Side firmness###lmb_live_side", live.SideFirmness, v => live.SideFirmness = v, 0f, 1f,
                 "How much firmer the skin is sideways than in and out. Higher: dents go in, but less sloshing about.");
             LiveSlider("Max bulge (cm)###lmb_live_bulge_max", live.MaxBulge, v => live.MaxBulge = v, 0.2f, 6f,
@@ -1523,14 +1527,18 @@ public sealed partial class LimberTab
             LiveSlider("Steadiness###lmb_live_steady", live.Steadiness, v => live.Steadiness = v, 0f, 0.9f,
                 "Smooths frame-to-frame jitter of the skin (higher: calmer, but it trails fast moves a little).");
             int accuracy = live.Accuracy;
-            ImGui.SetNextItemWidth(Limber.UI.Fit.Fixed(180f * ImGuiHelpers.GlobalScale));
+            if(liveCols)
+                ImGui.TableNextColumn();
+            ImGui.SetNextItemWidth(Limber.UI.Fit.Fixed((liveCols ? 150f : 180f) * ImGuiHelpers.GlobalScale));
             if(ImGui.SliderInt("Accuracy###lmb_live_accuracy", ref accuracy, 2, 16))
                 live.Accuracy = accuracy;
             if(ImGui.IsItemDeactivatedAfterEdit())
                 _config.Save();
             Tooltip("Solver passes a 60 fps frame, shared out over the steps. Higher: firmer contact and less jitter; costs more time (see the ms above).");
             int substeps = live.Substeps;
-            ImGui.SetNextItemWidth(Limber.UI.Fit.Fixed(180f * ImGuiHelpers.GlobalScale));
+            if(liveCols)
+                ImGui.TableNextColumn();
+            ImGui.SetNextItemWidth(Limber.UI.Fit.Fixed((liveCols ? 150f : 180f) * ImGuiHelpers.GlobalScale));
             if(ImGui.SliderInt("Steps a frame###lmb_live_substeps", ref substeps, 1, 8))
                 live.Substeps = substeps;
             if(ImGui.IsItemDeactivatedAfterEdit())
@@ -1545,6 +1553,11 @@ public sealed partial class LimberTab
                 "How deep the exact shape of what touches is pressed into the skin (fingers' outline).", "%.1f");
             LiveSlider("Cling range (cm)###lmb_live_cling_range", live.ClingRange, v => live.ClingRange = v, 0.5f, 10f,
                 "How far skin reaches to cling onto a collider that has Skin cling (Devices > the collider).", "%.1f");
+            if(liveCols)
+            {
+                ImGui.EndTable();
+                liveCols = false;
+            }
             if(ImGui.SmallButton("Defaults###lmb_live_defaults"))
             {
                 var d = new Limber.Gpu.LiveMeshSettings();
