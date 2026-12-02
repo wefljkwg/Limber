@@ -767,7 +767,7 @@ public sealed unsafe class Shaders : IDisposable
                     {
                         var data = Limber.UI.LimberTab.ReadModelFile(model);
                         materials = data != null && IsPenisModel(data)
-                            ? Limber.BodyRig.MdlRigger.MeshRanges(data, 0).Select(m => m.Material).Where(m => !Limber.BodyRig.MdlRigger.IsSkinMaterial(m))
+                            ? Limber.BodyRig.MdlRigger.MeshRanges(data, 0).Select(m => m.Material).Where(m => !Limber.BodyRig.MdlRigger.IsSkinMaterial(m) && !m.Contains("cum", StringComparison.OrdinalIgnoreCase))
                                 .Select(m => System.IO.Path.GetFileName(m.Replace('\\', '/'))).Distinct().ToArray()
                             : [];
                         PenisModels[key] = materials;

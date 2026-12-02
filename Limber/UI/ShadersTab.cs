@@ -421,7 +421,8 @@ public sealed class ShadersTab
                 d.Layers.Add(new SkinDetailLayer { File = m, Strength = 1f });
             changed = true;
         }
-        float width = Fit.Label(160f * ImGuiHelpers.GlobalScale);
+        // (room kept on the right for the longest label and a map's two buttons)
+        float width = MathF.Max(120f * ImGuiHelpers.GlobalScale, ImGui.GetContentRegionAvail().X - 270f * ImGuiHelpers.GlobalScale);
         bool Slide(string label, float value, Action<float> set, float min, float max, string tip)
         {
             float v = value;
@@ -437,10 +438,12 @@ public sealed class ShadersTab
                 : maps.Count > 0 ? "No maps are in yet, so the sliders below change nothing. Add one:"
                 : $"No other bump maps were found beside this body's own ({SkinDetailBaker.FolderFor(who)}), so the sliders below change nothing. Add one with \"Add a map\" (a .tex made for the same body).");
         // maps found beside the body's own that aren't in yet: one press each
+        bool offered = false;
         foreach(var m in maps)
         {
             if(d.Layers.Any(l => l.File.Equals(m, StringComparison.OrdinalIgnoreCase)))
                 continue;
+            offered = true;
             if(ImGui.SmallButton($"+ {System.IO.Path.GetFileNameWithoutExtension(m)}###sh_detail_found{m}"))
             {
                 d.Layers.Add(new SkinDetailLayer { File = m, Strength = 1f });
@@ -449,7 +452,8 @@ public sealed class ShadersTab
             Tooltip($"Blend this map in.\n{m}");
             ImGui.SameLine();
         }
-        ImGui.NewLine();
+        if(offered)
+            ImGui.NewLine();
         int remove = -1;
         for(int i = 0; i < d.Layers.Count; i++)
         {
