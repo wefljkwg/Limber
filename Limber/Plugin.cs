@@ -2414,10 +2414,20 @@ public sealed class Plugin : IDalamudPlugin
                         return "  not an actor Limber added";
                     string lf = string.Join(' ', a.Skip(3));
                     if(lf == "none")
+                    {
                         Limber.Rig.OwnModels.Extra.Remove(ei);
+                        Limber.Rig.OwnModels.ExtraManips.Remove(ei);
+                    }
                     else
-                        Limber.Rig.OwnModels.Extra[ei] = System.IO.File.ReadAllLines(lf).Select(l => l.Split('=', 2)).Where(p => p.Length == 2)
-                            .ToDictionary(p => p[0].Trim(), p => p[1].Trim(), StringComparer.OrdinalIgnoreCase);
+                    {
+                        var lines = System.IO.File.ReadAllLines(lf);
+                        // (a line "#manips BASE64": meta changes to go with the files)
+                        Limber.Rig.OwnModels.ExtraManips[ei] = lines.Where(l => l.StartsWith("#manips ")).Select(l => l[8..].Trim()).FirstOrDefault() ?? "";
+                        var map = new Dictionary<string, string>(StringComparer.OrdinalIgnoreCase);
+                        foreach(var p in lines.Where(l => !l.StartsWith('#')).Select(l => l.Split('=', 2)).Where(p => p.Length == 2))
+                            map[p[0].Trim()] = p[1].Trim();
+                        Limber.Rig.OwnModels.Extra[ei] = map;
+                    }
                     Limber.Rig.OwnModels.Drop(ei, false);
                     if(ObjectTable[ei] is { } eo)
                         return $"  {Limber.Rig.OwnModels.Make(eo, LimberTab.ReadModelFile)}: {Limber.Rig.OwnModels.Note}";

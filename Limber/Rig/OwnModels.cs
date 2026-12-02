@@ -79,6 +79,8 @@ public static class OwnModels
     /// <summary>Files to try on an actor (game path -> file), put in its own collection over what it's drawn with
     /// (console: actor own extra INDEX LISTFILE). Only for actors Limber added.</summary>
     public static readonly Dictionary<ushort, Dictionary<string, string>> Extra = new();
+    /// <summary>Meta changes to try with them (the mod manager's compressed form), as a second temporary mod.</summary>
+    public static readonly Dictionary<ushort, string> ExtraManips = new();
     public static int Count => Own.Count;
 
     private static string Root => Path.Combine(Plugin.PluginInterface.ConfigDirectory.FullName, "own_models");
@@ -196,6 +198,12 @@ public static class OwnModels
             }
             int added = pi.GetIpcSubscriber<string, Guid, Dictionary<string, string>, string, int, int>("Penumbra.AddTemporaryMod.V5")
                 .InvokeFunc(Tag, collection, redirects, manips ?? "", 0);
+            if (ExtraManips.TryGetValue(index, out var em) && em.Length > 0)
+            {
+                int ex = pi.GetIpcSubscriber<string, Guid, Dictionary<string, string>, string, int, int>("Penumbra.AddTemporaryMod.V5")
+                    .InvokeFunc(Tag + "Extra", collection, new Dictionary<string, string>(), em, 1);
+                played += $"; extra meta changes: {ex} (0 = taken)";
+            }
             int assigned = pi.GetIpcSubscriber<Guid, int, bool, int>("Penumbra.AssignTemporaryCollection.V5").InvokeFunc(collection, index, true);
             if (added != 0 || assigned != 0)
             {
