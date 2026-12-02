@@ -245,6 +245,26 @@ public sealed class ShadersTab
     {
         bool changed = false;
         var list = look.Fx ??= new();
+        {
+            // Koikatsu's skin shading: its own switch here (its settings show in the list below once it's on).
+            const string Koi = "Koikatsu skin shading";
+            int at = list.FindIndex(f => f.Kind == Koi);
+            bool has = at >= 0 && list[at].On;
+            if(ImGui.Checkbox("Koikatsu skin shading (soft tinted shadows, shine, rim)###sh_koi_skin", ref has))
+            {
+                if(!has && at >= 0)
+                    list.RemoveAt(at);
+                else if(has && at >= 0)
+                    list[at].On = true;
+                else if(has && list.Count < 8 && MaterialFx.DefOf(Koi) is { } kd)
+                    list.Add(MaterialFx.New(kd));
+                if(has)
+                    look.Roundness = MathF.Max(look.Roundness, 2.5f); // (soft shading shows every flat triangle otherwise)
+                changed = true;
+            }
+            Tooltip("Shades this look's part like Koikatsu does skin: a warm shadow following the body's curves, a glossy shine and a rim of light. "
+                + "Its colours and sliders appear just below once it's ticked. Best on a look whose Part is Skin.");
+        }
         ImGui.TextDisabled($"Material effects ({list.Count}/8, applied top to bottom)");
         ImGui.SetNextItemWidth(Fit.Fixed(240f * ImGuiHelpers.GlobalScale));
         using(var combo = ImRaii.Combo("###sh_fx_add", "Add a material effect..."))
