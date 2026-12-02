@@ -47,13 +47,14 @@ public sealed class ShaderLook
     public bool EffectOn(string part) => part.Equals("Gear", StringComparison.OrdinalIgnoreCase) ? EffectOutfit : EffectBody;
 
     public bool HideBody { get; set; }              // their body not drawn, only the effects (glass, slime... show what's behind)
+    public SkinDetail? Detail { get; set; }         // creases and muscle lines in the body's own bump map (Skin looks)
 
     public bool ChangesMaterial()
     {
         var t = Tint ?? [1f, 1f, 1f];
         float ta = Shaders.Alpha(t);
         return ta > 1e-3f && (MathF.Abs(t[0] - 1f) > 1e-3f || MathF.Abs(t[1] - 1f) > 1e-3f || MathF.Abs(t[2] - 1f) > 1e-3f)
-               || MathF.Abs(Brightness - 1f) > 1e-3f || GlowStrength * Shaders.Alpha(Glow) > 1e-3f;
+               || MathF.Abs(Brightness - 1f) > 1e-3f || GlowStrength * Shaders.Alpha(Glow) > 1e-3f || Detail is { Active: true };
     }
 
     public bool HasEffects() => LightStrength > 0f || RimStrength > 0f || OutlineWidth > 0f || SeeThrough || Pixelate >= 1f || HideBody || (Fx?.Any(f => f.On) ?? false)
@@ -68,6 +69,7 @@ public sealed class ShaderLook
         c.Rim = (float[])(Rim ?? [0.55f, 0.8f, 1f]).Clone();
         c.Outline = (float[])(Outline ?? [0f, 0f, 0f]).Clone();
         c.Fx = (Fx ?? new()).Select(f => f.Clone()).ToList();
+        c.Detail = Detail?.Clone();
         return c;
     }
 
@@ -77,7 +79,7 @@ public sealed class ShaderLook
         var t = Tint ?? [1f, 1f, 1f];
         var g = Glow ?? [1f, 1f, 1f];
         return FormattableString.Invariant(
-            $"{Part}|{(MaterialBody ? "b" : "")}{(MaterialOutfit ? "o" : "")}|{t[0]:0.###},{t[1]:0.###},{t[2]:0.###},{Shaders.Alpha(t):0.###}|{Brightness:0.###}|{g[0]:0.###},{g[1]:0.###},{g[2]:0.###},{Shaders.Alpha(g):0.###}|{GlowStrength:0.###}|{Shine:0.###}|{Reflection:0.###}|{Bumps:0.###}");
+            $"{Part}|{(MaterialBody ? "b" : "")}{(MaterialOutfit ? "o" : "")}|{t[0]:0.###},{t[1]:0.###},{t[2]:0.###},{Shaders.Alpha(t):0.###}|{Brightness:0.###}|{g[0]:0.###},{g[1]:0.###},{g[2]:0.###},{Shaders.Alpha(g):0.###}|{GlowStrength:0.###}|{Shine:0.###}|{Reflection:0.###}|{Bumps:0.###}") + (Detail?.Key() ?? "");
     }
 }
 
@@ -300,6 +302,8 @@ public sealed unsafe class Shaders : IDisposable
             _checked = now;
             CheckCopies(redraw);
         }
+        while (SkinDetailBaker.Redraw.TryDequeue(out ushort baked))
+            redraw.Add(baked);
         MakeCopies(redraw);
         foreach (var index in redraw)
             Appearance.RedrawNative(index);
@@ -425,6 +429,12 @@ public sealed unsafe class Shaders : IDisposable
             if (data == null)
                 return false;
             var changed = Apply(data, look);
+            if (part == "Skin" && look.Detail is { Active: true } detail && SkinDetailBaker.IsBodySkin(path))
+            {
+                changed = SkinDetailBaker.Apply(changed, index, detail, out bool pending);
+                if (pending)
+                    return false; // (its map is being made: drawn again when it's ready)
+            }
             string who = Characters.TryGetValue(AddressOf(index), out var c) ? c.Name : "";
             string tag = $"i{index}_{System.Threading.Interlocked.Increment(ref _copies):x4}";
             string name = System.IO.Path.GetFileName(path);

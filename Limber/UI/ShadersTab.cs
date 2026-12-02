@@ -214,6 +214,7 @@ public sealed class ShadersTab
         bool hide = look.HideBody;
         if(ImGui.Checkbox("Hide their body (effects only)###sh_fx_hide", ref hide)) { look.HideBody = hide; changed = true; }
         Tooltip("Their body (this part) isn't drawn, only the effects on it: the material effects then work on what's behind them, so Glass and Slime show the room through them, Heat haze bends it, and so on. Their shadow stays.");
+        changed |= DrawSkinDetail(look);
         changed |= DrawFx(look);
         if(look.HasEffects() && look.Enabled)
             ImGui.TextDisabled($"Marking {Limber.Gpu.EffectRenderer.Drawn} of the game's draws ({Limber.Gpu.EffectRenderer.Views} bone buffers found)");
@@ -237,6 +238,66 @@ public sealed class ShadersTab
             look.MaterialBody = look.MaterialOutfit = look.EffectBody = look.EffectOutfit = true;
             changed = true;
         }
+        return changed;
+    }
+
+    // Sliders being dragged (the detail is made again, and the character drawn again, only when one is let go).
+    private static readonly Dictionary<string, float> DetailEdit = new();
+
+    // Skin detail: creases, folds and muscle lines in the body's own bump map, lit by the game's own skin shader.
+    private bool DrawSkinDetail(ShaderLook look)
+    {
+        if(!look.Part.Equals("Skin", StringComparison.OrdinalIgnoreCase) && !look.Part.Equals("All", StringComparison.OrdinalIgnoreCase))
+            return false;
+        bool changed = false;
+        var d = look.Detail ??= new SkinDetail();
+        bool on = d.On;
+        if(ImGui.Checkbox("Skin detail (creases, folds and muscle lines in the skin itself)###sh_detail_on", ref on))
+        {
+            d.On = on;
+            changed = true;
+        }
+        Tooltip("Puts creases, folds and muscle lines into this character's own copy of its body's bump map, so the game's own skin shader lights them "
+            + "(real shadows, from the scene's light), as Koikatsu's body detail does. On the body only (not the face). The character is drawn again when it changes.");
+        if(!d.On)
+            return changed;
+        using var indent = ImRaii.PushIndent();
+        if(ImGui.RadioButton("Worked out from the body###sh_detail_src0", d.Source == 0)) { d.Source = 0; changed = true; }
+        Tooltip("Limber works out where each crease and line goes from the body's own shape, on any body mod.");
+        ImGui.SameLine();
+        if(ImGui.RadioButton("From Koikatsu's detail map###sh_detail_src1", d.Source == 1)) { d.Source = 1; changed = true; }
+        Tooltip("Koikatsu's own body detail map, carried over onto this body.");
+        int who = System.Runtime.CompilerServices.RuntimeHelpers.GetHashCode(look);
+        bool Slide(string label, float value, Action<float> set, float max, string tip)
+        {
+            string key = who + label;
+            float v = DetailEdit.TryGetValue(key, out var editing) ? editing : value;
+            ImGui.SetNextItemWidth(Fit.Label(160f * ImGuiHelpers.GlobalScale));
+            if(ImGui.SliderFloat($"{label}###sh_detail_{label}", ref v, 0f, max, "%.2f"))
+                DetailEdit[key] = v;
+            bool done = ImGui.IsItemDeactivatedAfterEdit();
+            if(done)
+                set(v);
+            if(done || !ImGui.IsItemActive())
+                DetailEdit.Remove(key);
+            Tooltip(tip + " Shows when you let go. Ctrl+click to type a value.");
+            return done;
+        }
+        changed |= Slide("Strength", d.Strength, v => d.Strength = v, 3f, "All of the detail together.");
+        if(d.Source == 0)
+        {
+            changed |= Slide("Hip lines", d.HipLines, v => d.HipLines = v, 3f, "The creases from the hips down to the groin, where the thighs meet the body.");
+            changed |= Slide("Lower belly fold", d.BellyFold, v => d.BellyFold = v, 3f, "The fold under a soft lower belly, and the belly's roundness above it.");
+            changed |= Slide("Upper belly crease", d.UpperBelly, v => d.UpperBelly = v, 3f, "A crease across the waist, above the navel.");
+            changed |= Slide("Abs", d.Abs, v => d.Abs = v, 3f, "The line down the middle of the stomach, the lines beside it and across it.");
+            changed |= Slide("Thigh lines", d.Thighs, v => d.Thighs = v, 3f, "The muscle line down the front of the thigh and the swell above the knee.");
+            changed |= Slide("Knees", d.Knees, v => d.Knees = v, 3f, "The kneecap and the dimples under it.");
+            changed |= Slide("Shins and calves", d.Shins, v => d.Shins = v, 3f, "The shin's ridge down the front, and the line between the calf muscles at the back.");
+            changed |= Slide("Butt crease", d.ButtCrease, v => d.ButtCrease = v, 3f, "The fold under each cheek.");
+            changed |= Slide("Back", d.Back, v => d.Back = v, 3f, "The groove down the spine and the two dimples above the butt.");
+        }
+        if(SkinDetailBaker.Status.Length > 0)
+            ImGui.TextDisabled(SkinDetailBaker.Status);
         return changed;
     }
 

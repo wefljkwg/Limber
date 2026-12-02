@@ -106,6 +106,24 @@ public static class ShaderProbe
                     prop.SetValue(list[n], value);
                     return $"  look {n}: {prop.Name} = {(value is float[] f ? string.Join(",", f) : value)}";
                 }
+                case "detail":
+                {
+                    // shaders detail N on|off | flip | FIELD VALUE: look N's skin detail
+                    var list = shaders.Looks;
+                    if (a.Length > 1 && a[1] == "flip")
+                    {
+                        SkinDetailBaker.FlipGreen = !SkinDetailBaker.FlipGreen;
+                        return $"  green flipped: {SkinDetailBaker.FlipGreen}";
+                    }
+                    if (a.Length < 3 || !int.TryParse(a[1], out int dn) || dn >= list.Count)
+                        return "  " + SkinDetailBaker.Status;
+                    var det = list[dn].Detail ??= new SkinDetail();
+                    if (a[2] is "on" or "off")
+                        det.On = a[2] == "on";
+                    else if (a.Length > 3 && typeof(SkinDetail).GetProperty(a[2], System.Reflection.BindingFlags.Public | System.Reflection.BindingFlags.Instance | System.Reflection.BindingFlags.IgnoreCase) is { } dp)
+                        dp.SetValue(det, dp.PropertyType == typeof(int) ? int.Parse(a[3]) : float.Parse(a[3], System.Globalization.CultureInfo.InvariantCulture));
+                    return $"  look {dn} detail: {det.Key()}; {SkinDetailBaker.Status}";
+                }
                 case "fx":
                 {
                     // shaders fx [N:]add NAME | [N:]clear | list

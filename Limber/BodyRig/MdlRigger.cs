@@ -1442,6 +1442,71 @@ public static class MdlRigger
     /// <summary>(<paramref name="Stride"/>: entries per vertex in Indices / Weights; 8, except the live rig's full weights.)</summary>
     public sealed record MeshSkin(int Mesh, string[] Bones, byte[] Indices, float[] Weights, int Slots, ushort[] Triangles, int Stride = 8);
 
+    /// <summary>One mesh's surface at rest (LoD 0), for working textures out on it: its points, which way each faces,
+    /// where each is on the texture, its triangles and its material.</summary>
+    public sealed record MeshSurface(int Mesh, string Material, Vector3[] P, Vector3[] N, Vector2[] UV, ushort[] Triangles);
+
+    public static List<MeshSurface> Surfaces(byte[] file)
+    {
+        var result = new List<MeshSurface>();
+        var m = Parse(file);
+        if (m.LodCount < 1)
+            return result;
+        var (first, count) = m.Lods[0];
+        for (int mi = first; mi < first + count && mi < m.Meshes.Count && mi < m.Declarations.Count; mi++)
+        {
+            var mesh = m.Meshes[mi];
+            var decl = m.Declarations[mi];
+            var pe = decl.FirstOrDefault(e => e.Usage == 0);
+            var ne = decl.FirstOrDefault(e => e.Usage == 3);
+            var ue = decl.FirstOrDefault(e => e.Usage == 4);
+            if (pe == null || ue == null || pe.Type is not (2 or 3 or 14))
+                continue;
+            int At(Element e, int v) => (int)(m.VertexOffset[0] + mesh.BufferOffset[e.Stream] + v * mesh.Stride[e.Stream] + e.Offset);
+            var p = new Vector3[mesh.VertexCount];
+            var n = new Vector3[mesh.VertexCount];
+            var uv = new Vector2[mesh.VertexCount];
+            bool ok = true;
+            for (int v = 0; v < mesh.VertexCount; v++)
+            {
+                int pa = At(pe, v), ua = At(ue, v);
+                if (pa + 12 > file.Length || ua + 8 > file.Length)
+                {
+                    ok = false;
+                    break;
+                }
+                p[v] = ReadPosition(file, pa, pe.Type);
+                uv[v] = ue.Type is 13 or 14
+                    ? new Vector2((float)BitConverter.ToHalf(file, ua), (float)BitConverter.ToHalf(file, ua + 2))
+                    : new Vector2(BitConverter.ToSingle(file, ua), BitConverter.ToSingle(file, ua + 4));
+                if (ne != null && ne.Type is 2 or 3 or 14 && At(ne, v) + 12 <= file.Length)
+                    n[v] = ReadPosition(file, At(ne, v), ne.Type);
+            }
+            if (!ok)
+                continue;
+            int start = (int)(m.IndexOffset[0] + mesh.StartIndex * 2);
+            int ni = (int)Math.Min(mesh.IndexCount, (uint)Math.Max(0, (file.Length - start) / 2));
+            var tris = new ushort[ni];
+            for (int i = 0; i < ni; i++)
+                tris[i] = BitConverter.ToUInt16(file, start + i * 2);
+            // (no usable normals in the file: from the triangles)
+            if (n.All(x => x.LengthSquared() < 0.25f))
+            {
+                for (int i = 0; i + 2 < ni; i += 3)
+                {
+                    if (tris[i] >= p.Length || tris[i + 1] >= p.Length || tris[i + 2] >= p.Length)
+                        continue;
+                    var f = Vector3.Cross(p[tris[i + 1]] - p[tris[i]], p[tris[i + 2]] - p[tris[i]]);
+                    n[tris[i]] += f; n[tris[i + 1]] += f; n[tris[i + 2]] += f;
+                }
+            }
+            for (int v = 0; v < n.Length; v++)
+                n[v] = n[v].LengthSquared() > 1e-12f ? Vector3.Normalize(n[v]) : Vector3.UnitZ;
+            result.Add(new MeshSurface(mi, mesh.Material < m.MaterialNames.Count ? m.MaterialNames[mesh.Material] : "", p, n, uv, tris));
+        }
+        return result;
+    }
+
     public static List<MeshSkin> Skin(byte[] file, int lod)
     {
         var result = new List<MeshSkin>();
