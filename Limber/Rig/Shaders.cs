@@ -302,6 +302,7 @@ public sealed unsafe class Shaders : IDisposable
             _checked = now;
             CheckCopies(redraw);
         }
+        SkinDetailBaker.Tick();
         while (SkinDetailBaker.Redraw.TryDequeue(out ushort baked))
             redraw.Add(baked);
         MakeCopies(redraw);

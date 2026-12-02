@@ -115,13 +115,55 @@ public static class SkinDetailBaker
                 Status = "Skin detail: this skin material has no bump map.";
                 return mtrl;
             }
-            var pi = Plugin.PluginInterface;
             string normGame = textures[at], normReal = normGame;
-            try { normReal = pi.GetIpcSubscriber<string, int, string>("Penumbra.ResolveGameObjectPath").InvokeFunc(normGame, index); } catch { }
+            try { normReal = Plugin.PluginInterface.GetIpcSubscriber<string, int, string>("Penumbra.ResolveGameObjectPath").InvokeFunc(normGame, index); } catch { }
+            string suffix = Suffix(materialPath);
+            string pre = Hash(normReal + Stamp(normReal) + "|" + d.Key() + (FlipGreen ? "|f" : "") + "|" + suffix + "|v5");
+            var who = (index, pre);
+            // (which models it wears is only known once it's drawn: asked a little later, see Tick)
+            Waiting[who] = new Request(index, pre, normReal, suffix, d.Clone(), Environment.TickCount64 + 400, 0);
+            if (Known.TryGetValue(who, out var id))
+            {
+                string disk = DiskOf(id), game = GameOf(id);
+                if (File.Exists(disk))
+                {
+                    KoiProps.Extra[game] = disk;
+                    textures[at] = game;
+                    return MtrlBuilder.With(mtrl, textures);
+                }
+            }
+            if (!Failed.ContainsKey(index + pre))
+                pending = true;
+        }
+        catch (Exception e)
+        {
+            Status = "Skin detail: " + e.Message;
+        }
+        return mtrl;
+    }
+
+    private sealed record Request(ushort Index, string Pre, string NormReal, string Suffix, SkinDetail Detail, long At, int Tries);
+
+    private static readonly ConcurrentDictionary<(ushort, string), Request> Waiting = new();
+    private static readonly ConcurrentDictionary<(ushort, string), string> Known = new();
+
+    private static string DiskOf(string id) => Path.Combine(Plugin.PluginInterface.GetPluginConfigDirectory(), "shaders", $"detail_{id}.tex");
+    private static string GameOf(string id) => $"chara/limber/shaders/detail_{id}.tex";
+
+    /// <summary>Each update (the game's thread): the characters whose detail was asked for, once their models are known.</summary>
+    public static void Tick()
+    {
+        if (Waiting.IsEmpty)
+            return;
+        long now = Environment.TickCount64;
+        foreach (var (who, r) in Waiting.ToArray())
+        {
+            if (now < r.At)
+                continue;
             var models = new List<string>();
             try
             {
-                var got = pi.GetIpcSubscriber<ushort[], Dictionary<string, HashSet<string>>?[]>("Penumbra.GetGameObjectResourcePaths.V5").InvokeFunc([index]);
+                var got = Plugin.PluginInterface.GetIpcSubscriber<ushort[], Dictionary<string, HashSet<string>>?[]>("Penumbra.GetGameObjectResourcePaths.V5").InvokeFunc([r.Index]);
                 if (got.Length > 0 && got[0] != null)
                     foreach (var k in got[0]!.Keys)
                         if (k.EndsWith(".mdl", StringComparison.OrdinalIgnoreCase))
@@ -130,51 +172,58 @@ public static class SkinDetailBaker
             catch
             {
             }
+            if (models.Count == 0)
+            {
+                // (not drawn yet: asked again, for a while)
+                if (r.Tries < 40)
+                    Waiting[who] = r with { At = now + 500, Tries = r.Tries + 1 };
+                else
+                    Waiting.TryRemove(who, out _);
+                continue;
+            }
+            Waiting.TryRemove(who, out _);
             models.Sort(StringComparer.Ordinal);
-            string id = Hash(normReal + Stamp(normReal) + "|" + string.Join("|", models.Select(m => Plain(m) + Stamp(m))) + "|" + d.Key() + (FlipGreen ? "|f" : "") + "|" + Suffix(materialPath) + "|v4");
-            string dir = Path.Combine(pi.GetPluginConfigDirectory(), "shaders");
-            Directory.CreateDirectory(dir);
-            string disk = Path.Combine(dir, $"detail_{id}.tex"), game = $"chara/limber/shaders/detail_{id}.tex";
+            string id = Hash(r.Pre + "|" + string.Join("|", models.Select(m => Plain(m) + Stamp(m))));
+            if (Known.TryGetValue(who, out var have) && have == id)
+                continue;
+            string disk = DiskOf(id);
+            Directory.CreateDirectory(Path.GetDirectoryName(disk)!);
             if (File.Exists(disk))
             {
-                KoiProps.Extra[game] = disk;
-                textures[at] = game;
-                return MtrlBuilder.With(mtrl, textures);
+                Known[who] = id;
+                Redraw.Enqueue(r.Index);
+                continue;
             }
-            if (Failed.ContainsKey(id))
-                return mtrl;
-            pending = true;
-            if (Running.TryAdd(id, 0))
+            if (!Running.TryAdd(id, 0))
             {
-                var settings = d.Clone();
-                Status = "Skin detail: working it out...";
-                Task.Run(() =>
-                {
-                    try
-                    {
-                        string note = Bake(normReal, models, settings, disk, Suffix(materialPath));
-                        Status = "Skin detail: " + note;
-                    }
-                    catch (Exception e)
-                    {
-                        Failed[id] = 0;
-                        Status = "Skin detail couldn't be made: " + e.Message;
-                        Plugin.Log.Warning(e, "Limber: skin detail");
-                    }
-                    finally
-                    {
-                        Running.TryRemove(id, out _);
-                        Redraw.Enqueue(index);
-                    }
-                });
+                Waiting[who] = r with { At = now + 500 };
+                continue;
             }
+            Status = "Skin detail: working it out...";
+            Task.Run(() =>
+            {
+                try
+                {
+                    string note = Bake(r.NormReal, models, r.Detail, disk, r.Suffix);
+                    Known[who] = id;
+                    Failed.TryRemove(r.Index + r.Pre, out _);
+                    Status = "Skin detail: " + note;
+                    Redraw.Enqueue(r.Index);
+                }
+                catch (Exception e)
+                {
+                    Failed[r.Index + r.Pre] = 0;
+                    Status = "Skin detail couldn't be made: " + e.Message;
+                    Plugin.Log.Warning(e, "Limber: skin detail");
+                }
+                finally
+                {
+                    Running.TryRemove(id, out _);
+                }
+            });
         }
-        catch (Exception e)
-        {
-            Status = "Skin detail: " + e.Message;
-        }
-        return mtrl;
     }
+
 
     // ---- The body's landmarks, from where its bones' weights meet
 
