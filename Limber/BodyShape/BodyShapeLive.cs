@@ -163,7 +163,13 @@ public sealed class BodyShapeLive
             var op = new ShapeOp { Bone = "j_kao", Scale = new Vector3(head) };
             wanted["j_kao"] = wanted.TryGetValue("j_kao", out var w2) ? w2.With(op) : op;
         }
-        float legs = MathF.Max(0.05f, 1f + (values.TryGetValue("leg_length", out var lv) && float.IsFinite(lv) ? Math.Clamp(lv, -10f, 10f) : 0f));
+        // (the Venus legs are longer too: the one thing of that look done on the bones, as a leg can't be made longer on
+        // its skin alone without coming off its joints)
+        float venusLegs = 0f;
+        foreach (var vk in new[] { "venus_all", "venus_legs" })
+            if (values.TryGetValue(vk, out var vv) && float.IsFinite(vv))
+                venusLegs += Math.Clamp(vv, -1f, 3f) * VenusLegLength;
+        float legs = MathF.Max(0.05f, 1f + venusLegs + (values.TryGetValue("leg_length", out var lv) && float.IsFinite(lv) ? Math.Clamp(lv, -10f, 10f) : 0f));
         bool feet = KeepFeet();
         float hip = values.TryGetValue("hip_position", out var hv) && float.IsFinite(hv) ? Math.Clamp(hv, -10f, 10f) * HipStep : 0f;
         float spread = values.TryGetValue("leg_spacing", out var sv) && float.IsFinite(sv) ? Math.Clamp(sv, -10f, 10f) * SpreadStep : 0f;
@@ -593,6 +599,7 @@ public sealed class BodyShapeLive
     // way, so its skin stretches evenly) and the next joint moved out with it; the ankle and foot as they are. With
     // the feet kept, the body goes up by what the legs reached down.
     private const float HipStep = 0.05f; // metres per 100% of Hip position
+    private const float VenusLegLength = 0.12f; // how much longer the legs are at 100% of the Venus legs
     private const float SpreadStep = 0.02f; // metres per 100% of Leg spacing (each side)
 
     // Leg spacing: each whole leg (the thigh and every bone below it, down to the toes) moved out from the middle by

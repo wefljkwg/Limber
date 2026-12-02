@@ -276,6 +276,9 @@ public static class BodyShapeBuild
             string at = bone;
             for (int guard = 0; Limber.BodyRig.RigParts.IsRigBone(at) && guard < 64; guard++)
                 at = rest.TryGetValue(at, out var r) && r.Parent.Length > 0 ? r.Parent : at;
+            // (body mods' own breast bones under the game's: the sliders name the game's)
+            if (at.StartsWith("iv_c_mune_", StringComparison.Ordinal) && rest.ContainsKey("j_mune_" + at[10..]))
+                at = "j_mune_" + at[10..];
             return owners[bone] = at;
         }
 
@@ -360,6 +363,9 @@ public static class BodyShapeBuild
             string at = bone;
             for (int guard = 0; Limber.BodyRig.RigParts.IsRigBone(at) && guard < 64; guard++)
                 at = rest.TryGetValue(at, out var r) && r.Parent.Length > 0 ? r.Parent : at;
+            // (body mods' own breast bones under the game's: the sliders name the game's)
+            if (at.StartsWith("iv_c_mune_", StringComparison.Ordinal) && rest.ContainsKey("j_mune_" + at[10..]))
+                at = "j_mune_" + at[10..];
             return owners[bone] = at;
         }
         return (p, names, idx, w, slots) =>
@@ -404,6 +410,9 @@ public static class BodyShapeBuild
             string at = bone;
             for (int guard = 0; Limber.BodyRig.RigParts.IsRigBone(at) && guard < 64; guard++)
                 at = rest.TryGetValue(at, out var r) && r.Parent.Length > 0 ? r.Parent : at;
+            // (body mods' own breast bones under the game's: the sliders name the game's)
+            if (at.StartsWith("iv_c_mune_", StringComparison.Ordinal) && rest.ContainsKey("j_mune_" + at[10..]))
+                at = "j_mune_" + at[10..];
             return owners[bone] = at;
         }
         return (p, names, idx, w, slots, into) =>
