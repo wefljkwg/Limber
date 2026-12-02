@@ -111,7 +111,7 @@ public static class ShaderProbe
                     // shaders detail N on|off | N add FILE [STRENGTH] | N clear | N FIELD VALUE | N maps: look N's skin detail
                     var list = shaders.Looks;
                     if (a.Length < 3 || !int.TryParse(a[1], out int dn) || dn >= list.Count)
-                        return "  " + SkinDetailBaker.Status;
+                        return "  " + SkinDetailBaker.Status + "\n  " + SkinDetailBaker.Describe();
                     var det = list[dn].Detail ??= new SkinDetail();
                     if (a[2] is "on" or "off")
                         det.On = a[2] == "on";

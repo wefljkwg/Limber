@@ -158,6 +158,21 @@ public static unsafe class SkinDetailBaker
         return found;
     }
 
+    /// <summary>(research) What's known of each skin being handled.</summary>
+    public static string Describe()
+        => string.Join("\n  ", States.Values.Select(s => $"{s.Name} #{s.Index} {s.Suffix}: {s.NormReal} {s.W}x{s.H} file {s.FileReady} regions {(s.Regions == null ? "none" : s.Regions.Length.ToString())} blended [{s.Blended}] uploaded [{s.Uploaded}] pending {s.Pending != null} tex {Find(s.Index, s.Id):X}"));
+
+    /// <summary>Where the body's own bump map is (the folder its other versions are looked for in).</summary>
+    public static string FolderFor(string name)
+    {
+        long Size(State st)
+        {
+            try { return Path.IsPathRooted(Plain(st.NormReal)) ? new FileInfo(Plain(st.NormReal)).Length : 0; } catch { return 0; }
+        }
+        var s = States.Values.Where(st => st.Name == name && st.NormReal.Length > 0).OrderByDescending(Size).FirstOrDefault();
+        return s == null ? "" : Plain(s.NormReal);
+    }
+
     /// <summary>Whether this character's skin has been looked at yet (so its other maps can be listed).</summary>
     public static bool Known(string name) => States.Values.Any(s => s.Name == name && s.NormReal.Length > 0);
 
