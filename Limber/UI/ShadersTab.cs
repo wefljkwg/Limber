@@ -246,11 +246,20 @@ public sealed class ShadersTab
         bool changed = false;
         var list = look.Fx ??= new();
         {
-            // Koikatsu's skin shading: its own switch here (its settings show in the list below once it's on).
-            const string Koi = "Koikatsu skin shading";
+            // The Koikatsu-style skin effects: their own switches here (their settings show in the list below once on).
+            foreach(var (Koi, label, tip) in new[]
+            {
+                ("Body definition", "Body definition (creases, contact shadows, muscle detail)",
+                    "Brings out the body's own shape: shadow in the creases and where parts rest on each other, light on the ridges, stronger muscle detail. "
+                    + "Its colours and sliders appear just below once it's ticked. On a look whose Part is All it covers the face and body together."),
+                ("Koikatsu skin shading", "Koikatsu skin shading (soft tinted shadows, shine, rim)",
+                    "Shades this look's part like Koikatsu does skin: a warm shadow following the body's curves, a glossy shine and a rim of light. "
+                    + "Its colours and sliders appear just below once it's ticked."),
+            })
+            {
             int at = list.FindIndex(f => f.Kind == Koi);
             bool has = at >= 0 && list[at].On;
-            if(ImGui.Checkbox("Koikatsu skin shading (soft tinted shadows, shine, rim)###sh_koi_skin", ref has))
+            if(ImGui.Checkbox($"{label}###sh_koi_{Koi}", ref has))
             {
                 if(!has && at >= 0)
                     list.RemoveAt(at);
@@ -258,12 +267,12 @@ public sealed class ShadersTab
                     list[at].On = true;
                 else if(has && list.Count < 8 && MaterialFx.DefOf(Koi) is { } kd)
                     list.Add(MaterialFx.New(kd));
-                if(has)
+                if(has && Koi == "Koikatsu skin shading")
                     look.Roundness = MathF.Max(look.Roundness, 2.5f); // (soft shading shows every flat triangle otherwise)
                 changed = true;
             }
-            Tooltip("Shades this look's part like Koikatsu does skin: a warm shadow following the body's curves, a glossy shine and a rim of light. "
-                + "Its colours and sliders appear just below once it's ticked. Best on a look whose Part is Skin.");
+            Tooltip(tip);
+            }
         }
         ImGui.TextDisabled($"Material effects ({list.Count}/8, applied top to bottom)");
         ImGui.SetNextItemWidth(Fit.Fixed(240f * ImGuiHelpers.GlobalScale));

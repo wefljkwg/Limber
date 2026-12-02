@@ -505,6 +505,8 @@ float3 Thermal(float t)
     return lerp(c, float3(1, 1, 0.85), saturate(t * 4 - 3));
 }
 
+static const float2 Ring8[8] = { float2(1, 0), float2(0.7071, 0.7071), float2(0, 1), float2(-0.7071, 0.7071), float2(-1, 0), float2(-0.7071, -0.7071), float2(0, -1), float2(0.7071, -0.7071) };
+
 float3 ApplyFx(Fx f, float3 c, float2 px, int2 mp, float3 wp, float3 rel, float3 n, float3 v, float rim)
 {
     int kind = (int)round(f.Head.x);
@@ -736,6 +738,33 @@ float3 ApplyFx(Fx f, float3 c, float2 px, int2 mp, float3 wp, float3 rel, float3
         float3 h = normalize(Lk + v);
         o += Ba * f.Q.z * pow(saturate(dot(n, h)), 64) * (0.3 + 0.7 * lit);
         o += Ba * f.Q.w * pow(saturate(rim), 3) * 0.6 * (0.4 + 0.6 * lit);
+        break; }
+    case 53: { // Body definition: shadow in the skin's creases and where parts rest on each other, light on its ridges,
+               // and the muscle detail already in the picture brought out (all from the body's own shape and shading)
+        float2 uvc = (mp + 0.5) / Mask.xy;
+        float4 wa = mul(float4((uvc.x + 4.0 / Mask.x) * 2 - 1, 1 - uvc.y * 2, DepthAt(mp), 1), IVP);
+        float mpp = max(length(wa.xyz / wa.w - wp) / 4, 1e-6); // metres a mask pixel covers here
+        float dist0 = length(Cam.xyz - wp);
+        float r1 = max(P.z, 0.1) * 0.01, r2 = max(f.Q.x, 0.5) * 0.01, r3 = max(f.Q.z, 0.2) * 0.01;
+        float s1 = clamp(r1 / mpp, 1, 48), s2 = clamp(r2 / mpp, 2, 140), s3 = clamp(r3 / mpp, 1, 64);
+        float cav = 0, occ = 0, blur = 0, n1 = 0, n3 = 0;
+        [unroll] for (int k = 0; k < 8; k++)
+        {
+            int2 p1 = mp + (int2)round(Ring8[k] * s1);
+            if (VisibleLook(p1) >= 0) { cav += clamp((length(Cam.xyz - WorldAt(p1)) - dist0) / r1, -1, 1); n1 += 1; }
+            int2 p2 = mp + (int2)round(Ring8[k] * s2);
+            if (VisibleLook(p2) >= 0) occ += saturate((dist0 - length(Cam.xyz - WorldAt(p2))) / r2 - 0.2);
+            float2 q = px + Ring8[k] * s3 * Screen.xy / Mask.xy;
+            if (VisibleLook(MaskPixel(q * Screen.zw)) >= 0) { blur += Lum(Pic(q)); n3 += 1; }
+        }
+        cav = n1 > 0 ? cav / n1 : 0;   // above 0: a ridge (what's round it is further away); below: a crease
+        occ /= 8;
+        float l = Lum(c);
+        float det = n3 > 0 ? l - blur / n3 : 0;
+        o = c * max(0, 1 + det / max(l, 0.08) * f.Q.y);
+        float sh = saturate(saturate(-cav * 3) * P.x + occ * 2.5 * P.w);
+        o = lerp(o, o * lerp(1, f.A.rgb, f.A.a) * 0.55, sh);
+        o += Ba * saturate(cav * 3) * P.y * 0.25;
         break; }
     case 46: { // Gold statue / chrome (metal keeping the shape)
         float3 r = reflect(-v, n);
