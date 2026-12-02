@@ -447,6 +447,8 @@ public sealed class Plugin : IDalamudPlugin
             _mainWindow.BustShapeTab = new BustShapeTab(_selection, _config.Ik, _bust);
             _mainWindow.WorldPropsTab = new HousingPropsTab(_housing, _selection, world: true);
             _mainWindow.KoiImportTab = new KoiImportTab(_config.Ik);
+            Limber.Koi.KoiAnims.Folder = () => _config.Ik.KoikatsuFolder ?? "";
+            Limber.Koi.KoiAnims.ClipDir = System.IO.Path.Combine(PluginInterface.ConfigDirectory.FullName, "Clips");
             _mainWindow.KoiAnimTab = new KoiAnimTab(_config.Ik, _video, System.IO.Path.Combine(PluginInterface.ConfigDirectory.FullName, "Clips"));
             _mainWindow.KoiPropsTab = new HousingPropsTab(_housing, _selection, source: () => Limber.Koi.Props.KoiProps.AsHousingItems(), what: "Koikatsu props")
             {

@@ -45,6 +45,10 @@ public static class KoiAnims
     public static volatile List<KoiAnim>? Items;
     public static volatile string ScanStatus = "";
     public static volatile bool Scanning;
+    /// <summary>(research) Koikatsu's folder and the clips folder, and the last conversion's log.</summary>
+    public static Func<string> Folder = () => "";
+    public static string ClipDir = "";
+    public static Limber.BodyRig.OneClickRig.Progress? Last;
 
     // ---- The list
 

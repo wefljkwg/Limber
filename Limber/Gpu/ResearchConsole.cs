@@ -826,6 +826,27 @@ public static unsafe class ResearchConsole
             case "build":
                 Out(StartBuild());
                 return true;
+            case "koianims":
+            {
+                // koianims | koianims scan | koianims find TEXT | koianims import TEXT (the first 5 that match) | koianims log
+                string what = parts.Length > 1 ? parts[1].ToLowerInvariant() : "";
+                string text = parts.Length > 2 ? string.Join(' ', parts.Skip(2)) : "";
+                var all = Limber.Koi.KoiAnims.Items ?? new();
+                var match = all.Where(i => text.Length > 0 && (i.ClipName.Contains(text, StringComparison.OrdinalIgnoreCase) || i.State.Contains(text, StringComparison.OrdinalIgnoreCase))).ToList();
+                if(what == "scan")
+                    Limber.Koi.KoiAnims.Scan(Limber.Koi.KoiAnims.Folder());
+                else if(what == "find")
+                    Out("  " + string.Join("\n  ", match.Take(25).Select(i => $"{i.GroupName} > {i.ClipName}{(i.Partner != null ? " (two)" : "")} [{i.Bundle}: {i.Controller} > {i.State}]")));
+                else if(what == "import" && match.Count > 0)
+                {
+                    Limber.Koi.KoiAnims.Last = new Limber.BodyRig.OneClickRig.Progress();
+                    _ = Limber.Koi.KoiAnims.Import(match.Take(5).ToList(), Limber.Koi.KoiAnims.Folder(), Limber.Koi.KoiAnims.ClipDir, Limber.Koi.KoiAnims.Last);
+                }
+                else if(what == "log")
+                    Out("  " + string.Join("\n  ", Limber.Koi.KoiAnims.Last?.Lines ?? []));
+                Out($"  {all.Count} listed, {match.Count} match; {Limber.Koi.KoiAnims.ScanStatus}");
+                return true;
+            }
             case "sky":
             {
                 // sky | sky time HOURS [freeze] | sky weather ID | sky off
