@@ -2403,6 +2403,16 @@ public sealed class Plugin : IDalamudPlugin
                     return "  no such bone";
                 return System.FormattableString.Invariant($"  {who.Name} {a[2]} at {wf.Position.X:0.000} {wf.Position.Y:0.000} {wf.Position.Z:0.000}; root {wsk.RootPosition.X:0.000} {wsk.RootPosition.Y:0.000} {wsk.RootPosition.Z:0.000}; address {who.Address:X}");
             }
+            case "files":
+            {
+                // actor files INDEX [TEXT]: what the character is drawn with now (game path -> file), those containing TEXT
+                var got = pi.GetIpcSubscriber<ushort[], Dictionary<string, HashSet<string>>?[]>("Penumbra.GetGameObjectResourcePaths.V5").InvokeFunc([ushort.Parse(a[1])]);
+                string ft = a.Length > 2 ? string.Join(' ', a.Skip(2)) : "";
+                if(got.Length == 0 || got[0] == null)
+                    return "  nothing";
+                return string.Join("\n", got[0]!.SelectMany(kv => kv.Value.Select(g => (g, kv.Key))).Where(x => ft.Length == 0 || x.g.Contains(ft, StringComparison.OrdinalIgnoreCase) || x.Key.Contains(ft, StringComparison.OrdinalIgnoreCase))
+                    .OrderBy(x => x.g).Take(80).Select(x => $"  {x.g} -> {x.Key}"));
+            }
             case "own":
             {
                 // actor own [INDEX | drop INDEX]: its own copies of its model files (alone: who has them)
