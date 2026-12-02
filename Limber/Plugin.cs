@@ -2417,6 +2417,12 @@ public sealed class Plugin : IDalamudPlugin
             case "shape":
             {
                 // actor shape INDEX [KEY VALUE ... | clear]: a character's Body shape sliders (1 = 100%); not saved by this
+                // actor shape on|off: the Body shape page's own switch (not saved by this)
+                if(a.Length > 1 && a[1] is "on" or "off")
+                {
+                    _config.Ik.BodyShapeOn = a[1] == "on";
+                    return $"  body shape on {_config.Ik.BodyShapeOn}";
+                }
                 var so = ObjectTable[int.Parse(a[1])];
                 if(so == null)
                     return "  not there";
