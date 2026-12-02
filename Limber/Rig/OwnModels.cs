@@ -76,6 +76,9 @@ public static class OwnModels
 
     public static string Note { get; private set; } = "";
     public static bool Has(ushort index) => Own.ContainsKey(index);
+    /// <summary>Files to try on an actor (game path -> file), put in its own collection over what it's drawn with
+    /// (console: actor own extra INDEX LISTFILE). Only for actors Limber added.</summary>
+    public static readonly Dictionary<ushort, Dictionary<string, string>> Extra = new();
     public static int Count => Own.Count;
 
     private static string Root => Path.Combine(Plugin.PluginInterface.ConfigDirectory.FullName, "own_models");
@@ -151,6 +154,9 @@ public static class OwnModels
                 foreach (var game in games)
                     redirects[game] = target;
             }
+            if (Extra.TryGetValue(index, out var extra))
+                foreach (var (game, file) in extra)
+                    redirects[game] = file;
             // (and the animations its collection's mods put in place: those are loaded only when one plays, so the
             // list of what it was drawn with doesn't have them, and with its own collection it played the game's own:
             // modded emotes and paired animations came out as the originals)
@@ -289,7 +295,7 @@ public static class OwnModels
             {
                 var o = at(index);
                 var native = o != null ? (FFXIVClientStructs.FFXIV.Client.Game.Object.GameObject*)o.Address : null;
-                if (!wanted || o == null || o.Name.TextValue != s.Name || !added.Contains(index))
+                if ((!wanted && !Extra.ContainsKey(index)) || o == null || o.Name.TextValue != s.Name || !added.Contains(index))
                 {
                     Drop(index, wanted == false && o != null);
                     continue;

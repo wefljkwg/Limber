@@ -293,6 +293,13 @@ public static class ShaderProbe
                     int ec = pi.GetIpcSubscriber<Guid, string, string, bool, int>("Penumbra.TrySetMod.V5").InvokeFunc(collection.Item1, dir, "", on);
                     return $"  {dir} {(on ? "on" : "off")} in {collection.Item2}: result {ec} (0 = done, 1 = already so)";
                 }
+                case "reload":
+                {
+                    // shaders reload FOLDER: the mod read again from its folder (new options, changed files)
+                    string dir = string.Join(' ', a.Skip(1));
+                    int ec = pi.GetIpcSubscriber<string, string, int>("Penumbra.ReloadMod.V5").InvokeFunc(dir, "");
+                    return $"  {dir} reloaded: result {ec} (0 = done)";
+                }
                 case "opt":
                 {
                     // shaders opt FOLDER | GROUP | OPTION

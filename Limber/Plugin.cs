@@ -2406,6 +2406,23 @@ public sealed class Plugin : IDalamudPlugin
             case "own":
             {
                 // actor own [INDEX | drop INDEX]: its own copies of its model files (alone: who has them)
+                if(a.Length > 3 && a[1] == "extra")
+                {
+                    // actor own extra INDEX LISTFILE|none: files to try on it (lines "game/path = C:\\file"), in its own collection
+                    ushort ei = ushort.Parse(a[2]);
+                    if(!_spawner.Made.Contains(ei))
+                        return "  not an actor Limber added";
+                    string lf = string.Join(' ', a.Skip(3));
+                    if(lf == "none")
+                        Limber.Rig.OwnModels.Extra.Remove(ei);
+                    else
+                        Limber.Rig.OwnModels.Extra[ei] = System.IO.File.ReadAllLines(lf).Select(l => l.Split('=', 2)).Where(p => p.Length == 2)
+                            .ToDictionary(p => p[0].Trim(), p => p[1].Trim(), StringComparer.OrdinalIgnoreCase);
+                    Limber.Rig.OwnModels.Drop(ei, false);
+                    if(ObjectTable[ei] is { } eo)
+                        return $"  {Limber.Rig.OwnModels.Make(eo, LimberTab.ReadModelFile)}: {Limber.Rig.OwnModels.Note}";
+                    return "  not there";
+                }
                 if(a.Length > 2 && a[1] == "drop")
                 {
                     Limber.Rig.OwnModels.Drop(ushort.Parse(a[2]), true);
