@@ -446,6 +446,8 @@ public static class BodyShapeBuild
         public float Side;            // +1 / -1 for a side bone; 0 for the trunk (outward by where the vertex is)
         public float From, To, Amount;
         public bool Ball;             // round: straight out from A (not from the line)
+        public bool Fade;             // a limb: full at From, easing to nothing at To
+        public float Edge;
         public int Slider;            // (the live rig's terms: which slider)
 
         // How far straight out from the line it pushes this point.
@@ -484,8 +486,15 @@ public static class BodyShapeBuild
             dir = radial / r;
             // Over its stretch, fading at both ends.
             float at = Heights ? p.Y - A.Y : (L > 1e-5f ? along / L : 0f);
-            float edge = Heights ? 0.03f : 0.15f;
-            float window = Smooth((at - From) / edge + 1f) * Smooth((To - at) / edge + 1f);
+            float edge = Edge > 0f ? Edge : Heights ? 0.03f : 0.15f;
+            float window;
+            if (Fade)
+            {
+                float t = Math.Clamp((at - From) / MathF.Max(To - From, 1e-4f), 0f, 1f);
+                window = 1f - t * t * (3f - 2f * t);
+            }
+            else
+                window = Smooth((at - From) / edge + 1f) * Smooth((To - at) / edge + 1f);
             if (window <= 0f)
                 return false;
             // Most where the lobe points.
@@ -543,7 +552,7 @@ public static class BodyShapeBuild
                     float outward = b.Position.X >= 0f ? 1f : -1f;
                     list.Add(new Sculpt
                     {
-                        Ball = m.Ball,
+                        Ball = m.Ball, Fade = m.Fade, Edge = m.Edge,
                         Bone = bone, A = b.Position + (m.Ball ? new Vector3(m.Centre.X * (BodySliders.HasSides(m.Bone) ? outward : 1f), m.Centre.Y, m.Centre.Z) : Vector3.Zero), U = u, L = length, Heights = m.Heights || m.Next == null, Lobe = m.Lobe,
                         Side = BodySliders.HasSides(m.Bone) ? (b.Position.X >= 0f ? 1f : -1f) : 0f,
                         From = m.From, To = m.To, Amount = m.Amount * v, Slider = unitIndex?.GetValueOrDefault(key) ?? 0,
