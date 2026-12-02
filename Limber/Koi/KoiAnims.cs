@@ -565,13 +565,14 @@ public static class KoiAnims
         if(ctrl == null)
             throw new InvalidOperationException($"its controller \"{controller}\" wasn't in the file");
         var clips = ctrl.L("m_AnimationClips").Select(c => (c as Dictionary<string, object?>).I("m_PathID")).ToList();
-        uint want = Hash(state);
         var controllerData = D(ctrl.Get("m_Controller"));
+        // (the scenes keep a version of each state per body size, named M_, L_ and S_: the middle one first)
+        foreach(var named in new[] { state, "M_" + state, "L_" + state, "S_" + state })
         foreach(var machine in controllerData.L("m_StateMachineArray"))
             foreach(var st in D(machine).L("m_StateConstantArray"))
             {
                 var sd = D(st);
-                if((uint)sd.I("m_NameID") != want)
+                if((uint)sd.I("m_NameID") != Hash(named))
                     continue;
                 foreach(var tree in sd.L("m_BlendTreeConstantArray"))
                     foreach(var node in D(tree).L("m_NodeArray"))
