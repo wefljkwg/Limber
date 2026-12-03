@@ -31,7 +31,19 @@ Koikatsu needs BepInEx and KKAPI, which any HF Patch or BetterRepack install alr
 
 Pose, shape and animate characters in group pose. Everything happens on your screen only. Open it with `/limber1` (or `/lmb`).
 
-### New in 0.71.0
+### New in 0.72.0
+
+- **Koikatsu animations** (Koikatsu > Import animations): Koikatsu's own character animations listed from its files (with their English names where the game has its translation pack), shown as a moving skeleton before you convert them, converted into clips, and played on any character from the Play tab. Scenes for two become one clip with both people. No Koikatsu link and no running Koikatsu needed. Animations added by mods aren't listed yet.
+- **Shaders page** rebuilt: pick a character, pick a part (All, Skin, Hair, Face, Gear), then tabs for Colour and glow, Skin, Light and outline, Effects and Presets.
+- **Skin detail** (Shaders > Skin): muscle and fold definition from the other bump maps your body mod ships (its "buff", "extra tummy" versions and the like), blended into that character's skin, as much of each as you like and by body region. Changes show as you drag.
+- **Skin looks on a worn penis model** (Shaders > Skin): a tick when the character wears one as gear, so it takes the skin's colour, glow and effects.
+- **Koikatsu skin shading** and **Body definition** effects for skin (Shaders > Skin).
+- **Motion devices**: a Turn device that rotates a bone where it is, back and forth or all the way round (Twist, Rock, Sway), for hips, chest, head.
+- **Body physics** and **Physics collisions** pages reorganised, with switches per character and per part, and a short How to use this.
+- **Body shape**: a Venus body group of sliders (whole body, breasts, waist, hips, butt, legs).
+- New pages since 0.71.0: **Measure**, **Weather & time**, **Screen shaders** and **Ray tracing**.
+
+### 0.71.0
 
 - **Camera props and monitors** (Camera): place cameras in the world and screens that show what they see, like Koikatsu's studio cameras. Move and turn them with handles, give each its own field of view or zoom, and set each screen's size, shape, bezel, brightness and mirroring.
 - **Live characters** on the screens: each screen's room is taken once (again when its camera moves, on request, or on a timer), and the characters near you are drawn on it live every frame from the camera's view, with their own shading, brightness and shadow light. No more flashing while the screens are on.
