@@ -690,11 +690,116 @@ public static class KoiAnims
         return frames;
     }
 
+    private const float Fps = 30f;
+
+    // One animation (both people's halves, for a scene for two) as a clip.
+    private static MotionClip Build(KoiAnim a, Skeleton skeleton, string[][] joints, Func<KoiAnim, Curves> read, out string note)
+    {
+        var hers = read(a);
+        Curves? his = null;
+        string missing = "";
+        if(a.Partner != null)
+        {
+            try { his = read(a.Partner); }
+            catch(Exception e) { missing = $"; the other person's half couldn't be read ({e.Message})"; }
+        }
+        float length = MathF.Max(hers.Stop - hers.Start, his == null ? 0f : his.Stop - his.Start);
+        int count = Math.Clamp((int)MathF.Round(length * Fps) + 1, 2, 30 * 60 * 10);
+        var clip = new MotionClip { Name = a.ClipName, Fps = Fps };
+        clip.Frames.AddRange(Frames(skeleton, hers, joints, count, Fps));
+        clip.Tracked[0] = count;
+        if(his != null)
+        {
+            clip.SetPeople(2);
+            clip.Tracks[1].AddRange(Frames(skeleton, his, joints, count, Fps));
+            clip.Tracked[1] = count;
+        }
+        note = $"{length:0.0} s{(his != null ? ", two people" : "")}, {hers.Bindings.Length} bone curves{missing}";
+        return clip;
+    }
+
+    // ---- A look at one before converting it
+
+    /// <summary>The animation being shown on the page (null: none), what's happening, and which one was asked for.</summary>
+    public static volatile MotionClip? Preview;
+    public static volatile string PreviewStatus = "";
+    public static volatile KoiAnim? PreviewOf;
+    private static readonly Dictionary<string, Bundle> PreviewBundles = new(StringComparer.OrdinalIgnoreCase);
+    private static int _previewRun;
+
+    /// <summary>Works an animation out for the page's skeleton view (its clip if it's been converted, else from Koikatsu's files).</summary>
+    public static void ShowPreview(KoiAnim a, string folder, string clipDir)
+    {
+        PreviewOf = a;
+        Preview = null;
+        PreviewStatus = "Working it out...";
+        int run = System.Threading.Interlocked.Increment(ref _previewRun);
+        Task.Run(() =>
+        {
+            try
+            {
+                string file = Path.Combine(clipDir, a.ClipName + MotionClip.Extension);
+                MotionClip clip;
+                string note;
+                if(File.Exists(file))
+                {
+                    clip = MotionClip.Load(file);
+                    note = $"{clip.Duration:0.0} s{(clip.People > 1 ? ", two people" : "")} (converted)";
+                }
+                else
+                {
+                    folder = folder.Trim().Trim('"');
+                    var skeleton = ReadSkeleton(folder);
+                    Bundle Get(string bundle)
+                    {
+                        lock(PreviewBundles)
+                        {
+                            if(PreviewBundles.TryGetValue(bundle, out var have))
+                                return have;
+                            // (the last two files stay open, so looking through one category is quick)
+                            if(PreviewBundles.Count >= 2)
+                                PreviewBundles.Clear();
+                            PreviewStatus = $"Opening abdata/{bundle} (the big ones take a minute or two)...";
+                            return PreviewBundles[bundle] = OpenBundle(folder, bundle);
+                        }
+                    }
+                    Curves Read(KoiAnim x)
+                    {
+                        var b = Get(x.Bundle);
+                        var baseBundle = x.BaseBundle.Length > 0 && !x.BaseBundle.Equals(x.Bundle, StringComparison.OrdinalIgnoreCase) ? Get(x.BaseBundle) : null;
+                        long id = ClipOf(b, x.Controller, x.State, baseBundle, x.BaseController);
+                        return new Curves(b.Get(id) ?? throw new InvalidOperationException("its clip couldn't be read"), skeleton);
+                    }
+                    clip = Build(a, skeleton, JointNames(), Read, out note);
+                }
+                if(run != _previewRun)
+                    return; // (another one was asked for meanwhile)
+                Preview = clip;
+                PreviewStatus = note;
+            }
+            catch(Exception e)
+            {
+                if(run == _previewRun)
+                    PreviewStatus = "Couldn't show it: " + e.Message;
+            }
+        });
+    }
+
+    /// <summary>Lets go of the files kept open for looking through animations.</summary>
+    public static void ClosePreview()
+    {
+        System.Threading.Interlocked.Increment(ref _previewRun);
+        Preview = null;
+        PreviewOf = null;
+        PreviewStatus = "";
+        lock(PreviewBundles)
+            PreviewBundles.Clear();
+    }
+
     /// <summary>Converts the chosen animations into clips in the clips folder (a worker thread).</summary>
     public static Task Import(List<KoiAnim> chosen, string folder, string clipDir, Limber.BodyRig.OneClickRig.Progress progress)
         => Task.Run(() =>
         {
-            const float Fps = 30f;
             int made = 0;
             try
             {
@@ -727,27 +832,10 @@ public static class KoiAnims
                     {
                         try
                         {
-                            var hers = Read(a);
-                            Curves? his = null;
-                            if(a.Partner != null)
-                            {
-                                try { his = Read(a.Partner); }
-                                catch(Exception e) { progress.Add($"  {a.ClipName}: the other person's half couldn't be read ({e.Message}); made for one."); }
-                            }
-                            float length = MathF.Max(hers.Stop - hers.Start, his == null ? 0f : his.Stop - his.Start);
-                            int count = Math.Clamp((int)MathF.Round(length * Fps) + 1, 2, 30 * 60 * 10);
-                            var clip = new MotionClip { Name = a.ClipName, Fps = Fps };
-                            clip.Frames.AddRange(Frames(skeleton, hers, joints, count, Fps));
-                            clip.Tracked[0] = count;
-                            if(his != null)
-                            {
-                                clip.SetPeople(2);
-                                clip.Tracks[1].AddRange(Frames(skeleton, his, joints, count, Fps));
-                                clip.Tracked[1] = count;
-                            }
+                            var clip = Build(a, skeleton, joints, Read, out string note);
                             clip.Save(Path.Combine(clipDir, a.ClipName + MotionClip.Extension));
                             made++;
-                            progress.Add($"{a.ClipName}: {length:0.0} s{(his != null ? ", two people" : "")}, {hers.Bindings.Length} bone curves.");
+                            progress.Add($"{a.ClipName}: {note}.");
                         }
                         catch(Exception e)
                         {
@@ -756,7 +844,7 @@ public static class KoiAnims
                         }
                     }
                 }
-                progress.Add($"Done: {made} of {chosen.Count} converted. They're in the clip list below.");
+                progress.Add($"Done: {made} of {chosen.Count} converted. Play them from Koikatsu > Koikatsu link > Play a clip.");
             }
             catch(Exception e)
             {

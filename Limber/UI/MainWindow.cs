@@ -708,6 +708,15 @@ public sealed class MainWindow : Window
         DrawStatus();
         DrawLinkTab();
         ImGui.Spacing();
+        if (ImGui.CollapsingHeader("Play a clip (converted Koikatsu animations, tracked videos)###limber_kk_clips"))
+        {
+            using (Dalamud.Interface.Utility.Raii.ImRaii.PushId("kk_clips"))
+            {
+                ImGui.TextDisabled("Clips play on a character through a link channel, as if Koikatsu were sending the pose. Convert Koikatsu's animations on Koikatsu > Import animations.");
+                _videoTab.RefreshClipListNow();
+                _videoTab.DrawClipPlayer();
+            }
+        }
         if (ImGui.CollapsingHeader("Body###limber_kk_body"))
         {
             using (Dalamud.Interface.Utility.Raii.ImRaii.PushId("kk_body"))

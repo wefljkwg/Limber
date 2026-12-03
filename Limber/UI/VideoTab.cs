@@ -476,6 +476,18 @@ public sealed class VideoTab : IDisposable
     /// <summary>The clip list read again (clips made elsewhere, as by Koikatsu > Import animations).</summary>
     public void RefreshClipList() => RefreshClips();
 
+    private long _listedAt;
+
+    /// <summary>The clip list read again, at most every couple of seconds (for a page that's showing it).</summary>
+    public void RefreshClipListNow()
+    {
+        long now = Environment.TickCount64;
+        if (now - _listedAt < 2000)
+            return;
+        _listedAt = now;
+        RefreshClips();
+    }
+
     /// <summary>The clip list and the player, for another page.</summary>
     public void DrawClipPlayer()
     {
