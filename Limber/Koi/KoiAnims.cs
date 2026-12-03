@@ -593,7 +593,16 @@ public static class KoiAnims
         foreach(var (id, e) in b.File.Objects)
             if(e.ClassId == 74 && b.Get(id) is { } o && o.S("m_Name") == state)
                 return id;
-        throw new InvalidOperationException($"\"{state}\" wasn't found in \"{controller}\"");
+        // (what it does have, to see why)
+        var tos = new Dictionary<uint, string>();
+        foreach(var pair in ctrl.L("m_TOS"))
+            if(pair is KeyValuePair<object?, object?> kv)
+                tos[(uint)(long)(kv.Key ?? 0L)] = kv.Value as string ?? "";
+        var have = new List<string>();
+        foreach(var machine in controllerData.L("m_StateMachineArray"))
+            foreach(var st in D(machine).L("m_StateConstantArray"))
+                have.Add((tos.TryGetValue((uint)D(st).I("m_NameID"), out var sn) ? sn : "?") + ":" + string.Join("/", D(st).L("m_BlendTreeConstantArray").SelectMany(t => D(t).L("m_NodeArray")).Select(nd => D(nd).I("m_ClipID", -1))));
+        throw new InvalidOperationException($"\"{state}\" wasn't found in \"{controller}\" ({(b.Overrides.ContainsKey(controller) ? "an override" : "a controller")}, {clips.Count} clips, {replaced.Count} replaced; states: {string.Join(", ", have.Take(40))})");
     }
 
     private static List<MotionFrame> Frames(Skeleton s, Curves curves, string[][] joints, int count, float fps)
