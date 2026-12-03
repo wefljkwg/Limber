@@ -567,7 +567,8 @@ public static class KoiAnims
         var clips = ctrl.L("m_AnimationClips").Select(c => (c as Dictionary<string, object?>).I("m_PathID")).ToList();
         var controllerData = D(ctrl.Get("m_Controller"));
         // (the scenes keep a version of each state per body size, named M_, L_ and S_: the middle one first)
-        foreach(var named in new[] { state, "M_" + state, "L_" + state, "S_" + state })
+        // (and the loops have two versions, 1 and 2: the first)
+        foreach(var named in new[] { state, "M_" + state, state + "1", "M_" + state + "1", "L_" + state, "L_" + state + "1", "S_" + state, "S_" + state + "1" })
         foreach(var machine in controllerData.L("m_StateMachineArray"))
             foreach(var st in D(machine).L("m_StateConstantArray"))
             {
