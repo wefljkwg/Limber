@@ -49,6 +49,9 @@ public static class KoiAnims
     public static Func<string> Folder = () => "";
     public static string ClipDir = "";
     public static Limber.BodyRig.OneClickRig.Progress? Last;
+    /// <summary>(research) Plays a converted clip on a character by index, and stops it (the plugin sets these).</summary>
+    public static Func<string, int, string>? PlayTest;
+    public static Func<string>? StopTest;
 
     // ---- The list
 

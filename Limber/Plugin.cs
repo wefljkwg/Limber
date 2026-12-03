@@ -449,6 +449,52 @@ public sealed class Plugin : IDalamudPlugin
             _mainWindow.KoiImportTab = new KoiImportTab(_config.Ik);
             Limber.Koi.KoiAnims.Folder = () => _config.Ik.KoikatsuFolder ?? "";
             Limber.Koi.KoiAnims.ClipDir = System.IO.Path.Combine(PluginInterface.ConfigDirectory.FullName, "Clips");
+            {
+                int before = int.MinValue;
+                bool wasOn = false, linkWasOn = false;
+                Limber.Koi.KoiAnims.PlayTest = (name, index) =>
+                {
+                    string file = System.IO.Path.Combine(Limber.Koi.KoiAnims.ClipDir, name + Limber.Video.MotionClip.Extension);
+                    if(!System.IO.File.Exists(file))
+                        return "no such clip";
+                    var cfg = _koi.Config;
+                    int ch = Math.Clamp(cfg.VideoChannel, 0, Limber.Protocol.Wire.MaxChannels - 1);
+                    var link = cfg.Links.FirstOrDefault(l => l.Channel == ch);
+                    if(link == null)
+                    {
+                        link = new LinkConfig { Channel = ch };
+                        cfg.Links.Add(link);
+                    }
+                    if(before == int.MinValue)
+                    {
+                        before = link.TargetObjectIndex;
+                        wasOn = cfg.Enabled;
+                        linkWasOn = link.Enabled;
+                    }
+                    link.TargetObjectIndex = index;
+                    link.Enabled = true;
+                    cfg.Enabled = true;
+                    _video.Player.Stop();
+                    _video.Player.Load(Limber.Video.MotionClip.Load(file));
+                    _video.Player.Play();
+                    return $"playing on #{index} (channel {ch + 1})";
+                };
+                Limber.Koi.KoiAnims.StopTest = () =>
+                {
+                    _video.Player.Stop();
+                    _video.Player.Load(null);
+                    var cfg = _koi.Config;
+                    int ch = Math.Clamp(cfg.VideoChannel, 0, Limber.Protocol.Wire.MaxChannels - 1);
+                    if(before != int.MinValue && cfg.Links.FirstOrDefault(l => l.Channel == ch) is { } link)
+                    {
+                        link.TargetObjectIndex = before;
+                        link.Enabled = linkWasOn;
+                        cfg.Enabled = wasOn;
+                        before = int.MinValue;
+                    }
+                    return "stopped, the link as it was";
+                };
+            }
             _mainWindow.KoiAnimTab = new KoiAnimTab(_config.Ik, _video, System.IO.Path.Combine(PluginInterface.ConfigDirectory.FullName, "Clips"));
             _mainWindow.KoiPropsTab = new HousingPropsTab(_housing, _selection, source: () => Limber.Koi.Props.KoiProps.AsHousingItems(), what: "Koikatsu props")
             {
