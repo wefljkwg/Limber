@@ -2769,6 +2769,22 @@ public sealed class Plugin : IDalamudPlugin
                     dyn.Enabled = false;
                 return $"  {who}: {n} bones held straight{note}; dynamic bones off";
             }
+            case "offset":
+            {
+                // actor offset INDEX X Y Z [YAW°]: the Move character page's move and turn (0 0 0 0 puts it back)
+                ushort index = ushort.Parse(a[1]);
+                var o = ObjectTable[index];
+                if(o == null)
+                    return "  not there";
+                float F(int i) => float.Parse(a[i], System.Globalization.CultureInfo.InvariantCulture);
+                lock(_actors.Sync)
+                {
+                    var off = _actors.GetOrAdd(o.Address, index);
+                    off.Move = new System.Numerics.Vector3(F(2), F(3), F(4));
+                    off.Turn = new System.Numerics.Vector3(a.Length > 5 ? F(5) : 0f, 0f, 0f);
+                    return $"  #{index} moved {off.Move}, turned {off.Turn.X}; kept while moving {off.KeepWhileMoving}";
+                }
+            }
             case "at":
             {
                 // actor at INDEX X Y Z [FACING°]

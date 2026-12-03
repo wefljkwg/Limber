@@ -339,10 +339,29 @@ public sealed unsafe class ActorDriver
         return QMath.TryNormalize(QMath.Reject(raw, aim), out pole);
     }
 
+    private Quaternion _rootRot = Quaternion.Identity;
+
     private void WriteBody(hkaPose* pose, int driven)
     {
         if (driven == 0)
             return;
+
+        // Where the whole skeleton has been put (Move character keeps its move and turn on the root bone while a
+        // character is animated): the pose is worked out as if the root were at rest, then goes through it, so a
+        // moved or turned character stays moved and turned while it's driven.
+        var rootT = pose->AccessBoneModelSpace(0, PropagateOrNot.DontPropagate);
+        var rootPos = rootT->Translation.ToVec();
+        var rootRot = rootT->Rotation.ToQuat();
+        float rootScale = rootT->Scale.X;
+        if (!QMath.IsFinite(rootPos) || !QMath.IsFinite(rootRot) || rootRot.LengthSquared() < 1e-6f || !(rootScale > 1e-4f) || !float.IsFinite(rootScale))
+        {
+            rootPos = Vector3.Zero;
+            rootRot = Quaternion.Identity;
+            rootScale = 1f;
+        }
+        rootRot = Quaternion.Normalize(rootRot);
+        var rootBack = Quaternion.Conjugate(rootRot);
+        _rootRot = rootRot;
 
         // Root placement: put the hip-joint midpoint where Koikatsu has it, scaled by leg length.
         if (_haraIndex >= 0 && (_cfg.ApplyRootHeight || _cfg.ApplyRootHorizontal) &&
@@ -356,11 +375,13 @@ public sealed unsafe class ActorDriver
                           - (_kosiRefPos - _haraRefPos);
 
             var t = pose->AccessBoneModelSpace(_haraIndex, PropagateOrNot.Propagate);
-            var cur = t->Translation.ToVec();
+            // (where it is now, as the root at rest would have it)
+            var cur = rootBack.Rotate(t->Translation.ToVec() - rootPos) / rootScale;
             var next = new Vector3(
                 _cfg.ApplyRootHorizontal ? desired.X : cur.X,
                 _cfg.ApplyRootHeight ? desired.Y : cur.Y,
                 _cfg.ApplyRootHorizontal ? desired.Z : cur.Z);
+            next = rootPos + rootRot.Rotate(next * rootScale);
             if (QMath.IsFinite(next))
                 t->Translation = next.ToHk(t->Translation.W);
         }
@@ -370,7 +391,7 @@ public sealed unsafe class ActorDriver
             if (!_targetValid[i])
                 continue;
             var t = pose->AccessBoneModelSpace(_entries[i].Bone, PropagateOrNot.Propagate);
-            t->Rotation = _targets[i].ToHk();
+            t->Rotation = Quaternion.Normalize(rootRot * _targets[i]).ToHk();
         }
     }
 
@@ -401,6 +422,8 @@ public sealed unsafe class ActorDriver
         if (!QMath.IsFinite(swing))
             return;
 
+        // (the swing is in the pose's own space: turned with the root, as the body was)
+        swing = _rootRot * swing * Quaternion.Conjugate(_rootRot);
         var t = pose->AccessBoneModelSpace(bone, PropagateOrNot.Propagate);
         t->Rotation = Quaternion.Normalize(swing * t->Rotation.ToQuat()).ToHk();
     }
