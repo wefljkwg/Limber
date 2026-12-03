@@ -18,7 +18,8 @@ namespace Limber.UI;
 public sealed class KoiAnimTab
 {
     private readonly RigSettings _config;
-    private readonly VideoTab _video;
+    private readonly Limber.Koi.KoiClipPlay _play;
+    private readonly Selection _selection;
     private readonly string _clipDir;
     private string _search = "";
     private int _group = -1;
@@ -28,17 +29,31 @@ public sealed class KoiAnimTab
     private HashSet<string> _converted = new(StringComparer.OrdinalIgnoreCase);
     private long _convertedAt;
 
-    public KoiAnimTab(RigSettings config, VideoTab video, string clipDir)
+    public KoiAnimTab(RigSettings config, Limber.Koi.KoiClipPlay play, Selection selection, string clipDir)
     {
         _config = config;
-        _video = video;
+        _play = play;
+        _selection = selection;
         _clipDir = clipDir;
     }
 
     public void Draw()
     {
+        using var tabs = ImRaii.TabBar("###koia_tabs");
+        if(!tabs)
+            return;
+        using(var tab = ImRaii.TabItem("Import###koia_tab_import"))
+            if(tab)
+                DrawImport();
+        using(var tab = ImRaii.TabItem("Play###koia_tab_play"))
+            if(tab)
+                DrawPlay();
+    }
+
+    private void DrawImport()
+    {
         ImGui.TextWrapped("Koikatsu's character animations (the ones its studio lists: poses, walking, sitting, the scenes for two...) converted into clips "
-            + "that play on a character here. Tick the ones you want, convert them, then play them from the list at the bottom.");
+            + "that play on a character here. Click a name to see it as a skeleton; tick the ones you want and convert them; play them on the Play tab.");
         string folder = _config.KoikatsuFolder ?? "";
         ImGui.SetNextItemWidth(Limber.UI.Fit.Label(120f * ImGuiHelpers.GlobalScale));
         if(ImGui.InputTextWithHint("###koia_folder", "Koikatsu's folder (the one with Koikatu.exe)", ref folder, 400))
@@ -69,8 +84,177 @@ public sealed class KoiAnimTab
         else if(!KoiAnims.Scanning)
             ImGui.TextDisabled("Not read yet. Put in Koikatsu's folder and press \"Read the list\".");
         DrawProgress();
-        ImGui.TextDisabled("Play converted animations from Koikatsu > Koikatsu link > Play a clip.");
     }
+    // ---- Play: a converted animation on a character, nothing to do with the Koikatsu link
+
+    private List<string> _clipFiles = new();
+    private long _clipsAt;
+
+    private void DrawPlay()
+    {
+        ImGui.TextWrapped("Plays a converted animation on a character here. It doesn't use the Koikatsu link: Koikatsu needn't be running and no link or channel is needed. "
+            + "It works in GPose and out of it, on anyone (only on your screen).");
+        long tick = Environment.TickCount64;
+        if(tick - _clipsAt > 2000)
+        {
+            _clipsAt = tick;
+            try
+            {
+                _clipFiles = Directory.Exists(_clipDir)
+                    ? Directory.GetFiles(_clipDir, "*" + MotionClip.Extension).OrderBy(f => f, StringComparer.OrdinalIgnoreCase).ToList()
+                    : new();
+            }
+            catch
+            {
+            }
+        }
+        if(_clipFiles.Count == 0)
+        {
+            ImGui.TextDisabled("Nothing converted yet. Convert some on the Import tab.");
+            return;
+        }
+        var player = _play.Player;
+        string? delete = null;
+        using(var child = ImRaii.Child("###koia_clips", new Vector2(-1, 150 * ImGuiHelpers.GlobalScale), true))
+        {
+            if(child.Success)
+                foreach(var file in _clipFiles)
+                {
+                    using var id = ImRaii.PushId(file);
+                    if(ImGui.SmallButton("Delete"))
+                        delete = file;
+                    ImGui.SameLine();
+                    if(ImGui.Selectable(Path.GetFileNameWithoutExtension(file), file == _play.File))
+                    {
+                        try
+                        {
+                            player.Stop();
+                            player.Load(MotionClip.Load(file));
+                            _play.File = file;
+                            _playNote = "";
+                        }
+                        catch(Exception e)
+                        {
+                            _playNote = "Couldn't open that clip: " + e.Message;
+                        }
+                    }
+                }
+        }
+        if(delete != null)
+        {
+            try
+            {
+                if(delete == _play.File)
+                {
+                    player.Stop();
+                    player.Load(null);
+                    _play.File = "";
+                }
+                File.Delete(delete);
+            }
+            catch(Exception e)
+            {
+                _playNote = "Couldn't delete it: " + e.Message;
+            }
+            _clipsAt = 0;
+        }
+        if(_playNote.Length > 0)
+            ImGui.TextDisabled(_playNote);
+        var clip = player.Clip;
+        if(clip == null)
+        {
+            ImGui.TextDisabled("Pick an animation above.");
+            return;
+        }
+        ImGui.TextUnformatted(clip.Name);
+        ImGui.SameLine();
+        ImGui.TextDisabled($"{clip.Duration:0.0} s{(clip.People > 1 ? ", two people" : "")}");
+
+        // Who plays it.
+        var around = _selection.ListCharacters().Where(c => !string.IsNullOrEmpty(c.Name)).ToList();
+        var labels = ActorNames.Of(around);
+        for(int person = 0; person < Math.Min(2, clip.People); person++)
+        {
+            var (name, index) = _play.Who[person];
+            ImGui.AlignTextToFramePadding();
+            ImGui.TextUnformatted(clip.People > 1 ? (person == 0 ? "Her part on" : "His part on") : "Plays on");
+            ImGui.SameLine();
+            ImGui.SetNextItemWidth(Limber.UI.Fit.Fixed(260f * ImGuiHelpers.GlobalScale));
+            using(var combo = ImRaii.Combo($"###koia_who{person}", name.Length > 0 ? $"{name}  #{index}" : "Choose a character"))
+            {
+                if(combo.Success)
+                {
+                    if(ImGui.Selectable("(nobody)", name.Length == 0))
+                        _play.Who[person] = ("", -1);
+                    foreach(var c in around)
+                    {
+                        string label = (labels.TryGetValue(c.Address, out var l) ? l : c.Name!) + ActorNames.Distance(c);
+                        if(ImGui.Selectable($"{label}###koia_who{person}_{c.Address}", c.ObjectIndex == index && c.Name == name))
+                            _play.Who[person] = (c.Name!, c.ObjectIndex);
+                    }
+                }
+            }
+            if(_selection.Actor.IsSet && !string.IsNullOrEmpty(_selection.Actor.Name))
+            {
+                ImGui.SameLine();
+                if(ImGui.SmallButton($"{_selection.Actor.Name}###koia_who_sel{person}"))
+                    _play.Who[person] = (_selection.Actor.Name, _selection.Actor.ObjectIndex);
+                if(ImGui.IsItemHovered())
+                    ImGui.SetTooltip("The character chosen at the top of the window.");
+            }
+            if(player.Playing && name.Length > 0)
+            {
+                ImGui.SameLine();
+                ImGui.TextDisabled(_play.Status(person));
+            }
+        }
+        if(clip.People > 1)
+            ImGui.TextDisabled("A scene for two lines up when both characters stand on the same spot facing the same way (Posing > Move character).");
+
+        float third = (ImGui.GetContentRegionAvail().X - ImGui.GetStyle().ItemSpacing.X * 2) / 3f;
+        if(player.Playing)
+        {
+            if(ImGui.Button("Pause###koia_play", new Vector2(third, 0)))
+                player.Pause();
+        }
+        else if(ImGui.Button("Play###koia_play", new Vector2(third, 0)))
+            _play.Play();
+        ImGui.SameLine();
+        if(ImGui.Button("Stop###koia_stop", new Vector2(third, 0)))
+            player.Stop();
+        if(ImGui.IsItemHovered())
+            ImGui.SetTooltip("Stops it; the character goes back to its own animation.");
+        ImGui.SameLine();
+        bool loop = player.Loop;
+        if(ImGui.Checkbox("Loop###koia_loop", ref loop))
+            player.Loop = loop;
+        float t = (float)player.Time;
+        ImGui.SetNextItemWidth(-1);
+        if(ImGui.SliderFloat("###koia_time", ref t, 0f, (float)Math.Max(clip.Duration, 0.01), "%.2f s"))
+        {
+            player.Pause();
+            player.Seek(t);
+        }
+        float speed = player.Speed;
+        ImGui.SetNextItemWidth(Limber.UI.Fit.Fixed(160f * ImGuiHelpers.GlobalScale));
+        if(ImGui.SliderFloat("Speed###koia_speed", ref speed, 0.1f, 3f, "%.2fx"))
+            player.Speed = speed;
+        ImGui.SameLine();
+        float blend = player.LoopBlend;
+        ImGui.SetNextItemWidth(Limber.UI.Fit.Fixed(160f * ImGuiHelpers.GlobalScale));
+        if(ImGui.SliderFloat("Smooth the loop###koia_blend", ref blend, 0f, 1f, "%.2f s"))
+            player.LoopBlend = blend;
+        if(ImGui.IsItemHovered())
+            ImGui.SetTooltip("Over this long before the end, the pose eases into the first pose, so the jump back to the start doesn't show.");
+        ImGui.SameLine();
+        bool mirror = player.Mirror;
+        if(ImGui.Checkbox("Mirror###koia_mirror", ref mirror))
+            player.Mirror = mirror;
+        ImGui.TextDisabled("Which body parts follow, smoothing and hip height are the Koikatsu link page's Body settings. Held and pinned bones (IK Posing) go on top.");
+    }
+
+    private string _playNote = "";
+
 
     // ---- The skeleton view: the chosen animation as a stick figure, turning with the mouse
 
@@ -312,7 +496,7 @@ public sealed class KoiAnimTab
         if(_progress.Done && !_refreshed)
         {
             _refreshed = true;
-            _video.RefreshClipList();
+            _clipsAt = _convertedAt = 0;
         }
         var lines = _progress.Lines;
         using var child = ImRaii.Child("###koia_progress", new Vector2(-1, 110 * ImGuiHelpers.GlobalScale), true);

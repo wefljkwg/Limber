@@ -158,7 +158,7 @@ public sealed class MainWindow : Window
 
         new("link", "Koikatsu", "Koikatsu link", "Pose FFXIV characters live from Koikatsu / KoiPose.", DrawKoikatsuPage),
         new("koiimport", "Koikatsu", "Import props", "Koikatsu's studio items converted into game models in a mod, to place in the scene.", () => KoiImportTab?.Draw(), () => KoiImportTab != null),
-        new("koianims", "Koikatsu", "Import animations", "Koikatsu's character animations converted into clips that play on a character here.", () => KoiAnimTab?.Draw(), () => KoiAnimTab != null),
+        new("koianims", "Koikatsu", "Import animations", "Koikatsu's character animations converted and played on a character here (no Koikatsu link needed).", () => KoiAnimTab?.Draw(), () => KoiAnimTab != null),
         new("koiprops", "Koikatsu", "Props", "Place the Koikatsu props you converted: move, turn, size, or attach them to a bone.", () => KoiPropsTab?.Draw(), () => KoiPropsTab != null),
 
         new("video", "Experimental", "Video", "Motion capture from a video file.", () => _videoTab.Draw(), () => Cfg.ShowVideoTab),
@@ -708,15 +708,6 @@ public sealed class MainWindow : Window
         DrawStatus();
         DrawLinkTab();
         ImGui.Spacing();
-        if (ImGui.CollapsingHeader("Play a clip (converted Koikatsu animations, tracked videos)###limber_kk_clips"))
-        {
-            using (Dalamud.Interface.Utility.Raii.ImRaii.PushId("kk_clips"))
-            {
-                ImGui.TextDisabled("Clips play on a character through a link channel, as if Koikatsu were sending the pose. Convert Koikatsu's animations on Koikatsu > Import animations.");
-                _videoTab.RefreshClipListNow();
-                _videoTab.DrawClipPlayer();
-            }
-        }
         if (ImGui.CollapsingHeader("Body###limber_kk_body"))
         {
             using (Dalamud.Interface.Utility.Raii.ImRaii.PushId("kk_body"))

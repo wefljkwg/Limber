@@ -846,6 +846,8 @@ public static unsafe class ResearchConsole
                     Out("  " + string.Join("\n  ", Limber.Koi.KoiAnims.Last?.Lines ?? []));
                 else if(what == "play" && parts.Length > 3)
                     Out("  " + (Limber.Koi.KoiAnims.PlayTest?.Invoke(string.Join(' ', parts.Skip(3)), int.Parse(parts[2])) ?? "not ready")); // koianims play INDEX CLIP NAME
+                else if(what == "status")
+                    Out("  " + (Limber.Koi.KoiAnims.StatusTest?.Invoke() ?? "not ready"));
                 else if(what == "stop")
                     Out("  " + (Limber.Koi.KoiAnims.StopTest?.Invoke() ?? "not ready"));
                 Out($"  {all.Count} listed, {match.Count} match; {Limber.Koi.KoiAnims.ScanStatus}");

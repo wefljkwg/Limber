@@ -48,6 +48,7 @@ public sealed class Plugin : IDalamudPlugin
     private readonly KoiLink _koi;
     private readonly Limber.Rig.PoseSync _poseSync;
     private readonly VideoTab _video;
+    private readonly Limber.Koi.KoiClipPlay _clipPlay;
     private readonly LiveTab _live;
     private readonly Limber.BodyRig.SoftBody _softBody = new(Limber.BodyRig.RigParts.Breasts);
     private readonly Limber.BodyRig.SoftBody _softBodyTesticles = new(Limber.BodyRig.RigParts.Testicles);
@@ -134,6 +135,7 @@ public sealed class Plugin : IDalamudPlugin
             _selection = new Selection(ObjectTable, TargetManager, ClientState, _config.Ik);
             _overlay = new HandleOverlay(_rigs, _selection, _config.Ik, GameGui);
             _koi = new KoiLink(_config);
+            _clipPlay = new Limber.Koi.KoiClipPlay(_config, ObjectTable, Log);
             _poseSync = new Limber.Rig.PoseSync(_koi);
             _softBody.Settings = () => _config.Ik.SoftBody ??= new Limber.BodyRig.SoftBodySettings();
             _softBodyTesticles.Settings = () => _config.Ik.SoftBodyTesticles ??= Limber.BodyRig.SoftBodySettings.TesticleDefaults();
@@ -402,7 +404,7 @@ public sealed class Plugin : IDalamudPlugin
             _hook.AddFirst("Limber game physics (pose back after the game's physics)", _gamePhysics.AfterPhysics);
             _hook.AddLast("Limber game physics (end of frame)", _gamePhysics.EndOfFrame);
             _hook.AddLast("Camera props (a monitor's frame drawn from its camera)", Limber.Rig.CameraRig.ApplyView);
-            _hook.Start(("Limber freeze motion", _freeze.RestoreFrame), ("Limber height growth", _sizeChange.UpdateFrame), ("Limber actors", _actors.UpdateFrame), ("Limber animation from another skeleton", _retarget.UpdateFrame), ("Limber breast size", _bust.UpdateFrame), ("Limber body shape", _bodyShape.UpdateFrame), ("the Koikatsu link", _koi.Applier.RunFrame), ("Limber oral (partner)", _oral.UpdatePartner), ("Limber poses", _limberPoses.UpdateFrame), ("Limber FK posing", _fk.UpdateFrame), ("Limber posing", _rigs.UpdateFrame), ("Limber keep characters drawn", KeepCharactersDrawn), ("Limber symmetry", _symmetry.UpdateFrame), ("Limber ragdoll", _ragdoll.UpdateFrame), ("Limber twerk", () => { if(_config.ShowTwerk) _twerk.UpdateFrame(); }), ("Limber expansion", _expansion.UpdateFrame), ("Limber stomach bulge (breasts)", Limber.Rig.Bulge.UpdateBreasts), ("Limber dynamic bones", _dynamicBones.UpdateFrame), ("Limber throbbing", _throb.UpdateFrame), ("Limber testicle throbbing", _ballThrob.UpdateFrame), ("Limber look at", _lookAt.UpdateFrame), ("Limber face posing", _facePosing.UpdateFrame), ("Limber ahegao", _ahegao.UpdateFrame), ("Limber oral", _oral.UpdateMouth), ("Limber face morphs (throat)", () => { if(_config.ShowFaceMorphsTab) _faceMorphs.UpdateBones(); }), ("Limber face posing (after Limber Animations)", _facePosing.UpdateFrameAfter),
+            _hook.Start(("Limber freeze motion", _freeze.RestoreFrame), ("Limber height growth", _sizeChange.UpdateFrame), ("Limber actors", _actors.UpdateFrame), ("Limber animation from another skeleton", _retarget.UpdateFrame), ("Limber breast size", _bust.UpdateFrame), ("Limber body shape", _bodyShape.UpdateFrame), ("the Koikatsu link", _koi.Applier.RunFrame), ("Koikatsu animations", _clipPlay.RunFrame), ("Limber oral (partner)", _oral.UpdatePartner), ("Limber poses", _limberPoses.UpdateFrame), ("Limber FK posing", _fk.UpdateFrame), ("Limber posing", _rigs.UpdateFrame), ("Limber keep characters drawn", KeepCharactersDrawn), ("Limber symmetry", _symmetry.UpdateFrame), ("Limber ragdoll", _ragdoll.UpdateFrame), ("Limber twerk", () => { if(_config.ShowTwerk) _twerk.UpdateFrame(); }), ("Limber expansion", _expansion.UpdateFrame), ("Limber stomach bulge (breasts)", Limber.Rig.Bulge.UpdateBreasts), ("Limber dynamic bones", _dynamicBones.UpdateFrame), ("Limber throbbing", _throb.UpdateFrame), ("Limber testicle throbbing", _ballThrob.UpdateFrame), ("Limber look at", _lookAt.UpdateFrame), ("Limber face posing", _facePosing.UpdateFrame), ("Limber ahegao", _ahegao.UpdateFrame), ("Limber oral", _oral.UpdateMouth), ("Limber face morphs (throat)", () => { if(_config.ShowFaceMorphsTab) _faceMorphs.UpdateBones(); }), ("Limber face posing (after Limber Animations)", _facePosing.UpdateFrameAfter),
                 ("Limber props", _props.UpdateFrame),
                 ("Limber soft body", _softBody.UpdateFrame), ("Limber soft body (testicles)", _softBodyTesticles.UpdateFrame),
                 ("Limber soft body (butt)", _softBodyButt.UpdateFrame), ("Limber soft body (belly)", _softBodyBelly.UpdateFrame), ("Limber handle positions", _rigs.SnapshotWatched),
@@ -449,53 +451,27 @@ public sealed class Plugin : IDalamudPlugin
             _mainWindow.KoiImportTab = new KoiImportTab(_config.Ik);
             Limber.Koi.KoiAnims.Folder = () => _config.Ik.KoikatsuFolder ?? "";
             Limber.Koi.KoiAnims.ClipDir = System.IO.Path.Combine(PluginInterface.ConfigDirectory.FullName, "Clips");
+            Limber.Koi.KoiAnims.PlayTest = (name, index) =>
             {
-                int before = int.MinValue;
-                bool wasOn = false, linkWasOn = false;
-                Limber.Koi.KoiAnims.PlayTest = (name, index) =>
-                {
-                    string file = System.IO.Path.Combine(Limber.Koi.KoiAnims.ClipDir, name + Limber.Video.MotionClip.Extension);
-                    if(!System.IO.File.Exists(file))
-                        return "no such clip";
-                    var cfg = _koi.Config;
-                    int ch = Math.Clamp(cfg.VideoChannel, 0, Limber.Protocol.Wire.MaxChannels - 1);
-                    var link = cfg.Links.FirstOrDefault(l => l.Channel == ch);
-                    if(link == null)
-                    {
-                        link = new LinkConfig { Channel = ch };
-                        cfg.Links.Add(link);
-                    }
-                    if(before == int.MinValue)
-                    {
-                        before = link.TargetObjectIndex;
-                        wasOn = cfg.Enabled;
-                        linkWasOn = link.Enabled;
-                    }
-                    link.TargetObjectIndex = index;
-                    link.Enabled = true;
-                    cfg.Enabled = true;
-                    _video.Player.Stop();
-                    _video.Player.Load(Limber.Video.MotionClip.Load(file));
-                    _video.Player.Play();
-                    return $"playing on #{index} (channel {ch + 1})";
-                };
-                Limber.Koi.KoiAnims.StopTest = () =>
-                {
-                    _video.Player.Stop();
-                    _video.Player.Load(null);
-                    var cfg = _koi.Config;
-                    int ch = Math.Clamp(cfg.VideoChannel, 0, Limber.Protocol.Wire.MaxChannels - 1);
-                    if(before != int.MinValue && cfg.Links.FirstOrDefault(l => l.Channel == ch) is { } link)
-                    {
-                        link.TargetObjectIndex = before;
-                        link.Enabled = linkWasOn;
-                        cfg.Enabled = wasOn;
-                        before = int.MinValue;
-                    }
-                    return "stopped, the link as it was";
-                };
-            }
-            _mainWindow.KoiAnimTab = new KoiAnimTab(_config.Ik, _video, System.IO.Path.Combine(PluginInterface.ConfigDirectory.FullName, "Clips"));
+                string file = System.IO.Path.Combine(Limber.Koi.KoiAnims.ClipDir, name + Limber.Video.MotionClip.Extension);
+                if(!System.IO.File.Exists(file))
+                    return "no such clip";
+                var clip = Limber.Video.MotionClip.Load(file);
+                _clipPlay.Player.Stop();
+                _clipPlay.Player.Load(clip);
+                _clipPlay.File = file;
+                for(int person = 0; person < 2; person++)
+                    _clipPlay.Who[person] = ObjectTable[index + person] is { } who && person < clip.People ? (who.Name.TextValue, index + person) : ("", -1);
+                _clipPlay.Play();
+                return $"playing on #{index}{(clip.People > 1 ? $" and #{index + 1}" : "")}";
+            };
+            Limber.Koi.KoiAnims.StatusTest = () => $"{_clipPlay.Status(0)} | {_clipPlay.Status(1)}; playing {_clipPlay.Player.Playing}, at {_clipPlay.Player.Time:0.00} s";
+            Limber.Koi.KoiAnims.StopTest = () =>
+            {
+                _clipPlay.Player.Stop();
+                return $"stopped ({_clipPlay.Status(0)})";
+            };
+            _mainWindow.KoiAnimTab = new KoiAnimTab(_config.Ik, _clipPlay, _selection, System.IO.Path.Combine(PluginInterface.ConfigDirectory.FullName, "Clips"));
             _mainWindow.KoiPropsTab = new HousingPropsTab(_housing, _selection, source: () => Limber.Koi.Props.KoiProps.AsHousingItems(), what: "Koikatsu props")
             {
                 Extra = Limber.Koi.Props.KoiPropRuntime.DrawEditor,
@@ -1471,7 +1447,7 @@ public sealed class Plugin : IDalamudPlugin
             StageGuard.For("framework", "Limber's frame update", canStop: false).Failed(e, "after " + Limber.Core.Perf.LastMark);
         }
 
-        foreach (var update in new Action[] { _video.Update, _live.Update })
+        foreach (var update in new Action[] { _video.Update, _live.Update, _clipPlay.Update })
         {
             try
             {
@@ -2941,6 +2917,7 @@ public sealed class Plugin : IDalamudPlugin
         Limber.Gpu.GameLiquid.Stop();
         Limber.Rig.PlayerLook.Dispose();
         _video.Dispose();
+        _clipPlay.Dispose();
         _live.Dispose();
         _mainWindow.DisposeTabs();
         _windows.RemoveAllWindows();

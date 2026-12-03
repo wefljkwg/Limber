@@ -132,9 +132,9 @@ public sealed unsafe class KoiLink : IDisposable
     private static readonly Guid SyncFollowSelf = new("6b1f2a10-0000-4000-8000-000000000003");
     private static readonly Guid SyncFollowPartner = new("6b1f2a10-0000-4000-8000-000000000004");
 
-    private readonly record struct ResolvedActor(ushort Index, nint Address, nint Draw, string RaceKey, bool AllowAdult, string Name);
+    internal readonly record struct ResolvedActor(ushort Index, nint Address, nint Draw, string RaceKey, bool AllowAdult, string Name);
 
-    private static ResolvedActor Resolve(IGameObject? go)
+    internal static ResolvedActor Resolve(IGameObject? go)
     {
         if (go is ICharacter chara && chara.Address != 0)
         {

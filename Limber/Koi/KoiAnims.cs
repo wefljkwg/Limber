@@ -52,6 +52,7 @@ public static class KoiAnims
     /// <summary>(research) Plays a converted clip on a character by index, and stops it (the plugin sets these).</summary>
     public static Func<string, int, string>? PlayTest;
     public static Func<string>? StopTest;
+    public static Func<string>? StatusTest;
 
     // ---- The list
 
@@ -844,7 +845,7 @@ public static class KoiAnims
                         }
                     }
                 }
-                progress.Add($"Done: {made} of {chosen.Count} converted. Play them from Koikatsu > Koikatsu link > Play a clip.");
+                progress.Add($"Done: {made} of {chosen.Count} converted. Play them on the Play tab.");
             }
             catch(Exception e)
             {
