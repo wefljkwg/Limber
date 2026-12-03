@@ -31,7 +31,11 @@ Koikatsu needs BepInEx and KKAPI, which any HF Patch or BetterRepack install alr
 
 Pose, shape and animate characters in group pose. Everything happens on your screen only. Open it with `/limber1` (or `/lmb`).
 
-### New in 0.72.0
+### New in 0.72.1
+
+- A character moved or turned on **Move character** now stays moved and turned while a Koikatsu pose drives it (imported animations and the live Koikatsu link).
+
+### 0.72.0
 
 - **Koikatsu animations** (Koikatsu > Import animations): Koikatsu's own character animations listed from its files (with their English names where the game has its translation pack), shown as a moving skeleton before you convert them, converted into clips, and played on any character from the Play tab. Scenes for two become one clip with both people. No Koikatsu link and no running Koikatsu needed. Animations added by mods aren't listed yet.
 - **Shaders page** rebuilt: pick a character, pick a part (All, Skin, Hair, Face, Gear), then tabs for Colour and glow, Skin, Light and outline, Effects and Presets.
