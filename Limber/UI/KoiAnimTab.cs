@@ -26,6 +26,7 @@ public sealed class KoiAnimTab
     private readonly HashSet<KoiAnim> _ticked = new();
     private Limber.BodyRig.OneClickRig.Progress? _progress;
     private bool _refreshed = true;
+    private bool _asked;
     private HashSet<string> _converted = new(StringComparer.OrdinalIgnoreCase);
     private long _convertedAt;
 
@@ -76,13 +77,17 @@ public sealed class KoiAnimTab
             ImGui.TextDisabled(KoiAnims.ScanStatus);
 
         var items = KoiAnims.Items;
-        if(items != null && items.Count > 0)
+        // (the list read by itself the first time the page is opened, once the folder's known)
+        if(items == null && !_asked && !KoiAnims.Scanning && folder.Trim().Length > 0)
         {
-            DrawList(items, folder);
-            DrawPreview(folder);
+            _asked = true;
+            KoiAnims.Scan(folder);
         }
+        if(items != null && items.Count > 0)
+            DrawList(items, folder);
         else if(!KoiAnims.Scanning)
             ImGui.TextDisabled("Not read yet. Put in Koikatsu's folder and press \"Read the list\".");
+        DrawPreview(folder);
         DrawProgress();
     }
     // ---- Play: a converted animation on a character, nothing to do with the Koikatsu link
@@ -169,6 +174,7 @@ public sealed class KoiAnimTab
         ImGui.TextUnformatted(clip.Name);
         ImGui.SameLine();
         ImGui.TextDisabled($"{clip.Duration:0.0} s{(clip.People > 1 ? ", two people" : "")}");
+        DrawSkeleton(clip, player.Time, "", "play");
 
         // Who plays it.
         var around = _selection.ListCharacters().Where(c => !string.IsNullOrEmpty(c.Name)).ToList();
@@ -288,20 +294,12 @@ public sealed class KoiAnimTab
         return list.ToArray();
     }
 
-    private void DrawPreview(string folder)
+    // The skeleton view itself: a clip at a time, as stick figures on a floor ring; drag to turn.
+    private void DrawSkeleton(MotionClip? clip, double time, string hint, string id)
     {
-        var of = KoiAnims.PreviewOf;
-        if(of == null)
-        {
-            ImGui.TextDisabled("Click an animation's name to see it here as a skeleton before converting it.");
-            return;
-        }
-        ImGui.TextUnformatted(of.Name.Length > 0 ? of.Name : of.State);
-        ImGui.SameLine();
-        ImGui.TextDisabled(KoiAnims.PreviewStatus);
         var size = new Vector2(ImGui.GetContentRegionAvail().X, 250f * ImGuiHelpers.GlobalScale);
         var origin = ImGui.GetCursorScreenPos();
-        ImGui.InvisibleButton("###koia_view", size);
+        ImGui.InvisibleButton($"###koia_view{id}", size);
         if(ImGui.IsItemActive())
         {
             var d = ImGui.GetIO().MouseDelta;
@@ -312,17 +310,14 @@ public sealed class KoiAnimTab
             ImGui.SetTooltip("Drag to turn it.");
         var draw = ImGui.GetWindowDrawList();
         draw.AddRectFilled(origin, origin + size, 0xFF181818);
-        var clip = KoiAnims.Preview;
-        long now = Environment.TickCount64;
-        double step = _lastTick == 0 ? 0 : Math.Min(0.1, (now - _lastTick) / 1000.0);
-        _lastTick = now;
+        if(clip == null || clip.Frames.Count == 0)
+        {
+            var textSize = ImGui.CalcTextSize(hint);
+            draw.AddText(origin + (size - textSize) * 0.5f, 0xFF808080, hint);
+        }
         if(clip != null && clip.Frames.Count > 0)
         {
-            if(!_paused)
-                _time += step;
-            double length = Math.Max(clip.Duration, 1.0 / clip.Fps);
-            _time %= length;
-            int frame = Math.Clamp((int)(_time * clip.Fps), 0, clip.Frames.Count - 1);
+            int frame = Math.Clamp((int)(time * clip.Fps), 0, clip.Frames.Count - 1);
             // fitted to everywhere anyone goes in the whole animation, so it doesn't jump about
             Vector3 lo = new(float.MaxValue), hi = new(float.MinValue);
             foreach(var track in clip.Tracks)
@@ -375,8 +370,29 @@ public sealed class KoiAnimTab
                     }
                 }
             }
-            draw.AddText(origin + new Vector2(6, 4), 0xFFA0A0A0, $"{_time:0.0} / {clip.Duration:0.0} s");
+            draw.AddText(origin + new Vector2(6, 4), 0xFFA0A0A0, $"{time:0.0} / {clip.Duration:0.0} s");
         }
+    }
+
+    private void DrawPreview(string folder)
+    {
+        var of = KoiAnims.PreviewOf;
+        ImGui.TextUnformatted(of == null ? "Skeleton view" : of.Name.Length > 0 ? of.Name : of.State);
+        ImGui.SameLine();
+        ImGui.TextDisabled(of == null ? "" : KoiAnims.PreviewStatus);
+        var clip = KoiAnims.Preview;
+        long now = Environment.TickCount64;
+        double step = _lastTick == 0 ? 0 : Math.Min(0.1, (now - _lastTick) / 1000.0);
+        _lastTick = now;
+        if(clip != null && clip.Frames.Count > 0)
+        {
+            if(!_paused)
+                _time += step;
+            _time %= Math.Max(clip.Duration, 1.0 / clip.Fps);
+        }
+        DrawSkeleton(clip, _time, of == null ? "Click an animation's name in the list to see it here" : clip == null ? KoiAnims.PreviewStatus : "", "import");
+        if(of == null)
+            return;
         if(ImGui.SmallButton(_paused ? "Play###koia_view_play" : "Pause###koia_view_play"))
             _paused = !_paused;
         ImGui.SameLine();
